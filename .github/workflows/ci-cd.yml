@@ -86,8 +86,20 @@ jobs:
             ${{ steps.img.outputs.name }}:latest
             ${{ steps.img.outputs.name }}:${{ github.sha }}
 
+      - name: Check Lightsail Target Configured
+        id: target
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+        run: |
+          if [ -n "$LIGHTSAIL_HOST" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "LIGHTSAIL_HOST secret not set; skipping SSH deploy."
+          fi
+
       - name: SSH Deploy to AWS Lightsail with Auto-Rollback
-        if: ${{ secrets.LIGHTSAIL_HOST != '' }}
+        if: steps.target.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.LIGHTSAIL_HOST }}
@@ -108,7 +120,11 @@ jobs:
 
             HEALTH_OK=false
             for i in $(seq 1 12); do
-              RESP=$(curl -sS -m 5 "${LIVE_URL}/api/health" || true)
+              if [ -n "$LIVE_URL" ]; then
+                RESP=$(curl -sS -m 5 "${LIVE_URL}/api/health" || true)
+              else
+                RESP=$(docker compose exec -T app curl -sS -m 5 http://localhost:3000/api/health || true)
+              fi
               echo "Health check #$i -> $RESP"
               if echo "$RESP" | grep -q '"status":"ok"' && echo "$RESP" | grep -q '"backgroundWorker":"running"'; then
                 HEALTH_OK=true
