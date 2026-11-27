@@ -66,6 +66,7 @@ docs/                # Full BA/Arch/Infra/WBS specs (read ONLY targeted sections
 
 ### D. AI Provider, Hybrid Forensics & Resilience
 - **Provider Abstraction:** Route all AI calls through `src/server/ai/provider.ts` (`IAiProvider`) with a hard `15s` server timeout.
+- **Bedrock Proxy Mode (Zero Static AWS Keys):** `bedrock.provider.ts` MUST invoke Amazon Bedrock via `POST process.env.BEDROCK_PROXY_URL` with header `X-Proxy-Secret: process.env.BEDROCK_PROXY_SECRET` (default `modelId: process.env.BEDROCK_MODEL_ID || 'apac.amazon.nova-lite-v1:0'`). Send Converse API JSON `{ modelId, messages, system, inferenceConfig, toolConfig }` — for Vision images, pass `{ image: { format: 'png' | 'jpeg' | 'webp', source: { bytesBase64 } } }` so the Lambda Proxy (`hackathon-bedrock-lambda`) hydrates bytes cleanly.
 - **Universal Graceful Fallback:** On `429`, `5xx`, missing key, or timeout `> 15s`, EVERY AI route (Spec Generator, Vision, Copilot Chat) **MUST** fall back cleanly to deterministic logic returning `aiMode: "fallback"` — **NEVER** crash the UI.
 - **Hybrid Fake Bill Truth (Playbook 2):** If `adapter.getTransaction3Way(txnId)` returns `null`, map it to canonical status `NOT_FOUND_IN_LEDGER` (HTTP `200` inside task result, NEVER HTTP `404`).
 - **Non-Blocking Copilot Chat:** `POST /api/copilot/chat` **MUST** return `202 Accepted` (`< 200ms`) with `{ runId, taskId, status: 'QUEUED' }` and stream step updates over SSE.

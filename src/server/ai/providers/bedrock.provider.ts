@@ -1,19 +1,68 @@
-import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import type { IAiProvider } from '../provider';
+
+interface BedrockConverseProxyResponse {
+  output?: {
+    message?: {
+      content?: Array<{ text?: string }>;
+    };
+  };
+}
+
+interface BedrockProxyRequest {
+  modelId: string;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: Array<
+      | { text: string }
+      | {
+          image: {
+            format: 'png' | 'jpeg' | 'webp';
+            source: { bytesBase64: string };
+          };
+        }
+    >;
+  }>;
+  system?: Array<{ text: string }>;
+  inferenceConfig?: {
+    maxTokens?: number;
+    temperature?: number;
+  };
+  toolConfig?: Record<string, unknown>;
+}
 
 export class BedrockAiProvider implements IAiProvider {
   readonly providerName = 'bedrock' as const;
-  private readonly client: BedrockRuntimeClient;
+  private readonly modelId: string;
 
   constructor(
-    region: string,
-    private readonly modelId: string,
+    private readonly proxyUrl: string,
+    private readonly proxySecret: string,
+    modelId: string = process.env.BEDROCK_MODEL_ID || 'apac.amazon.nova-lite-v1:0',
   ) {
-    this.client = new BedrockRuntimeClient({ region });
+    this.modelId = modelId || 'apac.amazon.nova-lite-v1:0';
+  }
+
+  private async invokeConverse(payload: BedrockProxyRequest): Promise<string> {
+    const response = await fetch(this.proxyUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Proxy-Secret': this.proxySecret,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (!response.ok) {
+      throw new Error(`BEDROCK_PROXY_HTTP_${response.status}`);
+    }
+
+    const data = (await response.json()) as BedrockConverseProxyResponse;
+    return data.output?.message?.content?.[0]?.text ?? '';
   }
 
   async generateStructuredSpec<T>(prompt: string, schema: object): Promise<T> {
-    const command = new ConverseCommand({
+    const text = await this.invokeConverse({
       modelId: this.modelId,
       messages: [
         {
@@ -27,9 +76,7 @@ export class BedrockAiProvider implements IAiProvider {
       ],
       inferenceConfig: { maxTokens: 600, temperature: 0 },
     });
-    const resp = await this.client.send(command, { abortSignal: AbortSignal.timeout(15_000) });
-    const text = resp.output?.message?.content?.[0]?.text ?? '{}';
-    const cleaned = text.replace(/```json|```/g, '').trim();
+    const cleaned = (text || '{}').replace(/```json|```/g, '').trim();
     return JSON.parse(cleaned) as T;
   }
 
@@ -40,32 +87,34 @@ export class BedrockAiProvider implements IAiProvider {
     schema: object,
   ): Promise<T> {
     const format = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpeg';
-    const command = new ConverseCommand({
+    const text = await this.invokeConverse({
       modelId: this.modelId,
       messages: [
         {
           role: 'user',
           content: [
-            { image: { format, source: { bytes: imageBuffer } } },
+            {
+              image: {
+                format,
+                source: { bytesBase64: imageBuffer.toString('base64') },
+              },
+            },
             { text: `Return ONLY valid JSON matching schema ${JSON.stringify(schema)}. ${prompt}` },
           ],
         },
       ],
       inferenceConfig: { maxTokens: 600, temperature: 0 },
     });
-    const resp = await this.client.send(command, { abortSignal: AbortSignal.timeout(15_000) });
-    const text = resp.output?.message?.content?.[0]?.text ?? '{}';
-    const cleaned = text.replace(/```json|```/g, '').trim();
+    const cleaned = (text || '{}').replace(/```json|```/g, '').trim();
     return JSON.parse(cleaned) as T;
   }
 
   async synthesizeText(prompt: string): Promise<string> {
-    const command = new ConverseCommand({
+    const text = await this.invokeConverse({
       modelId: this.modelId,
       messages: [{ role: 'user', content: [{ text: prompt }] }],
       inferenceConfig: { maxTokens: 600, temperature: 0.2 },
     });
-    const resp = await this.client.send(command, { abortSignal: AbortSignal.timeout(15_000) });
-    return resp.output?.message?.content?.[0]?.text?.trim() ?? '';
+    return text.trim();
   }
 }
