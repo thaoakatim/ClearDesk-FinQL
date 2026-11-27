@@ -1,0 +1,41 @@
+services:
+  app:
+    image: ghcr.io/${GITHUB_REPO_LOWER}:latest
+    container_name: cleardesk-app
+    restart: unless-stopped
+    stop_grace_period: 15s
+    env_file:
+      - .env.prod
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - SQLITE_DB_PATH=/app/data/cleardesk.db
+    volumes:
+      - ./data:/app/data
+    networks:
+      - cleardesk-net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: cleardesk-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - cleardesk-net
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  cleardesk-net:

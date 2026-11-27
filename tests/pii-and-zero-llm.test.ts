@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import type { Task } from '@shared/types';
+import { sanitizePayloadForLlm } from '@server/ai/copilot-agent';
+import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
+import { createTestDb } from '@server/db/client';
+import { listAuditLogsByRun } from '@server/db/repositories/audit.repo';
+import { ensureSession } from '@server/db/repositories/session.repo';
+import { applyRbacPiiMask } from '@server/finql/pii-masker';
+import { serializeTaskForActor } from '@server/http/middleware/mask-serializer';
+
+describe('Mask-on-Read & Zero-PII-to-LLM Guards', () => {
+  it('preserves raw internal payload while masking on read for Tier 1 and auditing Tier 2 unmasked views', () => {
+    const db = createTestDb();
+    ensureSession(db, 'sess-mask-1', seedSandboxForSession);
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO tickets (ticket_id, session_id, channel, severity, playbook_type, status, subject_ref_id, title, description, created_at)
+       VALUES ('TKT-1', 'sess-mask-1', 'SYSTEM_EVENT', 'P1_CONSOLIDATION', 'PLAYBOOK_1_CONSOLIDATION', 'OPEN', 'CIF-1001', 'Test', 'Test', ?)`,
+    ).run(now);
+    db.prepare(
+      `INSERT INTO runs (run_id, session_id, ticket_id, playbook_type, trigger_source, initiated_role, status, created_at, updated_at)
+       VALUES ('RUN-1', 'sess-mask-1', 'TKT-1', 'PLAYBOOK_1_CONSOLIDATION', 'TEST', 'CSKH_TIER1', 'WAITING_HUMAN', ?, ?)`,
+    ).run(now, now);
+
+    const rawTask: Task = {
+      task_id: 'TSK-1',
+      session_id: 'sess-mask-1',
+      run_id: 'RUN-1',
+      ticket_id: 'TKT-1',
+      task_type: 'FINQL_QUERY',
+      step_order: 1,
+      depends_on_task_id: null,
+      status: 'SUCCEEDED',
+      requested_by_role: 'CSKH_TIER1',
+      sensitivity_level: 'PII_SENSITIVE',
+      idempotency_key: 'k-1',
+      ai_spec_json: null,
+      compiled_finql: null,
+      input_payload: null,
+      result_payload: {
+        accounts: [{ national_id: '079201004512', phone: '0909123456', bank_account_no: '1029388821' }],
+      },
+      error_code: null,
+      error_message: null,
+      attempt_count: 1,
+      max_retries: 3,
+      lease_owner: null,
+      lease_expires_at: null,
+      latency_ms: 10,
+      created_at: now,
+      started_at: now,
+      completed_at: now,
+    };
+
+    const tier1View = serializeTaskForActor(db, rawTask, 'CSKH_TIER1', 'staff-tier1');
+    expect(JSON.stringify(tier1View.result_payload)).not.toContain('079201004512');
+    expect(JSON.stringify(tier1View.result_payload)).not.toContain('0909123456');
+
+    const tier2View = serializeTaskForActor(db, rawTask, 'RISK_OPS_TIER2', 'staff-tier2');
+    expect(JSON.stringify(tier2View.result_payload)).toContain('079201004512');
+    expect(JSON.stringify(tier2View.result_payload)).toContain('0909123456');
+
+    const audits = listAuditLogsByRun(db, 'sess-mask-1', 'RUN-1');
+    expect(audits.some((a) => a.action === 'PII_UNMASKED_VIEW')).toBe(true);
+    db.close();
+  });
+
+  it('strips PII before sending context to LLM (Zero-PII-to-LLM)', () => {
+    const raw = { national_id: '079201004512', phone: '0909123456', device_fingerprint: 'dev_rogue_emulator' };
+    const sanitized = sanitizePayloadForLlm(raw);
+    expect(sanitized.national_id).toBe('079******512');
+    expect(sanitized.phone).toBe('090****456');
+    expect(applyRbacPiiMask(raw, 'CUSTOMER_HANDOFF').device_fingerprint).toBe('REDACTED');
+  });
+});

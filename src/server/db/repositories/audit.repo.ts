@@ -1,0 +1,154 @@
+import crypto from 'node:crypto';
+import type Database from 'better-sqlite3';
+import type { AuditLog } from '@shared/types';
+
+export interface AppendAuditInput {
+  sessionId: string;
+  runId: string;
+  taskId?: string | null;
+  actorType: AuditLog['actor_type'];
+  actorId: string;
+  action: string;
+  detail: Record<string, unknown>;
+}
+
+const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
+
+function computeEntryHash(
+  prevHash: string,
+  sessionId: string,
+  runId: string,
+  action: string,
+  detailJson: string,
+  createdAt: string,
+): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${prevHash}|${sessionId}|${runId}|${action}|${detailJson}|${createdAt}`)
+    .digest('hex');
+}
+
+/**
+ * Wraps read-latest-hash + insert in a serialized SQLite immediate transaction
+ * so parallel tasks (e.g. Vision + FinQL in Playbook 2) cannot fork the hash chain.
+ */
+export function appendAuditLog(db: Database.Database, input: AppendAuditInput): AuditLog {
+  const tx = db.transaction((payload: AppendAuditInput): AuditLog => {
+    const latest = db
+      .prepare(
+        `SELECT entry_hash FROM audit_logs
+         WHERE session_id = ?
+         ORDER BY rowid DESC
+         LIMIT 1`,
+      )
+      .get(payload.sessionId) as { entry_hash: string } | undefined;
+
+    const prevHash = latest?.entry_hash ?? GENESIS_HASH;
+    const createdAt = new Date().toISOString();
+    const auditId = `AUD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const detailJson = JSON.stringify(payload.detail);
+    const entryHash = computeEntryHash(
+      prevHash,
+      payload.sessionId,
+      payload.runId,
+      payload.action,
+      detailJson,
+      createdAt,
+    );
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         audit_id, session_id, run_id, task_id, actor_type, actor_id,
+         action, detail_json, prev_hash, entry_hash, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      auditId,
+      payload.sessionId,
+      payload.runId,
+      payload.taskId ?? null,
+      payload.actorType,
+      payload.actorId,
+      payload.action,
+      detailJson,
+      prevHash,
+      entryHash,
+      createdAt,
+    );
+
+    return {
+      audit_id: auditId,
+      session_id: payload.sessionId,
+      run_id: payload.runId,
+      task_id: payload.taskId ?? null,
+      actor_type: payload.actorType,
+      actor_id: payload.actorId,
+      action: payload.action,
+      detail_json: payload.detail,
+      prev_hash: prevHash,
+      entry_hash: entryHash,
+      created_at: createdAt,
+    };
+  });
+
+  return tx.immediate(input);
+}
+
+export function listAuditLogsByRun(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+): AuditLog[] {
+  const rows = db
+    .prepare(
+      `SELECT audit_id, session_id, run_id, task_id, actor_type, actor_id,
+              action, detail_json, prev_hash, entry_hash, created_at
+       FROM audit_logs
+       WHERE session_id = ? AND run_id = ?
+       ORDER BY rowid ASC`,
+    )
+    .all(sessionId, runId) as Array<Omit<AuditLog, 'detail_json'> & { detail_json: string }>;
+
+  return rows.map((row) => ({
+    ...row,
+    detail_json: JSON.parse(row.detail_json) as Record<string, unknown>,
+  }));
+}
+
+export function verifyAuditChain(db: Database.Database, sessionId: string): { valid: boolean; count: number } {
+  const rows = db
+    .prepare(
+      `SELECT session_id, run_id, action, detail_json, prev_hash, entry_hash, created_at
+       FROM audit_logs
+       WHERE session_id = ?
+       ORDER BY rowid ASC`,
+    )
+    .all(sessionId) as Array<{
+    session_id: string;
+    run_id: string;
+    action: string;
+    detail_json: string;
+    prev_hash: string;
+    entry_hash: string;
+    created_at: string;
+  }>;
+
+  let expectedPrev = GENESIS_HASH;
+  for (const row of rows) {
+    if (row.prev_hash !== expectedPrev) {
+      return { valid: false, count: rows.length };
+    }
+    const recomputed = computeEntryHash(
+      row.prev_hash,
+      row.session_id,
+      row.run_id,
+      row.action,
+      row.detail_json,
+      row.created_at,
+    );
+    if (recomputed !== row.entry_hash) {
+      return { valid: false, count: rows.length };
+    }
+    expectedPrev = row.entry_hash;
+  }
+  return { valid: true, count: rows.length };
+}

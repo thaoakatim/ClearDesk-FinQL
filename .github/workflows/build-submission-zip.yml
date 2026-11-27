@@ -1,0 +1,16 @@
+name: Build Clean Submission Archive
+
+on:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create Clean Submission Zip via git archive
+        run: git archive --format=zip --output=ClearDesk-FinQL-Source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClearDesk-FinQL-Source
+          path: ClearDesk-FinQL-Source.zip
