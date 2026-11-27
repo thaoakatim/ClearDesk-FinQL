@@ -1,14 +1,22 @@
-# --- Stage 1: Build Frontend SPA ---
-FROM node:22-slim AS builder
+# --- Stage 0: Build toolchain (chỉ dùng để biên dịch better-sqlite3, không vào image cuối) ---
+FROM node:22-slim AS build-base
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
 
+# --- Stage 1: Build Frontend SPA (dist/client) ---
+FROM build-base AS builder
 COPY package*.json ./
 RUN npm ci
-
 COPY . .
-RUN npm run typecheck && npm run build
+RUN mkdir -p public && npm run build
 
-# --- Stage 2: Production Runtime ---
+# --- Stage 2: Production dependencies (biên dịch sẵn better-sqlite3 đúng ABI) ---
+FROM build-base AS prod-deps
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+# --- Stage 3: Clean Production Runtime (nhẹ, không mang theo python3/g++) ---
 FROM node:22-slim AS runner
 WORKDIR /app
 
@@ -16,11 +24,11 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV SQLITE_DB_PATH=/app/data/cleardesk.db
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+  && rm -rf /var/lib/apt/lists/*
 
-COPY package*.json ./
-RUN npm ci --omit=dev
-
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/src ./src

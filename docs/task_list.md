@@ -26,8 +26,8 @@
 ## 2. Danh sách Công việc Chi tiết (Work Breakdown Structure)
 
 ### Epic 0: Thủ tục Cuộc thi, Kiro Steering & Kiểm chứng AWS Ngày 1 (Ưu tiên P0 — 26/11 – 27/11)
-- [ ] **T0.1 `[ALL]`** Kiểm tra xác nhận đăng ký đội thi hợp lệ từ email `techday@mservice.com.vn` trước hạn đóng đăng ký **23:59:59, 27/11/2026**.
-- [ ] **T0.2 `[ALL]`** Rà soát đề thi; nếu có câu hỏi làm rõ đề, gửi email về `techday@mservice.com.vn` trước **23:59:59, 27/11/2026**.
+- [x] **T0.1 `[ALL]`** Kiểm tra xác nhận đăng ký đội thi hợp lệ từ email `techday@mservice.com.vn` trước hạn đóng đăng ký **23:59:59, 27/11/2026**.
+- [x] **T0.2 `[ALL]`** Rà soát đề thi; nếu có câu hỏi làm rõ đề, gửi email về `techday@mservice.com.vn` trước **23:59:59, 27/11/2026**.
 - [ ] **T0.3 `[CORE]`** Cập nhật `index.html`, `package.json` (giữ `tsx` trong `dependencies`), `tsconfig.client.json` / `tsconfig.server.json` (khóa biên import), `eslint.config.js`, `.env.example` (`AI_PROVIDER`, `AWS_REGION`, `BEDROCK_REGION`, `BEDROCK_MODEL_ID`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `GEMINI_API_KEY` đều để rỗng, kèm `APP_DOMAIN`, `PORT=3000`, `SQLITE_DB_PATH`, `SESSION_TTL_HOURS=24`) và kiểm tra `src/server/index.ts` chạy Express + Vite trên Port 3000 kèm **Graceful Shutdown (`SIGTERM`/`SIGINT`)** dừng Worker và gọi `closeDb()`.
 - [ ] **T0.4 `[CORE]`** **Chốt hợp đồng kiểu dữ liệu dùng chung (`src/shared/types/*` & `src/shared/mocks/ui-fixtures.ts`) vào trưa Ngày 1** (RBAC Roles, `DemoSession`, Ticket, Run, Task kèm `step_order`/`sensitivity_level`, `SagaStep`, Approval, CustomerHandoff kèm `demo_handoff_token`, AuditLog, `NOT_FOUND_IN_LEDGER`, 5 Canonical Sandbox Entities).
 - [ ] **T0.5 `[ALL]` (Sáng Ngày 1 — 30 phút) Thiết lập Kiro Steering, AWS Budget & Chốt `IAiProvider`:**
