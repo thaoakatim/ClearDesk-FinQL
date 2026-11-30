@@ -22,9 +22,19 @@ export class AiProviderRouter {
 
   constructor() {
     const env = loadEnv();
-    if (env.AI_PROVIDER === 'bedrock' && env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) {
-      this.primary = new BedrockAiProvider(env.BEDROCK_REGION, env.BEDROCK_MODEL_ID);
-    } else if (env.AI_PROVIDER === 'gemini' && env.GEMINI_API_KEY) {
+    const aiProvider = env.AI_PROVIDER;
+    const aiProviderConfigured =
+      (aiProvider === 'bedrock' &&
+        Boolean(env.BEDROCK_PROXY_URL && env.BEDROCK_PROXY_SECRET)) ||
+      (aiProvider === 'gemini' && Boolean(env.GEMINI_API_KEY));
+
+    if (aiProvider === 'bedrock' && aiProviderConfigured && env.BEDROCK_PROXY_URL && env.BEDROCK_PROXY_SECRET) {
+      this.primary = new BedrockAiProvider(
+        env.BEDROCK_PROXY_URL,
+        env.BEDROCK_PROXY_SECRET,
+        env.BEDROCK_MODEL_ID,
+      );
+    } else if (aiProvider === 'gemini' && aiProviderConfigured && env.GEMINI_API_KEY) {
       this.primary = new GeminiAiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL_ID);
     } else {
       this.primary = this.fallback;
