@@ -5,6 +5,8 @@
 **Phiên bản:** `1.4 (2-Member Optimized Sprint — Cập nhật: 30/11/2026)`  
 **Khung thời gian:** Hạ tầng & CI/CD đã LIVE (`27/11`) · Tăng tốc Code & Đóng gói (`30/11` → Nộp sớm `20:00, 03/12/2026`, đóng băng đến `11/12/2026`)
 
+> **Audit trạng thái codebase:** kiểm tra tại `HEAD f75f41d` trên branch `develop`. `npm run typecheck`, `npm run lint`, `npm test` (7 files / 45 tests) và `npm run build` đều xanh. `[x]` dưới đây chỉ áp dụng cho phần đã có trong code và được kiểm chứng cục bộ; các mục cần Live URL, tài liệu nộp bài, hoặc tính năng còn placeholder vẫn giữ `[ ]`.
+
 ---
 
 ## 1. Phân công 2 Thành viên Song song (0% Merge Conflict — $80 Kiro Strategy)
@@ -40,9 +42,9 @@
 
 ### 🔥 Batch 1 — Contract Layer, SQLite WAL & 8 Scenarios Sandbox (`[BE]` — Kiro **Opus** — 45 phút, Sáng `30/11`)
 *Mục tiêu: Khóa hợp đồng chung & đẩy lên `main` trước 12:00 để `[FE-DOC]` kéo về code song song ngay đầu giờ chiều.*
-- [ ] **B1.1 (`T0.4`)** Xây dựng `src/shared/types/{rbac,workflow,fintech,api,index}.ts` (3 actors: `CSKH_TIER1`, `RISK_OPS_TIER2`, `CUSTOMER_HANDOFF`; Workflow & Sandbox types; `HtkhEstateAdvisory` 3 khối; `NOT_FOUND_IN_LEDGER`) + `src/shared/finql/{spec,compiler}.ts` (4 intent gồm `AUDIT_ESTATE_CLAIM`) + `src/shared/mocks/ui-fixtures.ts`.
-- [ ] **B1.2 (`T1.1`, `T1.5`)** Xây dựng `src/server/db/schema.sql` (SQLite WAL, mọi bảng gắn `session_id`, **khóa ngoại phức hợp `(session_id, id)`**, thêm `estate_obligations`, `merchants`, `is_sensitive_flagged`, `demo_handoff_token`), `client.ts` và `repositories/{session,workflow,audit}.repo.ts` (`appendAuditLog()` bọc `BEGIN IMMEDIATE` chống rẽ nhánh hash-chain).
-- [ ] **B1.3 (`T1.2`, `T1.3`, `T1.4`)** Xây dựng `src/server/adapter/interface.ts` (`IFintechCoreAdapter` tách rõ Read-Only / Governed Write) và `sandbox/{sandbox-adapter,seed-data,scenarios}.ts` mô phỏng 5 services, tài khoản VIP **`ACC-VIP-999` (`is_sensitive_flagged = 1`)** và đủ **8 kịch bản 1-click**:
+- [x] **B1.1 (`T0.4`)** Xây dựng `src/shared/types/{rbac,workflow,fintech,api,index}.ts` (3 actors: `CSKH_TIER1`, `RISK_OPS_TIER2`, `CUSTOMER_HANDOFF`; Workflow & Sandbox types; `HtkhEstateAdvisory` 3 khối; `NOT_FOUND_IN_LEDGER`) + `src/shared/finql/{spec,compiler}.ts` (4 intent gồm `AUDIT_ESTATE_CLAIM`) + `src/shared/mocks/ui-fixtures.ts`.
+- [x] **B1.2 (`T1.1`, `T1.5`)** Xây dựng `src/server/db/schema.sql` (SQLite WAL, mọi bảng gắn `session_id`, **khóa ngoại phức hợp `(session_id, id)`**, thêm `estate_obligations`, `merchants`, `is_sensitive_flagged`, `demo_handoff_token`), `client.ts` và `repositories/{session,workflow,audit}.repo.ts` (`appendAuditLog()` bọc `BEGIN IMMEDIATE` chống rẽ nhánh hash-chain).
+- [x] **B1.3 (`T1.2`, `T1.3`, `T1.4`)** Xây dựng `src/server/adapter/interface.ts` (`IFintechCoreAdapter` tách rõ Read-Only / Governed Write) và `sandbox/{sandbox-adapter,seed-data,scenarios}.ts` mô phỏng 5 services, tài khoản VIP **`ACC-VIP-999` (`is_sensitive_flagged = 1`)** và đủ **8 kịch bản 1-click**:
   1. `duplicate-clean` (CMND 9 số + SIM mất ↔ CCCD 12 số + SĐT tạm → Handoff gắn SĐT mới)
   2. `duplicate-paylater-blocker` (Nợ Ví Trả Sau 1.250.000đ → `BLOCKED_POLICY`)
   3. `duplicate-ato-scam` (ATO 94% → tự leo thang PB3)
@@ -51,60 +53,50 @@
   6. `scam-3hop` (45.000.000đ tẩu tán 3 tầng ví trong 8 phút → Money-Trail Graph & Freeze)
   7. `estate-phase1-postmortem-fraud` (Giấy chứng tử `18/11` + rút trộm `15.000.000đ` ngày `20/11` → `POST_MORTEM_DRAINING_ALERT` mở PB3 + 4 nhóm nghĩa vụ MoMo + HTKH Advisory)
   8. `estate-phase2-notarized-settle` (Văn bản công chứng đủ 15 ngày niêm yết + case `< 15 ngày` chặn theo Điều 59 Luật Công chứng 2024 + cấn trừ `PARTNER_LOAN` theo Điều 615 BLDS 2015)
-- [ ] **B1.4** Viết `tests/sqlite-isolation-audit.test.ts` (Composite FK, 2 session Reset độc lập, Hash-chain tuần tự) → `npm run typecheck && npm test` xanh → **`git push origin main`**.
+- [x] **B1.4** Viết `tests/sqlite-isolation-audit.test.ts` (Composite FK, 2 session Reset độc lập, Hash-chain tuần tự) → `npm run typecheck && npm test` xanh → **`git push origin main`**. *(Đã kiểm thử cục bộ; repository hiện đang ở `develop`, chưa xác nhận push `main`.)*
 
 ---
 
-### 🔥 Batch 2 — Lõi `FinQL`, Tiền kiểm NĐ 13/2023 & Mask-on-Read (`[BE]` — Kiro **Opus** — 45 phút, Chiều `30/11`)
-- [ ] **B2.1 (`T2.1`, `T2.2`)** Viết `src/server/finql/{lexer,parser}.ts` theo ngữ pháp EBNF phẳng (4 động từ: `FIND IDENTITY_CLUSTER`, `RECONCILE TXN`, `TRACE MONEY_TRAIL`, `AUDIT ESTATE_CLAIM`, `WHERE` phẳng nối `AND`, chặn `INSERT/UPDATE/DELETE/DROP/ALTER/EXEC/;` → `ERR_FINQL_MUTATION_FORBIDDEN`).
-- [ ] **B2.2 (`T2.3`)** Viết `src/server/finql/validator.ts`: Read-Only + `DEPTH <= 4 HOPS` + **Preventive Nghị định 13/2023/NĐ-CP Ticket-Bound Scope Guard** — chặn TRƯỚC khi đọc DB nếu soi tài khoản ngoài phạm vi ticket (đặc biệt `ACC-VIP-999`) với `ERR_FINQL_OUT_OF_TICKET_SCOPE` + ghi `SOC_INSIDER_THREAT_ALERT`.
-- [ ] **B2.3 (`T2.4`, `T2.5`)** Viết `pii-masker.ts` (`applyRbacPiiMask` cho `CSKH_TIER1`, `RISK_OPS_TIER2`, `CUSTOMER_HANDOFF`) và `executor.ts` (`getTransaction3Way() === null` → `NOT_FOUND_IN_LEDGER`, lưu raw + `sensitivity_level`).
-- [ ] **B2.4 (`T2.7`)** Viết `tests/finql-security.test.ts` & `tests/pii-and-zero-llm.test.ts` → xanh 100% → **`git push origin main`**.
+### 🔥 Batch 2 — Lõi `FinQL`, Tiền kiểm NĐ 13/2023 & Mask-on-Read (`[BE]` — Kiro **Opus**)
+- [x] **B2.1 (`T2.1`, `T2.2`)** Viết `src/server/finql/{lexer,parser}.ts` theo ngữ pháp EBNF phẳng (4 động từ gồm `AUDIT ESTATE_CLAIM`, chặn mutation `ERR_FINQL_MUTATION_FORBIDDEN`).
+- [ ] **B2.2 (`T2.3`) — CHƯA XONG (Hiện chỉ là shim):** Viết thật trong `validator.ts`: (a) chặn chuỗi ID rỗng `""` (`ERR_FINQL_EMPTY_IDENTIFIER`); (b) **Tiền kiểm Nghị định 13/2023/NĐ-CP Ticket-Bound Scope Guard** chặn TRƯỚC khi đọc DB nếu soi tài khoản ngoài phạm vi ticket (nhất là `ACC-VIP-999`) → trả `ERR_FINQL_OUT_OF_TICKET_SCOPE` (`FAILED_VALIDATION`) + ghi `SOC_INSIDER_THREAT_ALERT` vào `audit_logs`.
+- [x] **B2.3 (`T2.4`, `T2.5`)** Viết `pii-masker.ts` (`CSKH_TIER1`, `RISK_OPS_TIER2`, `CUSTOMER_HANDOFF`) và `executor.ts` (`NOT_FOUND_IN_LEDGER`, lưu raw + `sensitivity_level`).
+- [ ] **B2.4 (`T2.7`) — CÒN THIẾU TEST NĐ 13/2023:** Bổ sung test trong `tests/finql-security.test.ts` chứng minh `ACC-VIP-999` bị chặn trước khi đọc DB + ghi `SOC_INSIDER_THREAT_ALERT` và test chặn ID rỗng `""` ở `validator.ts`.
 
 ---
 
 ### 🔥 Batch 3 — `IAiProvider` Lambda Bedrock Proxy, Vision & Legal Policy Engine (`[BE]` — Kiro **Sonnet** — 60 phút, Chiều `30/11`)
-- [ ] **B3.1 (`T3.1`, `T3.6`)** Viết `src/server/ai/provider.ts` (Router timeout `15s` + auto fallback `aiMode: "fallback"`), `providers/bedrock.provider.ts` (gọi `POST process.env.BEDROCK_PROXY_URL` + header `X-Proxy-Secret` + Vision `bytesBase64`, zero static AWS keys), `providers/gemini.provider.ts` (alt), `providers/fallback.provider.ts` (deterministic Vietnamese fallback cho 4 Playbooks, Copilot & Sample Vision).
-- [ ] **B3.2 (`T3.2`, `T3.3`, `T3.5`)** Viết `spec-generator.ts`, `vision-analyzer.ts` (PB2 Fake Bill OCR + PB4 Giấy chứng tử & Văn bản công chứng OCR) và `copilot-agent.ts` (**bắt buộc Zero-PII-to-LLM:** luôn `applyRbacPiiMask(raw, 'CSKH_TIER1')` trước khi gọi AI viết `Decision Brief`, `Bản nháp Thông báo Gia đình` và `Copilot Chat`).
-- [ ] **B3.3 (`T3.4`)** Viết `src/server/engine/policy-engine.ts` đủ 3 tầng cho PB1–PB4 (gồm PB4 Legal Rules: **Điều 59 Luật Công chứng 2024** `< 15 ngày` → `ERR_LEGAL_NOTICE_UNDER_15D`, **Điều 650–651 BLDS 2015** tỷ lệ `!== 100%` → `ERR_LEGAL_SHARE_MISMATCH`, **Điều 615 BLDS 2015** `CAP_DEBT_TO_ESTATE = min(debt, estate)`, Nhóm 4 `ERR_PENDING_DISPUTE_HOLD`) + unit test kiểm chứng Zero-PII-to-LLM & luật PB4 → **`git push origin main`**.
+- [x] **B3.1 (`T3.1`, `T3.6`)** Viết `src/server/ai/provider.ts` (Router timeout `15s` + auto fallback `aiMode: "fallback"`), `providers/bedrock.provider.ts` (gọi `POST process.env.BEDROCK_PROXY_URL` + header `X-Proxy-Secret` + Vision `bytesBase64`, zero static AWS keys), `providers/gemini.provider.ts` (alt), `providers/fallback.provider.ts` (deterministic Vietnamese fallback cho 4 Playbooks, Copilot & Sample Vision).
+- [x] **B3.2 (`T3.2`, `T3.3`, `T3.5`)** Viết `spec-generator.ts`, `vision-analyzer.ts` (PB2 Fake Bill OCR + PB4 Giấy chứng tử & Văn bản công chứng OCR) và `copilot-agent.ts` (**bắt buộc Zero-PII-to-LLM:** luôn `applyRbacPiiMask(raw, 'CSKH_TIER1')` trước khi gọi AI viết `Decision Brief`, `Bản nháp Thông báo Gia đình` và `Copilot Chat`).
+- [ ] **B3.3 (`T3.4`)** **Chưa hoàn tất:** `policy-engine.ts` vẫn là compile-only shim cho PB4; chưa có các luật Điều 59, Điều 650–651, Điều 615 và `ERR_PENDING_DISPUTE_HOLD` kèm unit test.
 
 ---
 
 ### 🔥 Batch 4 — Worker, Safe Saga Orchestrator & REST/SSE APIs (`[BE]` — Kiro **Opus** — 90 phút, Tối `30/11`)
-- [ ] **B4.1 (`T2.6`, `T2.8`)** Viết `src/server/engine/sse-hub.ts` (Mask-on-Read theo `subscriber.role`, heartbeat 20s) và `worker.ts` (poll 300ms bọc `try/catch`, `lastWorkerHeartbeatAt`, lease recovery, exponential retry, TTL Reaper 5–10s, Session Janitor 5m).
-- [ ] **B4.2 (`T4.1`)** Viết `src/server/engine/saga-orchestrator.ts` dùng `saga_steps` Sequential Step-Chaining + Reverse Rollback (`k-1 → 1`) cho 4 Playbooks:
+- [x] **B4.1 (`T2.6`, `T2.8`)** Viết `src/server/engine/sse-hub.ts` (Mask-on-Read theo `subscriber.role`, heartbeat 20s) và `worker.ts` (poll 300ms bọc `try/catch`, `lastWorkerHeartbeatAt`, lease recovery, exponential retry, TTL Reaper 5–10s, Session Janitor 5m).
+- [ ] **B4.2 (`T4.1`)** **Đang hoàn thiện:** Saga PB1 Phase 1/2 và rollback Step 3 đã có; PB2/PB3 còn tối giản và PB4 hiện mới là plan Phase 1 shim, chưa đủ 2 pha HITL + Transactional Outbox.
   - PB1: 2-Phase Consolidation + `demo_handoff_token` + Fault Step 3 Rollback + Resume Pha 2.
   - PB2 & PB3: Refund/Retry idempotent & `EMERGENCY_FREEZE` (liên thông từ PB1 & PB4).
   - PB4 (**Strict HITL & Transactional Outbox**): Pha 1 đảo ngược được (`FROZEN_ESTATE_HOLD` → `SUSPENDED_ESTATE` Nhóm 2 & 3 → Hold Nhóm 1 & 4 → Step 4 mới phát hành Giấy xác nhận & Thông báo Gia đình); Pha 2 (`HTKH Tier 1 trình` → `Hội sở Tier 2 ký duyệt` → tất toán Túi Thần Tài, khấu trừ `PARTNER_LOAN` tối đa trong di sản, hủy vĩnh viễn `CANCELLED`/`REVOKED`, chi trả ròng & `CLOSED_ESTATE_SETTLED`).
-- [ ] **B4.3 (`T4.2`)** Viết `src/server/http/middleware/{session-context,rate-limiter,mask-serializer,error-handler}.ts` (**Rate Limit 2 tầng: `40/10m/session_id` + `250/10m/IP`**; Mask-on-Read ghi `PII_UNMASKED_VIEW`) và `routes/{index,health,tickets,copilot,handoff,sandbox}.routes.ts` (`/api/handoff/:token/*` tự tra `session_id` qua `token_hash` + `/expire-now`; `/api/copilot/chat` trả `202 Accepted`; cập nhật `src/server/index.ts` kiểm tra `BEDROCK_PROXY_URL && BEDROCK_PROXY_SECRET`).
-- [ ] **B4.4** Viết `tests/saga-rollback-ttl.test.ts` (Step 3 rollback, TTL `expire-now` rollback, double-click idempotency, PB4 Transactional Outbox order) → `npm run typecheck && npm run lint && npm test && npm run build` xanh → **`git push origin main`**.
+- [x] **B4.3 (`T4.2`)** Viết `src/server/http/middleware/{session-context,rate-limiter,mask-serializer,error-handler}.ts` (**Rate Limit 2 tầng: `40/10m/session_id` + `250/10m/IP`**; Mask-on-Read ghi `PII_UNMASKED_VIEW`) và `routes/{index,health,tickets,copilot,handoff,sandbox}.routes.ts` (`/api/handoff/:token/*` tự tra `session_id` qua `token_hash` + `/expire-now`; `/api/copilot/chat` trả `202 Accepted`; cập nhật `src/server/index.ts` kiểm tra `BEDROCK_PROXY_URL && BEDROCK_PROXY_SECRET`).
+- [ ] **B4.4** Có test rollback/TTL/idempotency cơ bản và quality gates xanh, nhưng chưa đủ bằng chứng cho toàn bộ yêu cầu PB4 Transactional Outbox order; chưa xác nhận `git push origin main`.
 
 ---
 
-### 🎨 Batch 5A & 5B — Giao diện 3 Cột, Customer Handoff & 4 Playbooks UI (`[FE-DOC]` — Kiro **Sonnet** — Chạy song song từ Chiều `30/11` → Sáng `01/12`)
-*Chuẩn bị song song sáng `30/11` (trong lúc `[BE]` làm Batch 1):*
-- [ ] **B5.0 (`T1.6`)** Cài `lucide-react`; tạo **4 ảnh mẫu tĩnh 100% synthetic** trong `public/samples/` (`fake-bill-edited.png`, `napas-timeout-bill.png`, `death-certificate-sample.png`, `notarized-estate-sample.png` — chữ nét, gắn watermark `"DỮ LIỆU GIẢ LẬP DEMO"`); dựng khung nội dung **10 Slide PDF** từ 5 sơ đồ Mermaid.
-
-*Chiều `30/11` (sau khi `[BE]` push Batch 1):*
-- [ ] **Batch 5A (`T5.1`, `T5.2`, `T5.4`, `T5.5`, `T5.6` — 90 phút):**
-  - `src/client/lib/{session,api-client,use-run-stream}.ts` (tự sinh `session_id`, SSE + fallback polling `1.5s`) & `context/workspace-context.tsx`.
-  - `layout/WorkspaceShell.tsx` (**Role Switcher** `CSKH_TIER1` ↔ `RISK_OPS_TIER2`, badge AI Mode `Bedrock Nova Lite / Fallback`, Reset Sandbox) & `GuidedTourBanner.tsx` (5 bước ăn điểm khớp HDSD A4).
-  - `queue/TicketQueuePane.tsx` & `ScenarioSimulatorBar.tsx` (8 nút bơm kịch bản 1-click).
-  - `copilot/CopilotFinqlPane.tsx` 3 tab: `CopilotChatTab` (`202` + SSE progress + `task_id`), `FinqlConsoleTab` (có 2 nút thử nhanh `DELETE FROM wallets;` và `ACC-VIP-999` demo Tiền kiểm NĐ 13/2023 trong 1 click!), `TasksAuditTab` (live `tasks`, `saga_steps`, `audit_logs` tô đỏ `SOC_INSIDER_THREAT_ALERT` & `PII_UNMASKED_VIEW`).
-  - `handoff/CustomerHandoffModal.tsx` (khung mobile: thông tin che PII, đếm ngược TTL, nút **"Mô phỏng hết hạn TTL (`Expire Now`)"**, nhập SĐT mới + check trùng, SMS OTP + Face/NFC).
-
-*Tối `30/11` → Sáng `01/12`:*
-- [ ] **Batch 5B (`T5.3` — 90 phút):**
-  - `case/{CaseDetailPane,ApprovalBar,SagaProgressCard}.tsx` (khóa double-click, timeline Rollback rõ nét).
-  - `playbooks/ConsolidationView.tsx` (PB1: so sánh 2 ví, Policy 3 tầng, nút `[Mở màn hình Khách hàng]`).
-  - `playbooks/ReconcileFakeBillView.tsx` (PB2: upload + 2 nút ảnh mẫu 1-click, Hybrid Vision OCR + bảng 3 bên làm nổi bật `NOT_FOUND_IN_LEDGER` / `TIMEOUT_68`).
-  - `playbooks/MoneyTrailGraphView.tsx` (PB3: sơ đồ đồ thị dòng tiền **SVG trực quan** tô đỏ ví rủi ro cao + nút `[PHONG TỎA KHẨN CẤP]`).
-  - `playbooks/EstateSettlementView.tsx` (PB4: 2 nút ảnh mẫu 1-click Giấy chứng tử & Văn bản công chứng + công tắc test `< 15 ngày` Điều 59, bảng kê **4 Nhóm Nghĩa vụ MoMo**, cảnh báo `POST_MORTEM_DRAINING_ALERT`, **Thẻ HTKH Advisory & Family Brief 3 khối** có nút Copy 1 chạm chỉ mở trạng thái chính thức sau Saga Step 4, và luồng duyệt dọc `HTKH Tier 1 trình → Hội sở Tier 2 ký duyệt`).
-  - Nối vào `App.tsx`, chạy `npm run typecheck && npm run lint && npm run build` xanh → **`git push origin main`**.
-
+### 🎨 Batch 5A & 5B — Giao diện MoMo 2.0 Light-Mode, Customer Handoff & 4 Playbooks UI (`[FE-DOC]` — Kiro **Sonnet**)
+- [ ] **B5.0 (`T1.6`) — CHƯA XONG:** Xóa sạch các ảnh cũ `public/samples/kyb-*.png`; tạo 2 ảnh mẫu PB4 còn thiếu (`public/samples/death-certificate-sample.png`, `public/samples/notarized-estate-sample.png`) có watermark `"DỮ LIỆU GIẢ LẬP DEMO"`.
+- [ ] **Batch 5A — CẦN NÂNG CẤP V1.3 & MOMO 2.0 UI (Hiện mới là khung v1.2 cũ):**
+  - Áp dụng **MoMo 2.0 Light-Mode Design System** (`.kiro/steering/ui-design-system.md`: `#A50064`, `#FFFFFF`, `#F4F5F7`, `1px solid #EBECEF`, `Be Vietnam Pro` + `JetBrains Mono`, sửa `index.html` bỏ dark mode).
+  - `ScenarioSimulatorBar.tsx`: Bổ sung nút #8 **`estate-phase2-notarized-settle`** (hiện mới có 7 nút!).
+  - `FinqlConsoleTab.tsx`: Đảm bảo có đủ 2 nút test nhanh **`Test chặn DELETE`** và **`Test NĐ 13 (ACC-VIP-999)`**; `GuidedTourBanner.tsx` cập nhật đủ 5 bước v1.3.
+  - `WorkspaceShell.tsx` (Role Switcher 2 cấp `CSKH_TIER1` ↔ `RISK_OPS_TIER2` + Persona name) & `CustomerHandoffModal.tsx` chuẩn kích cỡ MoMo 2.0 (`440px` modal / bottom sheet mobile).
+- [ ] **Batch 5B — CHƯA XONG (`EstateSettlementView.tsx` hiện chỉ là placeholder 5 dòng!):**
+  - Code hoàn chỉnh **`EstateSettlementView.tsx`**: 2 nút ảnh mẫu 1-click Giấy chứng tử & Văn bản công chứng + Lightbox + công tắc test `< 15 ngày` Điều 59, banner `POST_MORTEM_DRAINING_ALERT`, bảng **4 Nhóm Nghĩa vụ MoMo**, **Thẻ HTKH Advisory & Family Brief 3 khối** (nút Copy 1 chạm chỉ chuyển `"Đã phát hành"` sau Saga Step 4), luồng duyệt dọc `HTKH Tier 1 trình → Hội sở Tier 2 ký duyệt`.
+  - Đồng bộ giao diện **MoMo 2.0 Light-Mode** cho `CaseDetailPane`, `ApprovalBar`, `SagaProgressCard`, `ConsolidationView`, `ReconcileFakeBillView`, `MoneyTrailGraphView` (SVG) → `npm run typecheck && npm run lint && npm run build` xanh.
 ---
 
 ### 🛡️ Batch 6 — Tích hợp Live, Kiểm thử 8 Ca Biên & Đóng gói Hồ sơ Thi (`01/12 – 03/12`)
+> **Trạng thái audit:** chưa có bằng chứng trong repository cho kiểm thử Live URL, 4K screenshots, HDSD/10-slide PDF, source ZIP, video MP4, UptimeRobot, ngân sách AWS hoặc `FREEZE_DEPLOY`; các mục B6 vẫn giữ `[ ]`.
 - [ ] **B6.1 (`T6.1`, `T6.2` — Chiều & Tối `01/12` — `[ALL]`):** Chạy kiểm thử toàn diện trực tiếp trên **`https://cleardesk-finql.duckdns.org`**:
   1. Gõ `DELETE` → `ERR_FINQL_MUTATION_FORBIDDEN`; gõ tra `ACC-VIP-999` → Tiền kiểm NĐ 13/2023 chặn `ERR_FINQL_OUT_OF_TICKET_SCOPE` + `SOC_INSIDER_THREAT_ALERT`.
   2. Role Switcher `CSKH_TIER1` ↔ `RISK_OPS_TIER2` → Mask-on-Read đổi tức thì + `PII_UNMASKED_VIEW` + kiểm tra **Zero-PII-to-LLM** trên Brief/Chat.
