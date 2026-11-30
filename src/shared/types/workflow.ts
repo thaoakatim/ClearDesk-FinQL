@@ -222,6 +222,39 @@ export interface AuditLog {
   created_at: string;
 }
 
+/** PB4 Policy-as-Code codes. The first two hard-block Phase 2; the third is a non-blocking warning. */
+export type EstatePolicyCode =
+  | 'ERR_LEGAL_NOTICE_UNDER_15D' // Điều 59 Luật Công chứng 2024
+  | 'ERR_LEGAL_SHARE_MISMATCH' // Điều 650–651 BLDS 2015
+  | 'ERR_PENDING_DISPUTE_HOLD'; // Group 4 dispute still open
+
+export interface PolicyWarning {
+  code: EstatePolicyCode;
+  message: string;
+}
+
+/** Recommendation to open a child run on another playbook (created by a human via the escalate route). */
+export interface PolicyEscalation {
+  targetPlaybook: PlaybookType;
+  trigger: 'POST_MORTEM_DRAINING_ALERT';
+  reason: string;
+  suspiciousTxnIds: string[];
+  totalOutflowVnd: number;
+}
+
+/** PB4 settlement maths (Điều 615 BLDS 2015): deducted = min(authorized_partner_loans, total_estate_assets). */
+export interface EstateSettlementPlan {
+  totalEstateAssetsVnd: number;
+  authorizedPartnerLoansVnd: number;
+  /** `CAP_DEBT_TO_ESTATE` result. */
+  deductedDebtVnd: number;
+  /** True when authorized loans exceeded the estate and the deduction was capped. */
+  capApplied: boolean;
+  /** Open Group 4 dispute amount kept in `wallet_balances.hold_vnd`; never blocks the undisputed payout. */
+  holdVnd: number;
+  netPayoutVnd: number;
+}
+
 export interface PolicyEvaluationResult {
   tier: 'HARD_BLOCKER' | 'AUTO_ESCALATE_ATO' | 'HUMAN_APPROVAL_REQUIRED';
   allowedToExecute: boolean;
@@ -229,6 +262,14 @@ export interface PolicyEvaluationResult {
   deterministicRules: string[];
   recommendedAction: string;
   atoRiskScore?: number;
+  /** PB4: machine-readable codes for `blockers` (same order). */
+  errorCodes?: EstatePolicyCode[];
+  /** PB4: non-blocking findings such as ERR_PENDING_DISPUTE_HOLD. */
+  warnings?: PolicyWarning[];
+  /** PB4 Phase 1: set when POST_MORTEM_DRAINING_ALERT recommends a PB3 child run. */
+  escalation?: PolicyEscalation;
+  /** PB4: projected (Phase 1) or enforced (Phase 2) settlement numbers. */
+  estateSettlement?: EstateSettlementPlan;
 }
 
 /** PB4 HTKH estate advisory: exactly 3 blocks (internal alert, asset/obligation table, family draft). */

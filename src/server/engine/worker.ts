@@ -4,6 +4,7 @@ import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { purgeExpiredSessions } from '@server/db/repositories/session.repo';
 import { FinQLError } from '@server/finql/lexer';
 import { executeFinQL } from '@server/finql/executor';
+import { maskFinqlLiterals } from '@server/finql/scope-guard';
 import { compensateSagaFromStep } from './saga-orchestrator';
 import { sseHub } from './sse-hub';
 
@@ -137,7 +138,8 @@ export async function processNextQueuedTask(db: Database.Database, workerId = 'w
         actorType: 'WORKER_FINQL',
         actorId: workerId,
         action: 'FINQL_EXECUTED',
-        detail: { compiled_finql: candidate.compiled_finql, latency_ms: latencyMs },
+        // audit_logs is readable by CSKH_TIER1: raw phone/CCCD literals must never land here.
+        detail: { compiled_finql: maskFinqlLiterals(candidate.compiled_finql), latency_ms: latencyMs },
       });
     } else {
       db.prepare(

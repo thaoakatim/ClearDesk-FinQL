@@ -436,6 +436,44 @@ describe('Worker integration: FAILED_VALIDATION, no result_payload, single alert
   });
 });
 
+describe('FINQL_EXECUTED audit entry never stores raw phone/CCCD', () => {
+  it('masks literals in compiled_finql while the task keeps the raw query', async () => {
+    const db = freshDb();
+    const tr = createScenarioTicketRun(db, SID, 'duplicate-clean'); // CIF-1001 owns this phone and CCCD
+    const query =
+      'FIND IDENTITY_CLUSTER MATCHING (cif_id = "CIF-1001" OR phone = "0912345102" OR national_id FUZZY "079201004512")';
+    insertTask(db, {
+      sessionId: SID,
+      taskId: 'TSK-AUDIT-MASK',
+      runId: tr.runId,
+      ticketId: tr.ticketId,
+      taskType: 'FINQL_QUERY',
+      status: 'QUEUED',
+      requestedByRole: 'CSKH_TIER1',
+      idempotencyKey: 'console:TSK-AUDIT-MASK',
+      compiledFinql: query,
+      createdAt: new Date().toISOString(),
+    });
+
+    await processNextQueuedTask(db);
+
+    const task = listTasks(db, SID, { runId: tr.runId }).find((t) => t.task_id === 'TSK-AUDIT-MASK')!;
+    expect(task.status).toBe('SUCCEEDED');
+    expect(task.compiled_finql).toBe(query); // raw stays internal (Mask-on-Read)
+
+    const executed = listAuditLogsByRun(db, SID, tr.runId).filter((a) => a.action === 'FINQL_EXECUTED');
+    expect(executed).toHaveLength(1);
+    expect(executed[0].detail_json.compiled_finql).toBe(
+      'FIND IDENTITY_CLUSTER MATCHING (cif_id = "CIF-1001" OR phone = "091****102" OR national_id FUZZY "079******512")',
+    );
+    const rawAudit = JSON.stringify(executed[0].detail_json);
+    expect(rawAudit).not.toContain('0912345102');
+    expect(rawAudit).not.toContain('079201004512');
+    expect(rawAudit).toContain('CIF-1001'); // opaque ids stay readable
+    db.close();
+  });
+});
+
 describe('Regression: in-scope demo flows raise 0 SOC alerts', () => {
   const fallback = new FallbackAiProvider();
 
