@@ -5,7 +5,7 @@ import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { getDb } from '@server/db/client';
 import { ensureSession } from '@server/db/repositories/session.repo';
 
-const VALID_STAFF_ROLES = new Set<StaffRole>(['CSKH_TIER1', 'RISK_OPS_TIER2', 'COUNTER_KYB']);
+const VALID_STAFF_ROLES = new Set<StaffRole>(['CSKH_TIER1', 'RISK_OPS_TIER2']);
 
 export interface SessionContext {
   demoSessionId: string;

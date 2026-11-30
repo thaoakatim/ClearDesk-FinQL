@@ -9,10 +9,10 @@ export interface BillVisionResult {
   aiMode: AiMode;
 }
 
-export interface KybVisionResult {
-  businessName: string;
-  ownerName: string;
-  taxCode: string;
+export interface EstateVisionResult {
+  documentType: 'DEATH_CERTIFICATE' | 'NOTARIZED_HEIR_AGREEMENT';
+  subjectRef: string;
+  deathDate: string;
   visualAnomalyScore: number;
   notes: string;
   aiMode: AiMode;
@@ -32,16 +32,16 @@ export async function analyzeBillForensics(
   return { ...res.data, aiMode: res.aiMode };
 }
 
-export async function analyzeKybDocuments(
+export async function analyzeEstateDocuments(
   imageBuffer: Buffer,
   mimeType: string,
-  hintPrompt = 'KYB OCR: Extract businessName, ownerName, taxCode, and storefront check.',
-): Promise<KybVisionResult> {
-  const res = await aiRouter.analyzeImage<Omit<KybVisionResult, 'aiMode'>>(
+  hintPrompt = 'Estate OCR (death certificate / notarized heir documents): extract documentType, subjectRef, deathDate, and visual tampering indicators.',
+): Promise<EstateVisionResult> {
+  const res = await aiRouter.analyzeImage<Omit<EstateVisionResult, 'aiMode'>>(
     imageBuffer,
     mimeType,
     hintPrompt,
-    { type: 'object', required: ['businessName', 'ownerName', 'taxCode', 'visualAnomalyScore', 'notes'] },
+    { type: 'object', required: ['documentType', 'subjectRef', 'deathDate', 'visualAnomalyScore', 'notes'] },
   );
   return { ...res.data, aiMode: res.aiMode };
 }

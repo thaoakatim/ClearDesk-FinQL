@@ -5,7 +5,7 @@ import type { CopilotChatAcceptedResponse } from '@shared/types';
 import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
-import { listTasks } from '@server/db/repositories/workflow.repo';
+import { getRun, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
 import { sseHub } from '@server/engine/sse-hub';
 import { processNextQueuedTask } from '@server/engine/worker';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
@@ -53,27 +53,22 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
 
         const generated = await generateFinqlSpecFromNaturalLanguage(body.message);
         const now = new Date().toISOString();
-        const runRow = db
-          .prepare('SELECT ticket_id FROM runs WHERE session_id = ? AND run_id = ?')
-          .get(sReq.demoSessionId, body.runId) as { ticket_id: string } | undefined;
+        const runRow = getRun(db, sReq.demoSessionId, body.runId);
 
         if (runRow) {
-          db.prepare(
-            `INSERT INTO tasks (
-               task_id, session_id, run_id, ticket_id, task_type, status,
-               requested_by_role, idempotency_key, ai_spec_json, compiled_finql, created_at
-             ) VALUES (?, ?, ?, ?, 'FINQL_QUERY', 'QUEUED', ?, ?, ?, ?, ?)`,
-          ).run(
+          insertTask(db, {
+            sessionId: sReq.demoSessionId,
             taskId,
-            sReq.demoSessionId,
-            body.runId,
-            runRow.ticket_id,
-            sReq.actorRole,
-            `copilot:${taskId}`,
-            JSON.stringify(generated.spec),
-            generated.compiledFinql,
-            now,
-          );
+            runId: body.runId,
+            ticketId: runRow.ticket_id,
+            taskType: 'FINQL_QUERY',
+            status: 'QUEUED',
+            requestedByRole: sReq.actorRole,
+            idempotencyKey: `copilot:${taskId}`,
+            aiSpec: generated.spec,
+            compiledFinql: generated.compiledFinql,
+            createdAt: now,
+          });
 
           sseHub.publish(sReq.demoSessionId, body.runId, {
             type: 'copilot.progress',
@@ -141,9 +136,7 @@ copilotRoutes.post('/finql/execute', async (req, res, next) => {
     const sReq = getSessionContext(req);
     const body = FinqlExecuteSchema.parse(req.body);
     const db = getDb();
-    const runRow = db
-      .prepare('SELECT ticket_id FROM runs WHERE session_id = ? AND run_id = ?')
-      .get(sReq.demoSessionId, body.runId) as { ticket_id: string } | undefined;
+    const runRow = getRun(db, sReq.demoSessionId, body.runId);
 
     if (!runRow) {
       res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found' } });
@@ -151,21 +144,18 @@ copilotRoutes.post('/finql/execute', async (req, res, next) => {
     }
 
     const taskId = `TSK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    db.prepare(
-      `INSERT INTO tasks (
-         task_id, session_id, run_id, ticket_id, task_type, status,
-         requested_by_role, idempotency_key, compiled_finql, created_at
-       ) VALUES (?, ?, ?, ?, 'FINQL_QUERY', 'QUEUED', ?, ?, ?, ?)`,
-    ).run(
+    insertTask(db, {
+      sessionId: sReq.demoSessionId,
       taskId,
-      sReq.demoSessionId,
-      body.runId,
-      runRow.ticket_id,
-      sReq.actorRole,
-      `console:${taskId}`,
-      body.query,
-      new Date().toISOString(),
-    );
+      runId: body.runId,
+      ticketId: runRow.ticket_id,
+      taskType: 'FINQL_QUERY',
+      status: 'QUEUED',
+      requestedByRole: sReq.actorRole,
+      idempotencyKey: `console:${taskId}`,
+      compiledFinql: body.query,
+      createdAt: new Date().toISOString(),
+    });
 
     await processNextQueuedTask(db);
     const created = listTasks(db, sReq.demoSessionId, { runId: body.runId }).find((t) => t.task_id === taskId);

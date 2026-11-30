@@ -23,13 +23,28 @@ export class FallbackAiProvider implements IAiProvider {
         withinMinutes: 15,
       } as T;
     }
-    if (lower.includes('kyb') || lower.includes('mrc-') || lower.includes('quầy')) {
-      const mrcMatch = prompt.match(/MRC-[A-Z0-9-]+/i);
+    // PB4 estate branch stays after the PB2/PB3 branches so it never captures their prompts.
+    if (
+      lower.includes('estate') ||
+      lower.includes('thừa kế') ||
+      lower.includes('chứng tử') ||
+      lower.includes('cif-estate-')
+    ) {
+      const cifMatch = prompt.match(/CIF-ESTATE-[A-Z0-9-]+/i);
       return {
-        kind: 'VERIFY_MERCHANT_KYB',
-        merchantId: mrcMatch?.[0]?.toUpperCase() ?? 'MRC-GHOST-401',
-        crossCheck: ['OWNER_CCCD', 'TAX_REGISTRY', 'STOREFRONT_VISION', 'DEVICE_CLUSTER'],
-        maxSharedDeviceAccounts: 3,
+        kind: 'AUDIT_ESTATE_CLAIM',
+        nationalIdOrCif: cifMatch?.[0]?.toUpperCase() ?? 'CIF-ESTATE-001',
+        // Death date on the synthetic certificate for CIF-ESTATE-001 (see seed-data.ts).
+        effectiveDate: '2026-11-18',
+        includeFields: [
+          'WALLET.balance',
+          'SAVINGS.balance',
+          'PARTNER_LOANS.debt',
+          'AUTO_DEBITS.active',
+          'RECURRING_BILLS.active',
+          'PENDING_DISPUTES.hold',
+          'POST_DATE_TXN.list',
+        ],
       } as T;
     }
 
@@ -50,16 +65,23 @@ export class FallbackAiProvider implements IAiProvider {
     _schema: object,
   ): Promise<T> {
     void _schema;
-    if (prompt.toLowerCase().includes('kyb')) {
+    const lowerPrompt = prompt.toLowerCase();
+    if (
+      lowerPrompt.includes('estate') ||
+      lowerPrompt.includes('chứng tử') ||
+      lowerPrompt.includes('thừa kế') ||
+      lowerPrompt.includes('death certificate')
+    ) {
+      // Synthetic estate-document OCR result: no real PII, sandbox reference only.
       return {
-        businessName: 'Tạp hóa Bình Minh',
-        ownerName: 'Võ Văn Tám',
-        taxCode: '0399887766',
-        visualAnomalyScore: 72,
-        notes: 'Ảnh mặt tiền thiếu biển hiệu khớp GPKD (Fallback pre-computed OCR).',
+        documentType: 'DEATH_CERTIFICATE',
+        subjectRef: 'CIF-ESTATE-001',
+        deathDate: '2026-11-18',
+        visualAnomalyScore: 8,
+        notes: 'Giấy chứng tử mẫu đọc được đầy đủ trường bắt buộc (Fallback pre-computed OCR).',
       } as T;
     }
-    const isNapasTimeout = prompt.toLowerCase().includes('napas');
+    const isNapasTimeout = lowerPrompt.includes('napas');
     return {
       extractedTxnId: isNapasTimeout ? 'TXN-NAPAS-TIMEOUT-881' : 'TXN-FAKE-999999',
       claimedAmountVnd: isNapasTimeout ? 320000 : 500000,

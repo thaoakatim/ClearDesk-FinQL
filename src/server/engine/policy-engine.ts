@@ -1,6 +1,5 @@
 import type {
   IdentityClusterResult,
-  MerchantKybRecord,
   MoneyTrailGraph,
   PlaybookType,
   PolicyEvaluationResult,
@@ -105,24 +104,13 @@ export function evaluatePolicy(
     };
   }
 
-  const kyb = rawResult as unknown as MerchantKybRecord | null;
-  if (kyb && kyb.shared_device_accounts > 3) {
-    return {
-      tier: 'HARD_BLOCKER',
-      allowedToExecute: false,
-      blockers: [
-        `Phát hiện cụm thiết bị bất thường: ${kyb.shared_device_accounts} tài khoản dùng chung thiết bị (cờ đỏ "Merchant ma").`,
-      ],
-      deterministicRules: ['Chặn cấp phát QR/Soundbox tự động khi shared_device_accounts > 3.'],
-      recommendedAction: 'Từ chối mở Merchant tự động & chuyển Risk Ops kiểm tra thực địa',
-    };
-  }
-
+  // PLAYBOOK_4_ESTATE — compile-only shim. B3 owns the legal rules
+  // (ERR_LEGAL_NOTICE_UNDER_15D, ERR_LEGAL_SHARE_MISMATCH, ERR_PENDING_DISPUTE_HOLD).
   return {
     tier: 'HUMAN_APPROVAL_REQUIRED',
     allowedToExecute: true,
     blockers: [],
-    deterministicRules: ['Đối chiếu OCR + TAX_REGISTRY hợp lệ; sẵn sàng cấp QR & Soundbox.'],
-    recommendedAction: 'Duyệt tạo hồ sơ Merchant & liên kết thiết bị',
+    deterministicRules: ['Thừa kế Tài sản Ví: chờ B3 bổ sung luật pháp lý (placeholder).'],
+    recommendedAction: 'Duyệt Phase 1: phong tỏa tạm thời (FROZEN_ESTATE_HOLD) & tạm dừng Auto-debit',
   };
 }

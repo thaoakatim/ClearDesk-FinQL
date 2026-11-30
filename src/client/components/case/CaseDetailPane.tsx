@@ -2,7 +2,7 @@ import { useWorkspace } from '@client/context/workspace-context';
 import { ApprovalBar } from './ApprovalBar';
 import { SagaProgressCard } from './SagaProgressCard';
 import { ConsolidationView } from './playbooks/ConsolidationView';
-import { CounterKybView } from './playbooks/CounterKybView';
+import { EstateSettlementView } from './playbooks/EstateSettlementView';
 import { MoneyTrailGraphView } from './playbooks/MoneyTrailGraphView';
 import { ReconcileFakeBillView } from './playbooks/ReconcileFakeBillView';
 
@@ -45,7 +45,7 @@ export function CaseDetailPane() {
       {run.playbook_type === 'PLAYBOOK_1_CONSOLIDATION' && <ConsolidationView detail={activeRunDetail} />}
       {run.playbook_type === 'PLAYBOOK_2_RECONCILE' && <ReconcileFakeBillView detail={activeRunDetail} />}
       {run.playbook_type === 'PLAYBOOK_3_SCAM_FREEZE' && <MoneyTrailGraphView detail={activeRunDetail} />}
-      {run.playbook_type === 'PLAYBOOK_4_KYB' && <CounterKybView detail={activeRunDetail} />}
+      {run.playbook_type === 'PLAYBOOK_4_ESTATE' && <EstateSettlementView detail={activeRunDetail} />}
 
       <SagaProgressCard steps={sagaSteps} />
       <ApprovalBar />

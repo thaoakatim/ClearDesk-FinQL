@@ -1,22 +1,23 @@
+import type { EstateObligationCategory } from './fintech';
 import type { ActorRole, SensitivityLevel } from './rbac';
 
 export type PlaybookType =
   | 'PLAYBOOK_1_CONSOLIDATION'
   | 'PLAYBOOK_2_RECONCILE'
   | 'PLAYBOOK_3_SCAM_FREEZE'
-  | 'PLAYBOOK_4_KYB';
+  | 'PLAYBOOK_4_ESTATE';
 
 export type TicketSeverity =
   | 'P0_SCAM_FREEZE'
   | 'P1_CONSOLIDATION'
   | 'P1_MONEY_STUCK'
-  | 'P2_KYB';
+  | 'P2_ESTATE_SETTLEMENT';
 
 export type TicketChannel =
   | 'SYSTEM_EVENT'
   | 'HOTLINE'
   | 'MERCHANT_PORTAL'
-  | 'COUNTER_KYB';
+  | 'COUNTER_ESTATE';
 
 export type TicketStatus =
   | 'OPEN'
@@ -108,6 +109,10 @@ export interface Run {
   session_id: string;
   ticket_id: string;
   playbook_type: PlaybookType;
+  /**
+   * Free-text trigger origin, e.g. 'EVENT_DUPLICATE_ID', 'ESTATE_INTAKE',
+   * 'SOC_INSIDER_THREAT_ALERT', 'POST_MORTEM_DRAINING_ALERT'. Kept as `string` on purpose.
+   */
   trigger_source: string;
   initiated_role: ActorRole;
   status: RunStatus;
@@ -167,7 +172,7 @@ export interface Approval {
   ticket_id: string;
   approver_id: string;
   approver_role: ActorRole;
-  decision: 'APPROVED' | 'REJECTED' | 'ESCALATE_TO_RISK';
+  decision: 'APPROVED' | 'REJECTED' | 'ESCALATE_TO_RISK' | 'SUBMIT_TO_HQ_LEGAL';
   approved_plan_json: string[];
   idempotency_key: string;
   note: string | null;
@@ -206,6 +211,10 @@ export interface AuditLog {
     | 'TTL_REAPER'
     | 'SERIALIZER_RBAC';
   actor_id: string;
+  /**
+   * Free-text audit action, e.g. 'FINQL_OK', 'VISION_OK', 'ESTATE_INTAKE',
+   * 'SOC_INSIDER_THREAT_ALERT', 'POST_MORTEM_DRAINING_ALERT'. Kept as `string` on purpose.
+   */
   action: string;
   detail_json: Record<string, unknown>;
   prev_hash: string;
@@ -220,4 +229,26 @@ export interface PolicyEvaluationResult {
   deterministicRules: string[];
   recommendedAction: string;
   atoRiskScore?: number;
+}
+
+/** PB4 HTKH estate advisory: exactly 3 blocks (internal alert, asset/obligation table, family draft). */
+export interface HtkhEstateAdvisory {
+  internalUrgentAlert: {
+    postMortemDrainingDetected: boolean;
+    autoDebitCountPending: number;
+    headline: string;
+  };
+  assetAndObligationTable: {
+    walletBalanceVnd: number;
+    savingsBalanceVnd: number;
+    /** One entry per EstateObligationCategory (all 4), including empty groups. */
+    obligationGroups: Array<{ category: EstateObligationCategory; totalVnd: number; itemCount: number }>;
+    projectedNetEstateVnd: number;
+  };
+  familyCondolenceDraft: {
+    greeting: string;
+    body: string;
+    nextSteps: string[];
+    aiMode: AiMode;
+  };
 }

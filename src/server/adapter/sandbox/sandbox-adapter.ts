@@ -2,13 +2,16 @@ import crypto from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type {
   BankToken,
+  EstateAuditResult,
+  EstateObligation,
+  EstateObligationStatus,
+  EstateSettlementPayload,
   IdentityClusterAccount,
   IdentityClusterFilter,
   IdentityClusterResult,
-  MerchantKybRecord,
-  MerchantProvisionPayload,
   MoneyTrailEdge,
   MoneyTrailGraph,
+  PostDateTransaction,
   Transaction3WayRecord,
   WalletAccountStatus,
 } from '@shared/types';
@@ -209,11 +212,117 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
     };
   }
 
-  async getMerchantKybRecord(merchantId: string): Promise<MerchantKybRecord | null> {
+  // ---------------------------------------------------------------------------
+  // PB4 Estate helpers (session-scoped)
+  // ---------------------------------------------------------------------------
+
+  private resolveEstateCif(nationalIdOrCif: string): string {
+    const key = nationalIdOrCif.trim();
     const row = this.db
-      .prepare('SELECT * FROM merchants_kyb WHERE session_id = ? AND merchant_id = ?')
-      .get(this.sessionId, merchantId) as MerchantKybRecord | undefined;
-    return row ?? null;
+      .prepare(
+        `SELECT cif_id FROM master_cifs
+         WHERE session_id = ? AND (cif_id = ? OR national_id_12 = ? OR legacy_cmnd_9 = ?)`,
+      )
+      .get(this.sessionId, key, key, key) as { cif_id: string } | undefined;
+    if (!row) {
+      throw new Error('ERR_ESTATE_SUBJECT_NOT_FOUND');
+    }
+    return row.cif_id;
+  }
+
+  private getEstateAccount(accountId: string): { account_id: string; status: WalletAccountStatus } {
+    const row = this.db
+      .prepare('SELECT account_id, status FROM wallet_accounts WHERE session_id = ? AND account_id = ?')
+      .get(this.sessionId, accountId) as { account_id: string; status: WalletAccountStatus } | undefined;
+    if (!row) {
+      throw new Error('ERR_ACCOUNT_NOT_FOUND');
+    }
+    return row;
+  }
+
+  private latestEstateHold(accountId: string): EstateHoldRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT result_json FROM executed_idempotency_keys
+         WHERE session_id = ? AND operation = ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(this.sessionId, `${ESTATE_HOLD_OPERATION}:${accountId}`) as { result_json: string } | undefined;
+    return row ? (JSON.parse(row.result_json) as EstateHoldRecord) : null;
+  }
+
+  private listEstateObligations(accountIds: string[]): EstateObligation[] {
+    if (accountIds.length === 0) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM estate_obligations
+         WHERE session_id = ? AND account_id IN (${accountIds.map(() => '?').join(', ')})
+         ORDER BY obligation_id ASC`,
+      )
+      .all(this.sessionId, ...accountIds) as Array<
+      Omit<EstateObligation, 'has_debit_authorization'> & { has_debit_authorization: number }
+    >;
+    return rows.map((r) => ({ ...r, has_debit_authorization: Boolean(r.has_debit_authorization) }));
+  }
+
+  /** Wallet (available + hold) and Savings bag balances for the given accounts. */
+  private sumEstateAssets(accountIds: string[]): { walletBalanceVnd: number; savingsBalanceVnd: number } {
+    if (accountIds.length === 0) return { walletBalanceVnd: 0, savingsBalanceVnd: 0 };
+    const placeholders = accountIds.map(() => '?').join(', ');
+    const wallet = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(available_vnd + hold_vnd), 0) AS total FROM wallet_balances
+         WHERE session_id = ? AND account_id IN (${placeholders})`,
+      )
+      .get(this.sessionId, ...accountIds) as { total: number };
+    const savings = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(balance_vnd), 0) AS total FROM savings_bags
+         WHERE session_id = ? AND account_id IN (${placeholders})`,
+      )
+      .get(this.sessionId, ...accountIds) as { total: number };
+    return { walletBalanceVnd: wallet.total, savingsBalanceVnd: savings.total };
+  }
+
+  async auditEstateClaim(nationalIdOrCif: string, effectiveDate: string): Promise<EstateAuditResult> {
+    if (!ISO_DATE.test(effectiveDate)) {
+      throw new Error('ERR_ESTATE_INVALID_EFFECTIVE_DATE');
+    }
+    const cifId = this.resolveEstateCif(nationalIdOrCif);
+    const accountIds = (
+      this.db
+        .prepare('SELECT account_id FROM wallet_accounts WHERE session_id = ? AND cif_id = ? ORDER BY account_id')
+        .all(this.sessionId, cifId) as Array<{ account_id: string }>
+    ).map((r) => r.account_id);
+
+    const { walletBalanceVnd, savingsBalanceVnd } = this.sumEstateAssets(accountIds);
+    const obligations = this.listEstateObligations(accountIds);
+
+    // Anything recorded after the end of the effective (death) date is post-mortem activity.
+    const postDateTransactions: PostDateTransaction[] =
+      accountIds.length === 0
+        ? []
+        : (this.db
+            .prepare(
+              `SELECT entry_id AS txn_id, account_id, amount_vnd, direction, created_at
+               FROM ledger_entries
+               WHERE session_id = ? AND account_id IN (${accountIds.map(() => '?').join(', ')})
+                 AND substr(created_at, 1, 10) > ?
+               ORDER BY created_at ASC, entry_id ASC`,
+            )
+            .all(this.sessionId, ...accountIds, effectiveDate) as PostDateTransaction[]);
+
+    const breakdown = computeEstateSettlement(walletBalanceVnd + savingsBalanceVnd, obligations);
+
+    return {
+      nationalIdOrCif: nationalIdOrCif.trim(),
+      effectiveDate,
+      walletBalanceVnd,
+      savingsBalanceVnd,
+      obligations,
+      postDateTransactions,
+      projectedNetEstateVnd: breakdown.netPayoutVnd,
+    };
   }
 
   async checkPhoneAvailability(
@@ -394,26 +503,258 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
     });
   }
 
-  async provisionMerchantAndDevices(
-    payload: MerchantProvisionPayload,
+  /**
+   * Phase 1 (reversible): FROZEN_ESTATE_HOLD on the wallet, SUSPENDED_ESTATE on
+   * AUTO_DEBIT_BANK / RECURRING_SUBSCRIPTION (suspendedCount) and on PARTNER_LOAN
+   * collection, HELD_FOR_DISPUTE on PENDING_DISPUTE_FEE (heldObligationsCount).
+   * The prior statuses are kept in the idempotency record so the hold can be reverted.
+   */
+  async freezeEstateHoldAndSuspendAutoDebits(
+    accountId: string,
     idempotencyKey: string,
-  ): Promise<{ merchantId: string; qrPayload: string; soundboxSerial: string }> {
-    return this.runIdempotent(idempotencyKey, 'PROVISION_MERCHANT', () => {
-      const devices = payload.assignSoundbox ? 'QR_AND_SOUNDBOX' : 'QR';
+  ): Promise<{ suspendedCount: number; heldObligationsCount: number }> {
+    const record = this.runIdempotent<EstateHoldRecord>(
+      idempotencyKey,
+      `${ESTATE_HOLD_OPERATION}:${accountId}`,
+      () => {
+        const account = this.getEstateAccount(accountId);
+        if (account.status === 'CLOSED_ESTATE_SETTLED' || account.status === 'CLOSED_CONSOLIDATED') {
+          throw new Error('ERR_ESTATE_ACCOUNT_CLOSED');
+        }
+        if (account.status === 'FROZEN_ESTATE_HOLD') {
+          // Already on hold under another key: re-record the active hold so a later
+          // revert still restores the statuses from before the FIRST hold.
+          const active = this.latestEstateHold(accountId);
+          if (active) return active;
+        }
+
+        const changed: EstateHoldRecord['changedObligations'] = [];
+        let suspendedCount = 0;
+        let heldObligationsCount = 0;
+        const setStatus = this.db.prepare(
+          'UPDATE estate_obligations SET status = ? WHERE session_id = ? AND obligation_id = ?',
+        );
+
+        for (const ob of this.listEstateObligations([accountId])) {
+          if (ob.status !== 'ACTIVE') continue;
+          const next: EstateObligationStatus =
+            ob.category === 'PENDING_DISPUTE_FEE' ? 'HELD_FOR_DISPUTE' : 'SUSPENDED_ESTATE';
+          setStatus.run(next, this.sessionId, ob.obligation_id);
+          changed.push({ obligationId: ob.obligation_id, from: ob.status, to: next });
+          if (ob.category === 'AUTO_DEBIT_BANK' || ob.category === 'RECURRING_SUBSCRIPTION') {
+            suspendedCount++;
+          } else {
+            heldObligationsCount++;
+          }
+        }
+
+        this.db
+          .prepare("UPDATE wallet_accounts SET status = 'FROZEN_ESTATE_HOLD' WHERE session_id = ? AND account_id = ?")
+          .run(this.sessionId, accountId);
+
+        return {
+          accountId,
+          previousAccountStatus: account.status,
+          changedObligations: changed,
+          suspendedCount,
+          heldObligationsCount,
+        };
+      },
+    );
+    return { suspendedCount: record.suspendedCount, heldObligationsCount: record.heldObligationsCount };
+  }
+
+  /**
+   * Phase 1 compensation: restores the account status and obligation statuses that the
+   * latest hold changed. Rows a later step already moved on are left untouched. Fails
+   * after Phase 2 because settlement is irreversible.
+   */
+  async revertEstateHoldAndRestoreAutoDebits(accountId: string, idempotencyKey: string): Promise<void> {
+    this.runIdempotent(idempotencyKey, `REVERT_${ESTATE_HOLD_OPERATION}:${accountId}`, () => {
+      const account = this.getEstateAccount(accountId);
+      if (account.status === 'CLOSED_ESTATE_SETTLED') {
+        throw new Error('ERR_ESTATE_ALREADY_SETTLED');
+      }
+
+      const hold = this.latestEstateHold(accountId);
+
+      const restore = this.db.prepare(
+        'UPDATE estate_obligations SET status = ? WHERE session_id = ? AND obligation_id = ? AND status = ?',
+      );
+      let restoredObligations = 0;
+      for (const ch of hold?.changedObligations ?? []) {
+        restoredObligations += restore.run(ch.from, this.sessionId, ch.obligationId, ch.to).changes;
+      }
+
+      if (account.status === 'FROZEN_ESTATE_HOLD') {
+        this.db
+          .prepare('UPDATE wallet_accounts SET status = ? WHERE session_id = ? AND account_id = ?')
+          .run(hold?.previousAccountStatus ?? 'ACTIVE', this.sessionId, accountId);
+      }
+      return { accountId, restoredObligations };
+    });
+  }
+
+  /**
+   * Phase 2 (irreversible): liquidates Savings into the estate, deducts authorized
+   * PARTNER_LOAN debt capped at min(authorized_partner_loans, total_estate_assets)
+   * (Điều 615 BLDS 2015), keeps unresolved PENDING_DISPUTE_FEE amounts on hold,
+   * cancels AUTO_DEBIT_BANK / RECURRING_SUBSCRIPTION links and revokes bank tokens,
+   * pays out the net estate and soft-closes the wallet as CLOSED_ESTATE_SETTLED.
+   * Notice-period and heir-share rules are enforced by the Policy Engine (B3).
+   */
+  async settleEstateAndSoftClose(
+    payload: EstateSettlementPayload,
+    idempotencyKey: string,
+  ): Promise<{ netPayoutVnd: number; deductedDebtVnd: number; cancelledLinksCount: number }> {
+    return this.runIdempotent(idempotencyKey, `SETTLE_ESTATE:${payload.accountId}`, () => {
+      const accountId = payload.accountId;
+      const account = this.getEstateAccount(accountId);
+      if (account.status === 'CLOSED_ESTATE_SETTLED') {
+        throw new Error('ERR_ESTATE_ALREADY_SETTLED');
+      }
+      if (account.status === 'CLOSED_CONSOLIDATED') {
+        throw new Error('ERR_ESTATE_ACCOUNT_CLOSED');
+      }
+
+      const { walletBalanceVnd, savingsBalanceVnd } = this.sumEstateAssets([accountId]);
+      const obligations = this.listEstateObligations([accountId]);
+      const plan = computeEstateSettlement(walletBalanceVnd + savingsBalanceVnd, obligations);
+      const now = new Date().toISOString();
+
+      // 1. Liquidate Savings bags into the estate pool.
       this.db
-        .prepare(
-          `UPDATE merchants_kyb SET kyb_status = 'APPROVED', assigned_devices = ?
-           WHERE session_id = ? AND merchant_id = ?`,
-        )
-        .run(devices, this.sessionId, payload.merchantId);
+        .prepare('UPDATE savings_bags SET balance_vnd = 0, pending_withdrawal_vnd = 0 WHERE session_id = ? AND account_id = ?')
+        .run(this.sessionId, accountId);
+
+      // 2. Obligations: capped loan deduction, permanent cancellation, dispute hold.
+      const setOb = this.db.prepare(
+        'UPDATE estate_obligations SET status = ?, note = ? WHERE session_id = ? AND obligation_id = ?',
+      );
+      let cancelledLinksCount = 0;
+      for (const ob of obligations) {
+        const deducted = plan.deductionsByObligation.get(ob.obligation_id);
+        if (deducted !== undefined) {
+          setOb.run(
+            'DEDUCTED',
+            `Khấu trừ ${deducted}/${ob.amount_vnd} VND trong phạm vi di sản (Điều 615 BLDS 2015).`,
+            this.sessionId,
+            ob.obligation_id,
+          );
+        } else if (ob.category === 'PENDING_DISPUTE_FEE' && isOpenObligation(ob.status)) {
+          setOb.run('HELD_FOR_DISPUTE', ob.note, this.sessionId, ob.obligation_id);
+        } else if (isOpenObligation(ob.status)) {
+          // Auto-debit / subscription links, and partner loans without debit authorization
+          // (the partner settles with the heirs directly).
+          setOb.run('CANCELLED', ob.note, this.sessionId, ob.obligation_id);
+          cancelledLinksCount++;
+        }
+      }
+
+      const revoked = this.db
+        .prepare("UPDATE bank_tokens SET status = 'REVOKED' WHERE session_id = ? AND account_id = ? AND status = 'ACTIVE'")
+        .run(this.sessionId, accountId);
+      cancelledLinksCount += revoked.changes;
+
+      // 3. Ledger: debt deduction + net payout; only the disputed part stays on hold.
+      const insertLedger = this.db.prepare(
+        `INSERT INTO ledger_entries (session_id, entry_id, account_id, direction, amount_vnd, ref_idempotency_key, created_at)
+         VALUES (?, ?, ?, 'DEBIT', ?, ?, ?)`,
+      );
+      const entryBase = `EST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      if (plan.deductedDebtVnd > 0) {
+        insertLedger.run(this.sessionId, `${entryBase}-DEBT`, accountId, plan.deductedDebtVnd, `${idempotencyKey}:DEBT`, now);
+      }
+      if (plan.netPayoutVnd > 0) {
+        insertLedger.run(this.sessionId, `${entryBase}-PAYOUT`, accountId, plan.netPayoutVnd, `${idempotencyKey}:PAYOUT`, now);
+      }
+      this.db
+        .prepare('UPDATE wallet_balances SET available_vnd = 0, hold_vnd = ? WHERE session_id = ? AND account_id = ?')
+        .run(plan.disputedHoldVnd, this.sessionId, accountId);
+
+      // 4. Soft close.
+      this.db
+        .prepare("UPDATE wallet_accounts SET status = 'CLOSED_ESTATE_SETTLED' WHERE session_id = ? AND account_id = ?")
+        .run(this.sessionId, accountId);
 
       return {
-        merchantId: payload.merchantId,
-        qrPayload: `MOMOQR:${payload.merchantId}:${payload.taxCode}`,
-        soundboxSerial: payload.assignSoundbox ? `SBX-${payload.merchantId}` : 'N/A',
+        netPayoutVnd: plan.netPayoutVnd,
+        deductedDebtVnd: plan.deductedDebtVnd,
+        cancelledLinksCount,
       };
     });
   }
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ESTATE_HOLD_OPERATION = 'ESTATE_FREEZE_HOLD';
+
+interface EstateHoldRecord {
+  accountId: string;
+  previousAccountStatus: WalletAccountStatus;
+  changedObligations: Array<{ obligationId: string; from: EstateObligationStatus; to: EstateObligationStatus }>;
+  suspendedCount: number;
+  heldObligationsCount: number;
+}
+
+/** Obligations that are still live (not yet DEDUCTED or CANCELLED). */
+function isOpenObligation(status: EstateObligationStatus): boolean {
+  return status === 'ACTIVE' || status === 'SUSPENDED_ESTATE' || status === 'HELD_FOR_DISPUTE';
+}
+
+/** Điều 615 BLDS 2015: obligations are paid only within the estate, never beyond it. */
+export function capEstateDebt(authorizedPartnerLoansVnd: number, totalEstateAssetsVnd: number): number {
+  return Math.max(0, Math.min(authorizedPartnerLoansVnd, totalEstateAssetsVnd));
+}
+
+export interface EstateSettlementBreakdown {
+  totalEstateAssetsVnd: number;
+  authorizedPartnerLoansVnd: number;
+  deductedDebtVnd: number;
+  disputedHoldVnd: number;
+  netPayoutVnd: number;
+  /** obligation_id → amount deducted, for authorized PARTNER_LOAN rows only. */
+  deductionsByObligation: Map<string, number>;
+}
+
+/**
+ * Pure settlement maths shared by auditEstateClaim (projection) and settleEstateAndSoftClose:
+ * - deducted = min(open PARTNER_LOAN with debit authorization, total estate), allocated by obligation_id order
+ * - disputed hold = open PENDING_DISPUTE_FEE amounts, bounded by what is left
+ * - net payout = total estate − deducted − disputed hold (never negative)
+ * AUTO_DEBIT_BANK / RECURRING_SUBSCRIPTION are cancelled, not deducted.
+ */
+export function computeEstateSettlement(
+  totalEstateAssetsVnd: number,
+  obligations: ReadonlyArray<Pick<EstateObligation, 'obligation_id' | 'category' | 'amount_vnd' | 'has_debit_authorization' | 'status'>>,
+): EstateSettlementBreakdown {
+  const authorizedLoans = obligations
+    .filter((o) => o.category === 'PARTNER_LOAN' && o.has_debit_authorization && isOpenObligation(o.status))
+    .sort((a, b) => a.obligation_id.localeCompare(b.obligation_id));
+  const authorizedPartnerLoansVnd = authorizedLoans.reduce((sum, o) => sum + o.amount_vnd, 0);
+  const deductedDebtVnd = capEstateDebt(authorizedPartnerLoansVnd, totalEstateAssetsVnd);
+
+  const deductionsByObligation = new Map<string, number>();
+  let remainingCap = deductedDebtVnd;
+  for (const loan of authorizedLoans) {
+    const part = Math.min(loan.amount_vnd, remainingCap);
+    deductionsByObligation.set(loan.obligation_id, part);
+    remainingCap -= part;
+  }
+
+  const openDisputesVnd = obligations
+    .filter((o) => o.category === 'PENDING_DISPUTE_FEE' && isOpenObligation(o.status))
+    .reduce((sum, o) => sum + o.amount_vnd, 0);
+  const disputedHoldVnd = Math.max(0, Math.min(openDisputesVnd, totalEstateAssetsVnd - deductedDebtVnd));
+
+  return {
+    totalEstateAssetsVnd,
+    authorizedPartnerLoansVnd,
+    deductedDebtVnd,
+    disputedHoldVnd,
+    netPayoutVnd: Math.max(0, totalEstateAssetsVnd - deductedDebtVnd - disputedHoldVnd),
+    deductionsByObligation,
+  };
 }
 
 export function createFintechAdapter(db: Database.Database, sessionId: string): IFintechCoreAdapter {

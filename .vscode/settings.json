@@ -1,0 +1,4 @@
+{
+    "errorLens.followCursor": "activeLine",
+    "errorLens.codeLensTemplate": "[$source $code] $message"
+}

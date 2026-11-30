@@ -10,10 +10,15 @@ import {
   getHandoffByRun,
   getRun,
   getTicket,
+  insertApproval,
+  insertRun,
+  insertTask,
+  insertTicket,
   listApprovals,
   listSagaSteps,
   listTasks,
   listTickets,
+  updateRunStatus,
 } from '@server/db/repositories/workflow.repo';
 import { evaluatePolicy } from '@server/engine/policy-engine';
 import { initializeSagaSteps, runPlaybook1Phase1 } from '@server/engine/saga-orchestrator';
@@ -30,10 +35,10 @@ const CreateTicketSchema = z.object({
     'PLAYBOOK_1_CONSOLIDATION',
     'PLAYBOOK_2_RECONCILE',
     'PLAYBOOK_3_SCAM_FREEZE',
-    'PLAYBOOK_4_KYB',
+    'PLAYBOOK_4_ESTATE',
   ]),
-  channel: z.enum(['SYSTEM_EVENT', 'HOTLINE', 'MERCHANT_PORTAL', 'COUNTER_KYB']),
-  severity: z.enum(['P0_SCAM_FREEZE', 'P1_CONSOLIDATION', 'P1_MONEY_STUCK', 'P2_KYB']),
+  channel: z.enum(['SYSTEM_EVENT', 'HOTLINE', 'MERCHANT_PORTAL', 'COUNTER_ESTATE']),
+  severity: z.enum(['P0_SCAM_FREEZE', 'P1_CONSOLIDATION', 'P1_MONEY_STUCK', 'P2_ESTATE_SETTLEMENT']),
   subject_ref_id: z.string().min(1).max(80),
   title: z.string().min(1).max(200),
   description: z.string().min(1).max(2000),
@@ -41,7 +46,7 @@ const CreateTicketSchema = z.object({
 });
 
 const ApproveSchema = z.object({
-  decision: z.enum(['APPROVED', 'REJECTED', 'ESCALATE_TO_RISK']),
+  decision: z.enum(['APPROVED', 'REJECTED', 'ESCALATE_TO_RISK', 'SUBMIT_TO_HQ_LEGAL']),
   idempotencyKey: z.string().min(1).max(120),
   note: z.string().max(500).optional(),
 });
@@ -68,55 +73,44 @@ ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
     );
     const compiled = compileSpecToFinQL(generated.spec);
 
-    db.prepare(
-      `INSERT INTO tickets (
-         ticket_id, session_id, channel, severity, playbook_type, status,
-         subject_ref_id, title, description, created_at
-       ) VALUES (?, ?, ?, ?, ?, 'INVESTIGATING', ?, ?, ?, ?)`,
-    ).run(
-      ticketId,
-      sReq.demoSessionId,
-      input.channel,
-      input.severity,
-      input.playbook_type,
-      input.subject_ref_id,
-      input.title,
-      input.description,
-      now,
-    );
-
-    db.prepare(
-      `INSERT INTO runs (
-         run_id, session_id, ticket_id, playbook_type, trigger_source,
-         initiated_role, status, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'INVESTIGATING', ?, ?)`,
-    ).run(
-      runId,
-      sReq.demoSessionId,
-      ticketId,
-      input.playbook_type,
-      input.channel,
-      sReq.actorRole,
-      now,
-      now,
-    );
-
-    db.prepare(
-      `INSERT INTO tasks (
-         task_id, session_id, run_id, ticket_id, task_type, step_order, status,
-         requested_by_role, idempotency_key, ai_spec_json, compiled_finql, created_at
-       ) VALUES (?, ?, ?, ?, 'FINQL_QUERY', 1, 'QUEUED', ?, ?, ?, ?, ?)`,
-    ).run(
-      taskId,
-      sReq.demoSessionId,
-      runId,
-      ticketId,
-      sReq.actorRole,
-      `finql:${runId}:init`,
-      JSON.stringify(generated.spec),
-      compiled,
-      now,
-    );
+    db.transaction(() => {
+      insertTicket(db, {
+        sessionId: sReq.demoSessionId,
+        ticketId,
+        channel: input.channel,
+        severity: input.severity,
+        playbookType: input.playbook_type,
+        status: 'INVESTIGATING',
+        subjectRefId: input.subject_ref_id,
+        title: input.title,
+        description: input.description,
+        createdAt: now,
+      });
+      insertRun(db, {
+        sessionId: sReq.demoSessionId,
+        runId,
+        ticketId,
+        playbookType: input.playbook_type,
+        triggerSource: input.channel,
+        initiatedRole: sReq.actorRole,
+        status: 'INVESTIGATING',
+        createdAt: now,
+      });
+      insertTask(db, {
+        sessionId: sReq.demoSessionId,
+        taskId,
+        runId,
+        ticketId,
+        taskType: 'FINQL_QUERY',
+        stepOrder: 1,
+        status: 'QUEUED',
+        requestedByRole: sReq.actorRole,
+        idempotencyKey: `finql:${runId}:init`,
+        aiSpec: generated.spec,
+        compiledFinql: compiled,
+        createdAt: now,
+      });
+    })();
 
     await processNextQueuedTask(db);
     res.status(201).json({ ticketId, runId, taskId, aiMode: generated.aiMode });
@@ -197,24 +191,19 @@ ticketsRoutes.post('/runs/:runId/approve', async (req, res, next) => {
     const approvalId = `APR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const steps = initializeSagaSteps(db, sReq.demoSessionId, run.run_id, run.playbook_type);
 
-    db.prepare(
-      `INSERT INTO approvals (
-         approval_id, session_id, run_id, ticket_id, approver_id, approver_role,
-         decision, approved_plan_json, idempotency_key, note, signed_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
+    insertApproval(db, {
+      sessionId: sReq.demoSessionId,
       approvalId,
-      sReq.demoSessionId,
-      run.run_id,
-      run.ticket_id,
-      sReq.actorId,
-      sReq.actorRole,
-      body.decision,
-      JSON.stringify(steps.map((s) => s.action_name)),
-      body.idempotencyKey,
-      body.note ?? null,
-      new Date().toISOString(),
-    );
+      runId: run.run_id,
+      ticketId: run.ticket_id,
+      approverId: sReq.actorId,
+      approverRole: sReq.actorRole,
+      decision: body.decision,
+      approvedPlan: steps.map((s) => s.action_name),
+      idempotencyKey: body.idempotencyKey,
+      note: body.note ?? null,
+      signedAt: new Date().toISOString(),
+    });
 
     appendAuditLog(db, {
       sessionId: sReq.demoSessionId,
@@ -254,17 +243,20 @@ ticketsRoutes.post('/runs/:runId/escalate-scam', (req, res) => {
   const now = new Date().toISOString();
   const childRunId = `RUN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
-  db.prepare("UPDATE runs SET status = 'ESCALATED_SCAM', updated_at = ? WHERE session_id = ? AND run_id = ?").run(
-    now,
-    sReq.demoSessionId,
-    parentRun.run_id,
-  );
-  db.prepare(
-    `INSERT INTO runs (
-       run_id, session_id, ticket_id, playbook_type, trigger_source,
-       initiated_role, status, parent_run_id, created_at, updated_at
-     ) VALUES (?, ?, ?, 'PLAYBOOK_3_SCAM_FREEZE', 'ESCALATED_FROM_ATO', ?, 'WAITING_HUMAN', ?, ?, ?)`,
-  ).run(childRunId, sReq.demoSessionId, parentRun.ticket_id, sReq.actorRole, parentRun.run_id, now, now);
+  db.transaction(() => {
+    updateRunStatus(db, sReq.demoSessionId, parentRun.run_id, 'ESCALATED_SCAM', now);
+    insertRun(db, {
+      sessionId: sReq.demoSessionId,
+      runId: childRunId,
+      ticketId: parentRun.ticket_id,
+      playbookType: 'PLAYBOOK_3_SCAM_FREEZE',
+      triggerSource: 'ESCALATED_FROM_ATO',
+      initiatedRole: sReq.actorRole,
+      status: 'WAITING_HUMAN',
+      parentRunId: parentRun.run_id,
+      createdAt: now,
+    });
+  })();
 
   res.status(201).json({ parentRunId: parentRun.run_id, escalatedRunId: childRunId });
 });

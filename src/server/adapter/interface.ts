@@ -1,8 +1,8 @@
 import type {
+  EstateAuditResult,
+  EstateSettlementPayload,
   IdentityClusterFilter,
   IdentityClusterResult,
-  MerchantKybRecord,
-  MerchantProvisionPayload,
   MoneyTrailGraph,
   Transaction3WayRecord,
 } from '@shared/types';
@@ -12,7 +12,8 @@ export interface IFintechCoreAdapter {
   findIdentityCluster(query: IdentityClusterFilter): Promise<IdentityClusterResult>;
   getTransaction3Way(txnId: string): Promise<Transaction3WayRecord | null>;
   traceMoneyTrail(accountId: string, depth: number, withinMinutes: number): Promise<MoneyTrailGraph>;
-  getMerchantKybRecord(merchantId: string): Promise<MerchantKybRecord | null>;
+  // Balances, savings, 4-category estate_obligations, postDateTransactions[]
+  auditEstateClaim(nationalIdOrCif: string, effectiveDate: string): Promise<EstateAuditResult>;
   checkPhoneAvailability(
     phone: string,
   ): Promise<{ available: boolean; conflictAccountId?: string; isRecycledSim?: boolean }>;
@@ -41,8 +42,16 @@ export interface IFintechCoreAdapter {
     reason: string,
     idempotencyKey: string,
   ): Promise<{ frozenIds: string[] }>;
-  provisionMerchantAndDevices(
-    payload: MerchantProvisionPayload,
+  // Phase 1 — reversible
+  freezeEstateHoldAndSuspendAutoDebits(
+    accountId: string,
     idempotencyKey: string,
-  ): Promise<{ merchantId: string; qrPayload: string; soundboxSerial: string }>;
+  ): Promise<{ suspendedCount: number; heldObligationsCount: number }>;
+  // Phase 1 compensate
+  revertEstateHoldAndRestoreAutoDebits(accountId: string, idempotencyKey: string): Promise<void>;
+  // Phase 2 — debt capped per Điều 615 BLDS 2015, account → CLOSED_ESTATE_SETTLED
+  settleEstateAndSoftClose(
+    payload: EstateSettlementPayload,
+    idempotencyKey: string,
+  ): Promise<{ netPayoutVnd: number; deductedDebtVnd: number; cancelledLinksCount: number }>;
 }

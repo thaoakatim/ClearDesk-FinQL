@@ -171,11 +171,11 @@ _(Lưu ý: Không hiển thị thông tin hệ thống hay debug logs nhạy c�
 
 ### 5.2. Checklist Đóng băng Hạ tầng (Bắt buộc trước `23:59:59, 03/12/2026`)
 
-3. **Kiểm tra Build & CI/CD sạch:** `npm run typecheck && npm run lint && npm test && npm run build` xanh 100%; xác nhận GHCR + Lightsail auto-rollback hoạt động tốt.
-4. **Kiểm tra Multi-Session, NAT Wi-Fi & Fallback:** Mở **2 tab trình duyệt ẩn danh song song** xác nhận `Reset Sandbox` ở Tab 1 không ảnh hưởng Tab 2; kiểm tra Rate Limit 2 tầng (`40/10m/session_id`, `250/10m/IP`); tạm sai/tắt `BEDROCK_PROXY_SECRET` để xác nhận **Graceful AI Fallback (`aiMode: "fallback"`)** hoạt động trơn tru.
-5. **Kiểm tra Ngân sách AWS & Bot Guard:** Xác nhận AWS Billing Budget Alert (`$12` / `$16`) đang bật, chi phí dự kiến nằm gọn trong `$20` đến `15/12`, `/robots.txt` trả `Disallow: /`.
-7. **Bật Giám sát Uptime:** Thiết lập UptimeRobot ping `GET https://cleardesk-finql.duckdns.org/api/health` chu kỳ 5 phút.
-8. **Bật Khóa Đóng băng (`FREEZE_DEPLOY = true`):** Từ **20:00, 03/12/2026** đến hết **11/12/2026**, bật biến `FREEZE_DEPLOY = true` trên GitHub Actions và **CẤM** SSH/deploy đè lên Live URL đã nộp (Điều 31.4 Thể lệ).
+1. **Kiểm tra Build & CI/CD sạch:** `npm run typecheck && npm run lint && npm test && npm run build` xanh 100%; xác nhận GHCR + Lightsail auto-rollback hoạt động tốt.
+2. **Kiểm tra Multi-Session, NAT Wi-Fi & Fallback:** Mở **2 tab trình duyệt ẩn danh song song** xác nhận `Reset Sandbox` ở Tab 1 không ảnh hưởng Tab 2; kiểm tra Rate Limit 2 tầng (`40/10m/session_id`, `250/10m/IP`); tạm sai/tắt `BEDROCK_PROXY_SECRET` để xác nhận **Graceful AI Fallback (`aiMode: "fallback"`)** hoạt động trơn tru.
+3. **Kiểm tra Ngân sách AWS & Bot Guard:** Xác nhận AWS Billing Budget Alert (`$12` / `$16`) đang bật, chi phí dự kiến nằm gọn trong `$20` đến `15/12`, `/robots.txt` trả `Disallow: /`.
+4. **Bật Giám sát Uptime:** Thiết lập UptimeRobot ping `GET https://cleardesk-finql.duckdns.org/api/health` chu kỳ 5 phút.
+5. **Bật Khóa Đóng băng (`FREEZE_DEPLOY = true`):** Từ **20:00, 03/12/2026** đến hết **11/12/2026**, bật biến `FREEZE_DEPLOY = true` trên GitHub Actions và **CẤM** SSH/deploy đè lên Live URL đã nộp (Điều 31.4 Thể lệ).
 
 ---
 

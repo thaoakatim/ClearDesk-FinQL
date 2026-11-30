@@ -14,6 +14,346 @@ function parseJson<T>(raw: string | null): T | null {
   return JSON.parse(raw) as T;
 }
 
+// -----------------------------------------------------------------------------
+// Session scoping guards
+// Every Workflow_Plane write that references a parent ticket/run checks that the
+// parent exists in the SAME session first. schema.sql backs this with composite
+// FKs (session_id, ticket_id) / (session_id, run_id); the guard gives a clear
+// error code and also protects databases created before those FKs existed.
+// -----------------------------------------------------------------------------
+
+export class CrossSessionReferenceError extends Error {
+  readonly code = 'ERR_CROSS_SESSION_REFERENCE' as const;
+
+  constructor(entity: 'ticket' | 'run', id: string, detail = 'does not belong to this session') {
+    super(`ERR_CROSS_SESSION_REFERENCE: ${entity} "${id}" ${detail}.`);
+    this.name = 'CrossSessionReferenceError';
+  }
+}
+
+export function assertTicketInSession(db: Database.Database, sessionId: string, ticketId: string): void {
+  const row = db
+    .prepare('SELECT 1 AS ok FROM tickets WHERE session_id = ? AND ticket_id = ?')
+    .get(sessionId, ticketId);
+  if (!row) {
+    throw new CrossSessionReferenceError('ticket', ticketId);
+  }
+}
+
+/** Returns the run's ticket_id; throws if the run is not in `sessionId`. */
+export function assertRunInSession(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+  expectedTicketId?: string,
+): { ticket_id: string } {
+  const row = db
+    .prepare('SELECT ticket_id FROM runs WHERE session_id = ? AND run_id = ?')
+    .get(sessionId, runId) as { ticket_id: string } | undefined;
+  if (!row) {
+    throw new CrossSessionReferenceError('run', runId);
+  }
+  if (expectedTicketId !== undefined && row.ticket_id !== expectedTicketId) {
+    throw new CrossSessionReferenceError('run', runId, `is not linked to ticket "${expectedTicketId}"`);
+  }
+  return row;
+}
+
+// -----------------------------------------------------------------------------
+// Session-scoped writes
+// -----------------------------------------------------------------------------
+
+export interface InsertTicketInput {
+  sessionId: string;
+  ticketId: string;
+  channel: Ticket['channel'];
+  severity: Ticket['severity'];
+  playbookType: Ticket['playbook_type'];
+  status: Ticket['status'];
+  subjectRefId: string;
+  title: string;
+  description: string;
+  createdAt: string;
+}
+
+export function insertTicket(db: Database.Database, input: InsertTicketInput): void {
+  db.prepare(
+    `INSERT INTO tickets (
+       ticket_id, session_id, channel, severity, playbook_type, status,
+       subject_ref_id, title, description, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    input.ticketId,
+    input.sessionId,
+    input.channel,
+    input.severity,
+    input.playbookType,
+    input.status,
+    input.subjectRefId,
+    input.title,
+    input.description,
+    input.createdAt,
+  );
+}
+
+export interface InsertRunInput {
+  sessionId: string;
+  runId: string;
+  ticketId: string;
+  playbookType: Run['playbook_type'];
+  triggerSource: string;
+  initiatedRole: Run['initiated_role'];
+  status: Run['status'];
+  parentRunId?: string | null;
+  createdAt: string;
+}
+
+export function insertRun(db: Database.Database, input: InsertRunInput): void {
+  const tx = db.transaction(() => {
+    assertTicketInSession(db, input.sessionId, input.ticketId);
+    if (input.parentRunId) {
+      assertRunInSession(db, input.sessionId, input.parentRunId);
+    }
+    db.prepare(
+      `INSERT INTO runs (
+         run_id, session_id, ticket_id, playbook_type, trigger_source,
+         initiated_role, status, parent_run_id, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.runId,
+      input.sessionId,
+      input.ticketId,
+      input.playbookType,
+      input.triggerSource,
+      input.initiatedRole,
+      input.status,
+      input.parentRunId ?? null,
+      input.createdAt,
+      input.createdAt,
+    );
+  });
+  tx();
+}
+
+export interface InsertTaskInput {
+  sessionId: string;
+  taskId: string;
+  runId: string;
+  ticketId: string;
+  taskType: Task['task_type'];
+  stepOrder?: number | null;
+  status: Task['status'];
+  requestedByRole: Task['requested_by_role'];
+  idempotencyKey: string;
+  aiSpec?: Record<string, unknown> | null;
+  compiledFinql?: string | null;
+  createdAt: string;
+}
+
+export function insertTask(db: Database.Database, input: InsertTaskInput): void {
+  const tx = db.transaction(() => {
+    assertRunInSession(db, input.sessionId, input.runId, input.ticketId);
+    db.prepare(
+      `INSERT INTO tasks (
+         task_id, session_id, run_id, ticket_id, task_type, step_order, status,
+         requested_by_role, idempotency_key, ai_spec_json, compiled_finql, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.taskId,
+      input.sessionId,
+      input.runId,
+      input.ticketId,
+      input.taskType,
+      input.stepOrder ?? null,
+      input.status,
+      input.requestedByRole,
+      input.idempotencyKey,
+      input.aiSpec ? JSON.stringify(input.aiSpec) : null,
+      input.compiledFinql ?? null,
+      input.createdAt,
+    );
+  });
+  tx();
+}
+
+export interface InsertSagaStepInput {
+  sessionId: string;
+  stepId: string;
+  runId: string;
+  stepIndex: number;
+  actionName: string;
+  compensateAction: string | null;
+  idempotencyKey: string;
+}
+
+export function insertSagaStep(db: Database.Database, input: InsertSagaStepInput): void {
+  const tx = db.transaction(() => {
+    assertRunInSession(db, input.sessionId, input.runId);
+    db.prepare(
+      `INSERT INTO saga_steps (
+         step_id, session_id, run_id, step_index, action_name, compensate_action, status, idempotency_key
+       ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+    ).run(
+      input.stepId,
+      input.sessionId,
+      input.runId,
+      input.stepIndex,
+      input.actionName,
+      input.compensateAction,
+      input.idempotencyKey,
+    );
+  });
+  tx();
+}
+
+export interface InsertApprovalInput {
+  sessionId: string;
+  approvalId: string;
+  runId: string;
+  ticketId: string;
+  approverId: string;
+  approverRole: Approval['approver_role'];
+  decision: Approval['decision'];
+  approvedPlan: string[];
+  idempotencyKey: string;
+  note: string | null;
+  signedAt: string;
+}
+
+export function insertApproval(db: Database.Database, input: InsertApprovalInput): void {
+  const tx = db.transaction(() => {
+    assertRunInSession(db, input.sessionId, input.runId, input.ticketId);
+    db.prepare(
+      `INSERT INTO approvals (
+         approval_id, session_id, run_id, ticket_id, approver_id, approver_role,
+         decision, approved_plan_json, idempotency_key, note, signed_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.approvalId,
+      input.sessionId,
+      input.runId,
+      input.ticketId,
+      input.approverId,
+      input.approverRole,
+      input.decision,
+      JSON.stringify(input.approvedPlan),
+      input.idempotencyKey,
+      input.note,
+      input.signedAt,
+    );
+  });
+  tx();
+}
+
+export interface InsertCustomerHandoffInput {
+  sessionId: string;
+  handoffId: string;
+  tokenHash: string;
+  demoHandoffToken: string | null;
+  runId: string;
+  masterCifId: string;
+  targetAccountId: string;
+  sourceAccountId: string;
+  expiresAt: string;
+}
+
+export function insertCustomerHandoff(db: Database.Database, input: InsertCustomerHandoffInput): void {
+  const tx = db.transaction(() => {
+    assertRunInSession(db, input.sessionId, input.runId);
+    db.prepare(
+      `INSERT INTO customer_handoffs (
+         handoff_id, session_id, token_hash, demo_handoff_token, run_id,
+         master_cif_id, target_account_id, source_account_id, status, expires_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+    ).run(
+      input.handoffId,
+      input.sessionId,
+      input.tokenHash,
+      input.demoHandoffToken,
+      input.runId,
+      input.masterCifId,
+      input.targetAccountId,
+      input.sourceAccountId,
+      input.expiresAt,
+    );
+  });
+  tx();
+}
+
+/** Scoped by session_id: a run id from another session matches no row. Returns rows changed. */
+export function updateRunStatus(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+  status: Run['status'],
+  updatedAt: string,
+): number {
+  return db
+    .prepare('UPDATE runs SET status = ?, updated_at = ? WHERE session_id = ? AND run_id = ?')
+    .run(status, updatedAt, sessionId, runId).changes;
+}
+
+/** Updates the ticket that owns `runId`, resolving both inside `sessionId`. Returns rows changed. */
+export function updateTicketStatusForRun(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+  status: Ticket['status'],
+): number {
+  return db
+    .prepare(
+      `UPDATE tickets SET status = ?
+       WHERE session_id = ?
+         AND ticket_id = (SELECT ticket_id FROM runs WHERE session_id = ? AND run_id = ?)`,
+    )
+    .run(status, sessionId, sessionId, runId).changes;
+}
+
+export interface SagaStepPatch {
+  status: SagaStep['status'];
+  /** Merged with COALESCE: `null` keeps the stored value. */
+  resultJson?: Record<string, unknown> | null;
+  errorCode?: string | null;
+  /** Only written if started_at is still NULL. */
+  startedAt?: string;
+  completedAt?: string | null;
+}
+
+/** Scoped by session_id; target either one step by id or one step by (run_id, step_index). */
+export function updateSagaStep(
+  db: Database.Database,
+  sessionId: string,
+  target: { stepId: string } | { runId: string; stepIndex: number },
+  patch: SagaStepPatch,
+): number {
+  const sets = ['status = ?'];
+  const params: unknown[] = [patch.status];
+  if (patch.resultJson !== undefined) {
+    sets.push('result_json = COALESCE(?, result_json)');
+    params.push(patch.resultJson ? JSON.stringify(patch.resultJson) : null);
+  }
+  if (patch.errorCode !== undefined) {
+    sets.push('error_code = ?');
+    params.push(patch.errorCode);
+  }
+  if (patch.startedAt !== undefined) {
+    sets.push('started_at = COALESCE(started_at, ?)');
+    params.push(patch.startedAt);
+  }
+  if (patch.completedAt !== undefined) {
+    sets.push('completed_at = ?');
+    params.push(patch.completedAt);
+  }
+
+  const where =
+    'stepId' in target ? 'session_id = ? AND step_id = ?' : 'session_id = ? AND run_id = ? AND step_index = ?';
+  const whereParams =
+    'stepId' in target ? [sessionId, target.stepId] : [sessionId, target.runId, target.stepIndex];
+
+  return db.prepare(`UPDATE saga_steps SET ${sets.join(', ')} WHERE ${where}`).run(...params, ...whereParams)
+    .changes;
+}
+
 export function listTickets(db: Database.Database, sessionId: string): Ticket[] {
   const rows = db
     .prepare(

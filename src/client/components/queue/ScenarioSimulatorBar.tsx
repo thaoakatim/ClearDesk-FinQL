@@ -9,7 +9,7 @@ const SCENARIOS: Array<{ id: ScenarioId; label: string }> = [
   { id: 'saga-rollback-fault', label: 'PB1: Fault Step 3' },
   { id: 'fake-bill-napas-timeout', label: 'PB2: Fake Bill / 68' },
   { id: 'scam-3hop', label: 'PB3: Scam 3-Hop' },
-  { id: 'kyb-ghost-merchant', label: 'PB4: KYB Ma' },
+  { id: 'estate-phase1-postmortem-fraud', label: 'PB4: Thừa kế Phase 1' },
 ];
 
 export function ScenarioSimulatorBar() {

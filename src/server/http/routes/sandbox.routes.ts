@@ -7,6 +7,7 @@ import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
 import { resetSession } from '@server/db/repositories/session.repo';
+import { insertRun, insertTask, insertTicket } from '@server/db/repositories/workflow.repo';
 import { processNextQueuedTask } from '@server/engine/worker';
 import { getSessionContext } from '../middleware/session-context';
 
@@ -33,55 +34,44 @@ sandboxRoutes.post('/sandbox/inject/:scenarioId', async (req, res, next) => {
     );
     const compiled = compileSpecToFinQL(generated.spec);
 
-    db.prepare(
-      `INSERT INTO tickets (
-         ticket_id, session_id, channel, severity, playbook_type, status,
-         subject_ref_id, title, description, created_at
-       ) VALUES (?, ?, ?, ?, ?, 'WAITING_HUMAN', ?, ?, ?, ?)`,
-    ).run(
-      ticketId,
-      sReq.demoSessionId,
-      scenario.channel,
-      scenario.severity,
-      scenario.playbook,
-      scenario.subjectRefId,
-      scenario.title,
-      scenario.description,
-      now,
-    );
-
-    db.prepare(
-      `INSERT INTO runs (
-         run_id, session_id, ticket_id, playbook_type, trigger_source,
-         initiated_role, status, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'WAITING_HUMAN', ?, ?)`,
-    ).run(
-      runId,
-      sReq.demoSessionId,
-      ticketId,
-      scenario.playbook,
-      `SCENARIO:${scenarioId}`,
-      sReq.actorRole,
-      now,
-      now,
-    );
-
-    db.prepare(
-      `INSERT INTO tasks (
-         task_id, session_id, run_id, ticket_id, task_type, step_order, status,
-         requested_by_role, idempotency_key, ai_spec_json, compiled_finql, created_at
-       ) VALUES (?, ?, ?, ?, 'FINQL_QUERY', 1, 'QUEUED', ?, ?, ?, ?, ?)`,
-    ).run(
-      taskId,
-      sReq.demoSessionId,
-      runId,
-      ticketId,
-      sReq.actorRole,
-      `inject:${runId}`,
-      JSON.stringify(generated.spec),
-      compiled,
-      now,
-    );
+    db.transaction(() => {
+      insertTicket(db, {
+        sessionId: sReq.demoSessionId,
+        ticketId,
+        channel: scenario.channel,
+        severity: scenario.severity,
+        playbookType: scenario.playbook,
+        status: 'WAITING_HUMAN',
+        subjectRefId: scenario.subjectRefId,
+        title: scenario.title,
+        description: scenario.description,
+        createdAt: now,
+      });
+      insertRun(db, {
+        sessionId: sReq.demoSessionId,
+        runId,
+        ticketId,
+        playbookType: scenario.playbook,
+        triggerSource: `SCENARIO:${scenarioId}`,
+        initiatedRole: sReq.actorRole,
+        status: 'WAITING_HUMAN',
+        createdAt: now,
+      });
+      insertTask(db, {
+        sessionId: sReq.demoSessionId,
+        taskId,
+        runId,
+        ticketId,
+        taskType: 'FINQL_QUERY',
+        stepOrder: 1,
+        status: 'QUEUED',
+        requestedByRole: sReq.actorRole,
+        idempotencyKey: `inject:${runId}`,
+        aiSpec: generated.spec,
+        compiledFinql: compiled,
+        createdAt: now,
+      });
+    })();
 
     await processNextQueuedTask(db);
     res.status(201).json({ scenarioId, ticketId, runId, taskId });

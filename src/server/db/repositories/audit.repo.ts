@@ -12,7 +12,8 @@ export interface AppendAuditInput {
   detail: Record<string, unknown>;
 }
 
-const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
+/** `prev_hash` of the first audit row in every session (64 zeros). */
+export const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 
 function computeEntryHash(
   prevHash: string,

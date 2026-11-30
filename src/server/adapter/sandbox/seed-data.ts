@@ -64,52 +64,10 @@ export function seedSandboxForSession(db: Database.Database, sessionId: string):
     'INSERT INTO bank_tokens (session_id, token_id, account_id, bank_code, bank_account_no, status) VALUES (?, ?, ?, ?, ?, ?)',
   ).run(sessionId, 'BTK-OLD-1', 'ACC-OLD-A', 'VCB', '1029388821', 'ACTIVE');
 
-  // 5. Merchants KYB
-  const insertMrc = db.prepare(
-    `INSERT INTO merchants_kyb (
-       session_id, merchant_id, business_name, owner_name, owner_cccd, tax_code,
-       address, storefront_image_ref, shared_device_accounts, kyb_status, assigned_devices
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  insertMrc.run(
-    sessionId,
-    'MRC-PHO-24',
-    'Quán Phở 24',
-    'Nguyễn Thị Lan',
-    '079188001122',
-    '0312345678',
-    '24 Lê Lợi, Q.1, TP.HCM',
-    '/samples/kyb-storefront.png',
-    1,
-    'APPROVED',
-    'QR_AND_SOUNDBOX',
-  );
-  insertMrc.run(
-    sessionId,
-    'MRC-GHOST-401',
-    'Tạp hóa Bình Minh',
-    'Võ Văn Tám',
-    '079190009988',
-    '0399887766',
-    '99 Đường Ảo, Q.12, TP.HCM',
-    '/samples/kyb-storefront.png',
-    6,
-    'FLAGGED_GHOST',
-    'NONE',
-  );
-  insertMrc.run(
-    sessionId,
-    'MRC-CLEAN-402',
-    'Cà phê Sáng Tạo',
-    'Đặng Thu Trang',
-    '079196003344',
-    '0311223344',
-    '12 Nguyễn Huệ, Q.1, TP.HCM',
-    '/samples/kyb-storefront.png',
-    1,
-    'PENDING',
-    'NONE',
-  );
+  // 5. Merchants (minimal PB2 lookup for transactions_3way FK)
+  db.prepare(
+    `INSERT INTO merchants (session_id, merchant_id, business_name) VALUES (?, ?, ?)`,
+  ).run(sessionId, 'MRC-PHO-24', 'Quán Phở 24');
 
   // 6. 3-Way Transactions (NAPAS Timeout case; Fake TXN-FAKE-999999 intentionally absent!)
   db.prepare(
@@ -141,4 +99,105 @@ export function seedSandboxForSession(db: Database.Database, sessionId: string):
   insertEdge.run(sessionId, 'EDG-2', 'ACC-MULE-F1', 'ACC-MULE-F2A', 25000000, now, 1, 95);
   insertEdge.run(sessionId, 'EDG-3', 'ACC-MULE-F1', 'ACC-MULE-F2B', 20000000, now, 1, 92);
   insertEdge.run(sessionId, 'EDG-4', 'ACC-ATO-TARGET', 'ACC-ATO-ROGUE', 15000000, now, 1, 94);
+
+  seedEstateCase(db, sessionId);
+  seedSensitiveVipAccount(db, sessionId);
+}
+
+/** Death date on the synthetic death certificate for CIF-ESTATE-001. */
+export const ESTATE_EFFECTIVE_DATE = '2026-11-18';
+
+/**
+ * PB4 Estate (scenarios `estate-phase1-postmortem-fraud` and `estate-phase2-notarized-settle`).
+ * Deceased holder CIF-ESTATE-001 / ACC-ESTATE-001 (100% synthetic): Wallet + Savings bag,
+ * one obligation row per MoMo category, and post-death activity after 18/11/2026,
+ * including the 15.000.000đ drain on 20/11/2026 that raises POST_MORTEM_DRAINING_ALERT.
+ */
+function seedEstateCase(db: Database.Database, sessionId: string): void {
+  db.prepare(
+    `INSERT INTO master_cifs (
+       session_id, cif_id, full_name, national_id_12, legacy_cmnd_9, biometric_template_hash, kyc_tier
+     ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionId, 'CIF-ESTATE-001', 'Võ Văn Thịnh', '079160009001', null, 'bio_hash_estate_001', 'VERIFIED_CHIP');
+
+  db.prepare(
+    `INSERT INTO wallet_accounts (
+       session_id, account_id, cif_id, merged_into_account_id, phone, status,
+       device_fingerprint, is_recycled_sim, ato_risk_score
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionId, 'ACC-ESTATE-001', 'CIF-ESTATE-001', null, '0907000118', 'ACTIVE', 'dev_estate_owner_s21', 0, 12);
+
+  // Wallet balance is AFTER the post-death drain; Savings bag (Túi Thần Tài) is untouched.
+  db.prepare(
+    'INSERT INTO wallet_balances (session_id, account_id, available_vnd, hold_vnd) VALUES (?, ?, ?, ?)',
+  ).run(sessionId, 'ACC-ESTATE-001', 18500000, 0);
+  db.prepare(
+    'INSERT INTO savings_bags (session_id, bag_id, account_id, balance_vnd, pending_withdrawal_vnd) VALUES (?, ?, ?, ?, ?)',
+  ).run(sessionId, 'SAV-ESTATE-001', 'ACC-ESTATE-001', 30000000, 0);
+  db.prepare(
+    'INSERT INTO bank_tokens (session_id, token_id, account_id, bank_code, bank_account_no, status) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(sessionId, 'BTK-ESTATE-1', 'ACC-ESTATE-001', 'TPB', '0611800118', 'ACTIVE');
+
+  const insertObligation = db.prepare(
+    `INSERT INTO estate_obligations (
+       session_id, obligation_id, account_id, category, provider_name,
+       amount_vnd, has_debit_authorization, status, note
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
+  );
+  insertObligation.run(
+    sessionId, 'OBL-EST-001', 'ACC-ESTATE-001', 'PARTNER_LOAN', 'Vay Nhanh EVNFinance',
+    12000000, 1, 'Hợp đồng tín dụng điện tử có ủy quyền trích nợ từ Ví/Túi Thần Tài',
+  );
+  insertObligation.run(
+    sessionId, 'OBL-EST-002', 'ACC-ESTATE-001', 'AUTO_DEBIT_BANK', 'Thẻ tín dụng TPBank - thanh toán tự động',
+    1500000, 1, 'Kỳ trích nợ tự động tiếp theo: 25/11/2026',
+  );
+  insertObligation.run(
+    sessionId, 'OBL-EST-003', 'ACC-ESTATE-001', 'RECURRING_SUBSCRIPTION', 'Thu hộ tiền điện EVN HCMC',
+    120000, 1, 'Thu hộ định kỳ hằng tháng',
+  );
+  insertObligation.run(
+    sessionId, 'OBL-EST-004', 'ACC-ESTATE-001', 'RECURRING_SUBSCRIPTION', 'iCloud+ 200GB',
+    59000, 1, 'Gia hạn định kỳ hằng tháng',
+  );
+  insertObligation.run(
+    sessionId, 'OBL-EST-005', 'ACC-ESTATE-001', 'PENDING_DISPUTE_FEE', 'Giao dịch hoàn tiền đang tra soát',
+    250000, 0, 'Chỉ tạm giữ đúng phần đang tranh chấp',
+  );
+
+  // Ledger: one pre-death payment (excluded from postDateTransactions) and two post-death debits.
+  const insertLedger = db.prepare(
+    `INSERT INTO ledger_entries (session_id, entry_id, account_id, direction, amount_vnd, ref_idempotency_key, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  insertLedger.run(sessionId, 'LED-EST-PRE-1110', 'ACC-ESTATE-001', 'DEBIT', 320000, 'seed:estate:pre:1110', '2026-11-10T03:15:00.000Z');
+  insertLedger.run(sessionId, 'LED-EST-POST-1119', 'ACC-ESTATE-001', 'DEBIT', 59000, 'seed:estate:post:1119', '2026-11-19T01:00:00.000Z');
+  insertLedger.run(sessionId, 'LED-EST-DRAIN-1120', 'ACC-ESTATE-001', 'DEBIT', 15000000, 'seed:estate:drain:1120', '2026-11-20T14:42:00.000Z');
+
+  // The drain goes to a known mule so PB3 can trace it from the estate account.
+  db.prepare(
+    `INSERT INTO money_trail_edges (
+       session_id, edge_id, from_account_id, to_account_id, amount_vnd, timestamp, device_shared, target_risk_score
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionId, 'EDG-EST-DRAIN', 'ACC-ESTATE-001', 'ACC-MULE-F1', 15000000, '2026-11-20T14:42:00.000Z', 1, 88);
+}
+
+/** NĐ 13/2023 demo target: a VIP account that must never be returned outside ticket scope. */
+function seedSensitiveVipAccount(db: Database.Database, sessionId: string): void {
+  db.prepare(
+    `INSERT INTO master_cifs (
+       session_id, cif_id, full_name, national_id_12, legacy_cmnd_9, biometric_template_hash, kyc_tier
+     ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionId, 'CIF-VIP-999', 'Đỗ Hải Vân', '079180009999', null, 'bio_hash_vip_999', 'VERIFIED_CHIP');
+
+  db.prepare(
+    `INSERT INTO wallet_accounts (
+       session_id, account_id, cif_id, merged_into_account_id, phone, status,
+       device_fingerprint, is_recycled_sim, ato_risk_score, is_sensitive_flagged, sensitive_flag_reason
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionId, 'ACC-VIP-999', 'CIF-VIP-999', null, '0909999999', 'ACTIVE', 'dev_vip_999', 0, 8, 1, 'VIP');
+
+  db.prepare(
+    'INSERT INTO wallet_balances (session_id, account_id, available_vnd, hold_vnd) VALUES (?, ?, ?, ?)',
+  ).run(sessionId, 'ACC-VIP-999', 2500000000, 0);
 }

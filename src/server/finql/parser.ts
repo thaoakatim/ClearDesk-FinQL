@@ -32,10 +32,10 @@ export type FinQLAst =
       where: FlatPredicate[];
     }
   | {
-      kind: 'VERIFY_MERCHANT_KYB';
-      merchantId: string;
-      crossCheck: Array<'OWNER_CCCD' | 'TAX_REGISTRY' | 'STOREFRONT_VISION' | 'DEVICE_CLUSTER'>;
-      flagIf: FlatPredicate[];
+      kind: 'AUDIT_ESTATE_CLAIM';
+      nationalIdOrCif: string;
+      effectiveDate: string;
+      includeFields: string[];
     };
 
 class ParserCursor {
@@ -93,7 +93,7 @@ function parseFlatConditionExpr(cursor: ParserCursor): FlatPredicate[] {
     if (tok.type === 'LPAREN' || tok.type === 'RPAREN') {
       throw new FinQLError(
         'ERR_FINQL_SYNTAX',
-        'Nested parentheses in WHERE/FLAG IF are not supported in Release 1.0 flat FinQL.',
+        'Nested parentheses in WHERE are not supported in Release 1.0 flat FinQL.',
       );
     }
     const ident = cursor.expectType('IDENT').value;
@@ -234,39 +234,30 @@ function parseTraceTrailQuery(cursor: ParserCursor): FinQLAst {
   return { kind: 'TRACE_MONEY_TRAIL', sourceAccountId, depthHops, withinMinutes, where };
 }
 
-function parseVerifyKybQuery(cursor: ParserCursor): FinQLAst {
-  cursor.expectKeyword('VERIFY');
-  cursor.expectKeyword('MERCHANT_KYB');
-  const merchantId = cursor.expectType('STRING').value;
-  cursor.expectKeyword('CROSS_CHECK');
-  cursor.expectType('LPAREN');
+// AuditEstateQuery ::= "AUDIT" "ESTATE_CLAIM" "FOR" StringLiteral
+//                      "EFFECTIVE_DATE" StringLiteral
+//                      ["INCLUDE" "(" EstateFieldList ")"] ;
+function parseAuditEstateQuery(cursor: ParserCursor): FinQLAst {
+  cursor.expectKeyword('AUDIT');
+  cursor.expectKeyword('ESTATE_CLAIM');
+  cursor.expectKeyword('FOR');
+  const nationalIdOrCif = cursor.expectType('STRING').value;
+  cursor.expectKeyword('EFFECTIVE_DATE');
+  const effectiveDate = cursor.expectType('STRING').value;
 
-  const crossCheck: Array<'OWNER_CCCD' | 'TAX_REGISTRY' | 'STOREFRONT_VISION' | 'DEVICE_CLUSTER'> = [];
-  const parseSrc = () => {
-    const src = cursor.expectType('IDENT').value as
-      | 'OWNER_CCCD'
-      | 'TAX_REGISTRY'
-      | 'STOREFRONT_VISION'
-      | 'DEVICE_CLUSTER';
-    if (!['OWNER_CCCD', 'TAX_REGISTRY', 'STOREFRONT_VISION', 'DEVICE_CLUSTER'].includes(src)) {
-      throw new FinQLError('ERR_FINQL_SYNTAX', `Unknown KYB source "${src}".`);
+  const includeFields: string[] = [];
+  if (cursor.matchKeyword('INCLUDE')) {
+    cursor.expectType('LPAREN');
+    includeFields.push(cursor.expectType('IDENT').value);
+    while (cursor.peek().type === 'COMMA') {
+      cursor.consume();
+      includeFields.push(cursor.expectType('IDENT').value);
     }
-    crossCheck.push(src);
-  };
-  parseSrc();
-  while (cursor.peek().type === 'COMMA') {
-    cursor.consume();
-    parseSrc();
+    cursor.expectType('RPAREN');
   }
-  cursor.expectType('RPAREN');
 
-  let flagIf: FlatPredicate[] = [];
-  if (cursor.matchKeyword('FLAG')) {
-    cursor.expectKeyword('IF');
-    flagIf = parseFlatConditionExpr(cursor);
-  }
   cursor.expectEof();
-  return { kind: 'VERIFY_MERCHANT_KYB', merchantId, crossCheck, flagIf };
+  return { kind: 'AUDIT_ESTATE_CLAIM', nationalIdOrCif, effectiveDate, includeFields };
 }
 
 export function parseFinQL(query: string): FinQLAst {
@@ -281,7 +272,7 @@ export function parseFinQL(query: string): FinQLAst {
   if (first.type !== 'KEYWORD') {
     throw new FinQLError(
       'ERR_FINQL_AST_REJECTED',
-      `Only Read-Only FinQL verbs (FIND, RECONCILE, TRACE, VERIFY) are allowed; got "${first.value}".`,
+      `Only Read-Only FinQL verbs (FIND, RECONCILE, TRACE, AUDIT) are allowed; got "${first.value}".`,
     );
   }
 
@@ -292,8 +283,8 @@ export function parseFinQL(query: string): FinQLAst {
       return parseReconcileQuery(cursor);
     case 'TRACE':
       return parseTraceTrailQuery(cursor);
-    case 'VERIFY':
-      return parseVerifyKybQuery(cursor);
+    case 'AUDIT':
+      return parseAuditEstateQuery(cursor);
     default:
       throw new FinQLError(
         'ERR_FINQL_AST_REJECTED',
