@@ -21,6 +21,21 @@ export function getWorkerHeartbeatStatus(): { running: boolean; workerHeartbeatA
   };
 }
 
+/** Staff actor id recorded by the route in `tasks.input_payload`; `'system'` when absent. */
+function readActorId(rawInputPayload: string | null, taskId: string): string {
+  if (!rawInputPayload) return 'system';
+  try {
+    const parsed: unknown = JSON.parse(rawInputPayload);
+    if (parsed && typeof parsed === 'object' && 'actorId' in parsed) {
+      const actorId = (parsed as { actorId: unknown }).actorId;
+      if (typeof actorId === 'string' && actorId.trim() !== '') return actorId;
+    }
+  } catch (err) {
+    console.warn(`[Worker] Unreadable input_payload on task ${taskId}:`, err);
+  }
+  return 'system';
+}
+
 export async function processNextQueuedTask(db: Database.Database, workerId = 'worker-01'): Promise<boolean> {
   const nowIso = new Date().toISOString();
   const leaseExpiresIso = new Date(Date.now() + 30_000).toISOString();
@@ -82,7 +97,18 @@ export async function processNextQueuedTask(db: Database.Database, workerId = 'w
   try {
     if (candidate.task_type === 'FINQL_QUERY' && candidate.compiled_finql) {
       db.prepare("UPDATE tasks SET status = 'RUNNING' WHERE task_id = ?").run(candidate.task_id);
-      const output = await executeFinQL(db, candidate.session_id, candidate.compiled_finql);
+      const output = await executeFinQL(
+        db,
+        {
+          sessionId: candidate.session_id,
+          ticketId: candidate.ticket_id,
+          runId: candidate.run_id,
+          taskId: candidate.task_id,
+          actorRole: candidate.requested_by_role,
+          actorId: readActorId(candidate.input_payload, candidate.task_id),
+        },
+        candidate.compiled_finql,
+      );
       const completedAt = new Date().toISOString();
       const latencyMs = Date.now() - startMs;
 

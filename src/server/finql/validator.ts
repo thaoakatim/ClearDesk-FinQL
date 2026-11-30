@@ -12,9 +12,26 @@ const ALLOWED_INCLUDE_FIELDS = new Set([
   'ATO_RISK.score',
 ]);
 
+/**
+ * Rejects `""` and whitespace-only identifiers. The lexer accepts any double-quoted
+ * literal, so without this check an empty ID would reach the adapter and match nothing
+ * (or, for FUZZY predicates, everything).
+ */
+function assertNonEmptyIdentifier(fieldName: string, value: string): void {
+  if (value.trim() === '') {
+    throw new FinQLError(
+      'ERR_FINQL_EMPTY_IDENTIFIER',
+      `ERR_FINQL_EMPTY_IDENTIFIER: "${fieldName}" must not be empty or whitespace-only.`,
+    );
+  }
+}
+
 export function validateFinQLAst(ast: FinQLAst): void {
   switch (ast.kind) {
     case 'IDENTITY_CLUSTER':
+      for (const pred of ast.matchPredicates) {
+        assertNonEmptyIdentifier(`MATCHING ${pred.field}`, pred.value);
+      }
       if (ast.matchPredicates.length > 6) {
         throw new FinQLError('ERR_FINQL_AST_REJECTED', 'Too many MATCHING predicates (max 6).');
       }
@@ -26,12 +43,14 @@ export function validateFinQLAst(ast: FinQLAst): void {
       return;
 
     case 'RECONCILE_TXN':
+      assertNonEmptyIdentifier('RECONCILE TXN', ast.transactionId);
       if (ast.where.length > 6) {
         throw new FinQLError('ERR_FINQL_AST_REJECTED', 'Too many WHERE predicates (max 6).');
       }
       return;
 
     case 'TRACE_MONEY_TRAIL':
+      assertNonEmptyIdentifier('TRACE FROM ACCOUNT', ast.sourceAccountId);
       if (!Number.isInteger(ast.depthHops) || ast.depthHops < 1 || ast.depthHops > 4) {
         throw new FinQLError(
           'ERR_FINQL_AST_REJECTED',
@@ -44,7 +63,8 @@ export function validateFinQLAst(ast: FinQLAst): void {
       return;
 
     case 'AUDIT_ESTATE_CLAIM':
-      // NĐ 13/2023 ticket-scope guard is owned by B2.
+      assertNonEmptyIdentifier('AUDIT ESTATE_CLAIM FOR', ast.nationalIdOrCif);
+      assertNonEmptyIdentifier('EFFECTIVE_DATE', ast.effectiveDate);
       for (const field of ast.includeFields) {
         if (!ESTATE_INCLUDE_FIELDS.has(field)) {
           throw new FinQLError('ERR_FINQL_AST_REJECTED', `Disallowed estate INCLUDE field "${field}".`);

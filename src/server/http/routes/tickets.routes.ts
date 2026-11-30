@@ -108,6 +108,7 @@ ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
         idempotencyKey: `finql:${runId}:init`,
         aiSpec: generated.spec,
         compiledFinql: compiled,
+        inputPayload: { actorId: sReq.actorId, source: 'TICKET_CREATE' },
         createdAt: now,
       });
     })();

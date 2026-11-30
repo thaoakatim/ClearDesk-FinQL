@@ -5,6 +5,7 @@ import { createTestDb } from '@server/db/client';
 import { appendAuditLog, verifyAuditChain } from '@server/db/repositories/audit.repo';
 import { ensureSession, resetSession } from '@server/db/repositories/session.repo';
 import { executeFinQL } from '@server/finql/executor';
+import { createScenarioTicketRun, finqlContext } from './helpers/finql-context';
 
 describe('SQLite Composite FKs, Session Isolation & Audit Hash-Chain', () => {
   it('isolates sessions completely and enforces composite foreign keys', async () => {
@@ -26,10 +27,11 @@ describe('SQLite Composite FKs, Session Isolation & Audit Hash-Chain', () => {
     expect(balA.available_vnd).toBe(2450000);
     expect(balB.available_vnd).toBe(2450000);
 
-    // Missing TXN returns NOT_FOUND_IN_LEDGER cleanly
+    // Missing TXN returns NOT_FOUND_IN_LEDGER cleanly (inside a PB2 fake-bill ticket scope)
+    const fakeBillTicket = createScenarioTicketRun(db, 'judge-A', 'fake-bill-napas-timeout');
     const fakeResult = await executeFinQL(
       db,
-      'judge-A',
+      finqlContext(fakeBillTicket),
       'RECONCILE TXN "TXN-FAKE-999999" ACROSS (CORE_LEDGER, NAPAS_SWITCH)',
     );
     expect(fakeResult.rawResult.reconciliationStatus).toBe('NOT_FOUND_IN_LEDGER');

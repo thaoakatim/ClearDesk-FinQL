@@ -5,7 +5,7 @@ import type { CopilotChatAcceptedResponse } from '@shared/types';
 import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
-import { getRun, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
+import { getRun, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
 import { sseHub } from '@server/engine/sse-hub';
 import { processNextQueuedTask } from '@server/engine/worker';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
@@ -51,9 +51,16 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
           },
         });
 
-        const generated = await generateFinqlSpecFromNaturalLanguage(body.message);
-        const now = new Date().toISOString();
         const runRow = getRun(db, sReq.demoSessionId, body.runId);
+        const ticketRow = runRow ? getTicket(db, sReq.demoSessionId, runRow.ticket_id) : null;
+        // Message first so IDs the user typed win; the ticket context keeps generated
+        // queries inside the NĐ 13/2023 ticket scope when the message names no target.
+        const prompt =
+          runRow && ticketRow
+            ? `${body.message}\n[Ticket context: ${runRow.playbook_type} ${ticketRow.subject_ref_id}]`
+            : body.message;
+        const generated = await generateFinqlSpecFromNaturalLanguage(prompt);
+        const now = new Date().toISOString();
 
         if (runRow) {
           insertTask(db, {
@@ -67,6 +74,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             idempotencyKey: `copilot:${taskId}`,
             aiSpec: generated.spec,
             compiledFinql: generated.compiledFinql,
+            inputPayload: { actorId: sReq.actorId, source: 'COPILOT_CHAT' },
             createdAt: now,
           });
 
@@ -154,6 +162,7 @@ copilotRoutes.post('/finql/execute', async (req, res, next) => {
       requestedByRole: sReq.actorRole,
       idempotencyKey: `console:${taskId}`,
       compiledFinql: body.query,
+      inputPayload: { actorId: sReq.actorId, source: 'FINQL_CONSOLE' },
       createdAt: new Date().toISOString(),
     });
 

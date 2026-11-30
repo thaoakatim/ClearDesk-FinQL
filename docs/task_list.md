@@ -59,9 +59,9 @@
 
 ### 🔥 Batch 2 — Lõi `FinQL`, Tiền kiểm NĐ 13/2023 & Mask-on-Read (`[BE]` — Kiro **Opus**)
 - [x] **B2.1 (`T2.1`, `T2.2`)** Viết `src/server/finql/{lexer,parser}.ts` theo ngữ pháp EBNF phẳng (4 động từ gồm `AUDIT ESTATE_CLAIM`, chặn mutation `ERR_FINQL_MUTATION_FORBIDDEN`).
-- [ ] **B2.2 (`T2.3`) — CHƯA XONG (Hiện chỉ là shim):** Viết thật trong `validator.ts`: (a) chặn chuỗi ID rỗng `""` (`ERR_FINQL_EMPTY_IDENTIFIER`); (b) **Tiền kiểm Nghị định 13/2023/NĐ-CP Ticket-Bound Scope Guard** chặn TRƯỚC khi đọc DB nếu soi tài khoản ngoài phạm vi ticket (nhất là `ACC-VIP-999`) → trả `ERR_FINQL_OUT_OF_TICKET_SCOPE` (`FAILED_VALIDATION`) + ghi `SOC_INSIDER_THREAT_ALERT` vào `audit_logs`.
+- [x] **B2.2 (`T2.3`)** Viết thật trong `validator.ts`: (a) chặn chuỗi ID rỗng `""` (`ERR_FINQL_EMPTY_IDENTIFIER`); (b) **Tiền kiểm Nghị định 13/2023/NĐ-CP Ticket-Bound Scope Guard** chặn TRƯỚC khi đọc DB nếu soi tài khoản ngoài phạm vi ticket (nhất là `ACC-VIP-999`) → trả `ERR_FINQL_OUT_OF_TICKET_SCOPE` (`FAILED_VALIDATION`) + ghi `SOC_INSIDER_THREAT_ALERT` vào `audit_logs`. *(Đã xong: `scope-guard.ts` kiểm tra 2 lớp `PRE_READ` + `POST_READ`, phạm vi = khách hàng của `subject_ref_id` + luật PB2 (tra TXN không nhạy cảm) + PB3 (≤ 4 hops money-trail); đúng 1 `SOC_INSIDER_THREAT_ALERT`/task, che SĐT/CCCD trong `attempted_target` & `compiled_finql`.)*
 - [x] **B2.3 (`T2.4`, `T2.5`)** Viết `pii-masker.ts` (`CSKH_TIER1`, `RISK_OPS_TIER2`, `CUSTOMER_HANDOFF`) và `executor.ts` (`NOT_FOUND_IN_LEDGER`, lưu raw + `sensitivity_level`).
-- [ ] **B2.4 (`T2.7`) — CÒN THIẾU TEST NĐ 13/2023:** Bổ sung test trong `tests/finql-security.test.ts` chứng minh `ACC-VIP-999` bị chặn trước khi đọc DB + ghi `SOC_INSIDER_THREAT_ALERT` và test chặn ID rỗng `""` ở `validator.ts`.
+- [x] **B2.4 (`T2.7`)** Bổ sung test trong `tests/finql-security.test.ts` chứng minh `ACC-VIP-999` bị chặn trước khi đọc DB + ghi `SOC_INSIDER_THREAT_ALERT` và test chặn ID rỗng `""` ở `validator.ts`.
 
 ---
 

@@ -69,6 +69,7 @@ sandboxRoutes.post('/sandbox/inject/:scenarioId', async (req, res, next) => {
         idempotencyKey: `inject:${runId}`,
         aiSpec: generated.spec,
         compiledFinql: compiled,
+        inputPayload: { actorId: sReq.actorId, source: `SCENARIO:${scenarioId}` },
         createdAt: now,
       });
     })();

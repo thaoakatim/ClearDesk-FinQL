@@ -7,8 +7,35 @@ import type {
   Transaction3WayRecord,
 } from '@shared/types';
 
+/**
+ * Every identifier owned by the customer behind a ticket's `subject_ref_id`.
+ * Used by the NĐ 13/2023 ticket-scope guard; never returned to callers.
+ * An unknown subject resolves to empty lists (only `subjectRefId` itself is in scope).
+ */
+export interface SubjectScope {
+  subjectRefId: string;
+  cifIds: string[];
+  accountIds: string[];
+  phones: string[];
+  nationalIds: string[]; // CCCD 12 digits and legacy CMND 9 digits
+  fullNames: string[];
+  txnIds: string[];
+}
+
+/** Identifiers of `is_sensitive_flagged = 1` accounts (VIP / UNDER_INVESTIGATION). */
+export interface SensitiveIdentifiers {
+  accountIds: string[];
+  cifIds: string[];
+  phones: string[];
+  nationalIds: string[];
+  txnIds: string[];
+}
+
 export interface IFintechCoreAdapter {
   // === READ-ONLY METHODS (Available to FinQL Worker & Investigator Agent) ===
+  // Scope metadata for the NĐ 13/2023 Ticket-Bound Scope Guard
+  resolveSubjectScope(subjectRefId: string): Promise<SubjectScope>;
+  listSensitiveIdentifiers(): Promise<SensitiveIdentifiers>;
   findIdentityCluster(query: IdentityClusterFilter): Promise<IdentityClusterResult>;
   getTransaction3Way(txnId: string): Promise<Transaction3WayRecord | null>;
   traceMoneyTrail(accountId: string, depth: number, withinMinutes: number): Promise<MoneyTrailGraph>;

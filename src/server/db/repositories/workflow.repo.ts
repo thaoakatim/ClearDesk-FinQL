@@ -147,6 +147,8 @@ export interface InsertTaskInput {
   idempotencyKey: string;
   aiSpec?: Record<string, unknown> | null;
   compiledFinql?: string | null;
+  /** Free-form task input, e.g. `{ actorId }` of the staff member who issued a FinQL query. */
+  inputPayload?: Record<string, unknown> | null;
   createdAt: string;
 }
 
@@ -156,8 +158,8 @@ export function insertTask(db: Database.Database, input: InsertTaskInput): void 
     db.prepare(
       `INSERT INTO tasks (
          task_id, session_id, run_id, ticket_id, task_type, step_order, status,
-         requested_by_role, idempotency_key, ai_spec_json, compiled_finql, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         requested_by_role, idempotency_key, ai_spec_json, compiled_finql, input_payload, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.taskId,
       input.sessionId,
@@ -170,6 +172,7 @@ export function insertTask(db: Database.Database, input: InsertTaskInput): void 
       input.idempotencyKey,
       input.aiSpec ? JSON.stringify(input.aiSpec) : null,
       input.compiledFinql ?? null,
+      input.inputPayload ? JSON.stringify(input.inputPayload) : null,
       input.createdAt,
     );
   });
