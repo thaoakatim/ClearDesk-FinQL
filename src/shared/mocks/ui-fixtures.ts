@@ -1,6 +1,45 @@
-import type { RunDetailResponse, Ticket } from '../types';
+import type { HtkhEstateAdvisory, RunDetailResponse, Ticket } from '../types';
 
 const DEMO_SESSION_ID = 'mock-session-001';
+
+/**
+ * PB4 HTKH estate advisory fixture for TKT-PB4-004 (synthetic data, no real PII).
+ * Assets: 18.500.000đ wallet + 30.000.000đ savings = 48.500.000đ.
+ * Only PARTNER_LOAN (has debit authorization) is deducted from the estate:
+ * 48.500.000đ - 12.000.000đ = 36.500.000đ projected net estate.
+ * AUTO_DEBIT_BANK and RECURRING_SUBSCRIPTION links are suspended/cancelled, not deducted.
+ * autoDebitCountPending = 1 AUTO_DEBIT_BANK + 2 RECURRING_SUBSCRIPTION = 3.
+ */
+export const MOCK_HTKH_ESTATE_ADVISORY: HtkhEstateAdvisory = {
+  internalUrgentAlert: {
+    postMortemDrainingDetected: true,
+    autoDebitCountPending: 3,
+    headline:
+      'Phát hiện giao dịch rút tiền sau ngày mất và 3 lệnh trích nợ tự động đang chờ — đề nghị phong tỏa tài sản ví (Pha 1) ngay.',
+  },
+  assetAndObligationTable: {
+    walletBalanceVnd: 18_500_000,
+    savingsBalanceVnd: 30_000_000,
+    obligationGroups: [
+      { category: 'PARTNER_LOAN', totalVnd: 12_000_000, itemCount: 1 },
+      { category: 'AUTO_DEBIT_BANK', totalVnd: 1_500_000, itemCount: 1 },
+      { category: 'RECURRING_SUBSCRIPTION', totalVnd: 179_000, itemCount: 2 },
+      { category: 'PENDING_DISPUTE_FEE', totalVnd: 0, itemCount: 0 },
+    ],
+    projectedNetEstateVnd: 36_500_000,
+  },
+  familyCondolenceDraft: {
+    greeting: 'Kính gửi Quý gia đình,',
+    body:
+      'MoMo xin gửi lời chia buồn sâu sắc tới Quý gia đình. Chúng tôi đã tạm phong tỏa tài sản ví và tạm dừng các lệnh trích nợ tự động để bảo vệ di sản trong thời gian Quý gia đình hoàn tất thủ tục thừa kế.',
+    nextSteps: [
+      'Niêm yết thông báo thừa kế tại UBND cấp xã tối thiểu 15 ngày theo quy định.',
+      'Công chứng Văn bản thỏa thuận phân chia di sản, ghi rõ tỷ lệ hưởng của từng người thừa kế (tổng 100%).',
+      'Mang Văn bản công chứng và giấy tờ tùy thân của người thừa kế đến quầy để hoàn tất Pha 2.',
+    ],
+    aiMode: 'fallback',
+  },
+};
 
 export const MOCK_TICKETS: Ticket[] = [
   {
@@ -81,14 +120,14 @@ export const MOCK_TICKETS: Ticket[] = [
   {
     ticket_id: 'TKT-PB4-004',
     session_id: DEMO_SESSION_ID,
-    channel: 'COUNTER_KYB',
-    severity: 'P2_KYB',
-    playbook_type: 'PLAYBOOK_4_KYB',
+    channel: 'COUNTER_ESTATE',
+    severity: 'P2_ESTATE_SETTLEMENT',
+    playbook_type: 'PLAYBOOK_4_ESTATE',
     status: 'WAITING_HUMAN',
-    subject_ref_id: 'MRC-GHOST-401',
-    title: 'Thẩm định quầy KYB & cấp QR/Soundbox — Tạp hóa Bình Minh',
+    subject_ref_id: 'CIF-ESTATE-001',
+    title: 'Thừa kế Tài sản Ví — Giấy chứng tử & 4 nhóm nghĩa vụ MoMo',
     description:
-      'Chuyên viên quầy tải bộ ảnh CCCD, GPKD và mặt tiền quán để mở Merchant.',
+      'Thân nhân nộp Giấy chứng tử của chủ ví để yêu cầu phong tỏa tài sản ví (Pha 1) và kiểm kê 4 nhóm nghĩa vụ MoMo trước khi phân chia thừa kế (Pha 2).',
     decision_brief_json: null,
     created_at: '2026-11-27T09:15:00.000Z',
   },

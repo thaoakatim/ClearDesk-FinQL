@@ -3,7 +3,14 @@ import type Database from 'better-sqlite3';
 import type { PlaybookType, SagaStep } from '@shared/types';
 import { createFintechAdapter } from '@server/adapter/sandbox/sandbox-adapter';
 import { appendAuditLog } from '@server/db/repositories/audit.repo';
-import { listSagaSteps } from '@server/db/repositories/workflow.repo';
+import {
+  insertCustomerHandoff,
+  insertSagaStep,
+  listSagaSteps,
+  updateRunStatus,
+  updateSagaStep,
+  updateTicketStatusForRun,
+} from '@server/db/repositories/workflow.repo';
 import { sseHub } from './sse-hub';
 
 export interface SagaPlanStepDef {
@@ -28,8 +35,13 @@ export function buildSagaPlan(playbook: PlaybookType): SagaPlanStepDef[] {
       return [{ stepIndex: 1, actionName: 'EXECUTE_RECONCILE_DECISION', compensateAction: null }];
     case 'PLAYBOOK_3_SCAM_FREEZE':
       return [{ stepIndex: 1, actionName: 'EMERGENCY_FREEZE_OUTBOUND', compensateAction: null }];
-    case 'PLAYBOOK_4_KYB':
-      return [{ stepIndex: 1, actionName: 'PROVISION_MERCHANT_DEVICES', compensateAction: null }];
+    case 'PLAYBOOK_4_ESTATE':
+      // Compile-only shim: B4 owns the full 2-phase estate saga plan.
+      return [{ stepIndex: 1, actionName: 'ESTATE_PHASE1_FREEZE_HOLD', compensateAction: 'REVERT_ESTATE_HOLD' }];
+    default: {
+      const _exhaustive: never = playbook;
+      return _exhaustive;
+    }
   }
 }
 
@@ -40,23 +52,20 @@ export function initializeSagaSteps(
   playbook: PlaybookType,
 ): SagaStep[] {
   const defs = buildSagaPlan(playbook);
-  const insert = db.prepare(
-    `INSERT INTO saga_steps (
-       step_id, session_id, run_id, step_index, action_name, compensate_action, status, idempotency_key
-     ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
-  );
 
-  for (const def of defs) {
-    insert.run(
-      `STP-${crypto.randomUUID().slice(0, 8)}`,
-      sessionId,
-      runId,
-      def.stepIndex,
-      def.actionName,
-      def.compensateAction,
-      `saga:${runId}:step:${def.stepIndex}`,
-    );
-  }
+  db.transaction(() => {
+    for (const def of defs) {
+      insertSagaStep(db, {
+        sessionId,
+        stepId: `STP-${crypto.randomUUID().slice(0, 8)}`,
+        runId,
+        stepIndex: def.stepIndex,
+        actionName: def.actionName,
+        compensateAction: def.compensateAction,
+        idempotencyKey: `saga:${runId}:step:${def.stepIndex}`,
+      });
+    }
+  })();
 
   return listSagaSteps(db, sessionId, runId);
 }
@@ -75,7 +84,7 @@ export async function compensateSagaFromStep(
     .sort((a, b) => b.step_index - a.step_index);
 
   for (const step of succeededBefore) {
-    db.prepare("UPDATE saga_steps SET status = 'COMPENSATING' WHERE step_id = ?").run(step.step_id);
+    updateSagaStep(db, sessionId, { stepId: step.step_id }, { status: 'COMPENSATING' });
 
     if (step.action_name === 'INTERNAL_LEDGER_TRANSFER' && step.result_json?.ledgerEntryId) {
       await adapter.reverseInternalTransfer(
@@ -92,13 +101,16 @@ export async function compensateSagaFromStep(
         String(step.result_json.targetAccountId),
         `comp:${runId}:step:${step.step_index}`,
       );
+    } else if (step.action_name === 'ESTATE_PHASE1_FREEZE_HOLD' && step.result_json?.accountId) {
+      // REVERT_ESTATE_HOLD: restores the pre-hold account status and ACTIVE obligations.
+      await adapter.revertEstateHoldAndRestoreAutoDebits(
+        String(step.result_json.accountId),
+        `comp:${runId}:step:${step.step_index}`,
+      );
     }
 
     const doneAt = new Date().toISOString();
-    db.prepare("UPDATE saga_steps SET status = 'COMPENSATED', completed_at = ? WHERE step_id = ?").run(
-      doneAt,
-      step.step_id,
-    );
+    updateSagaStep(db, sessionId, { stepId: step.step_id }, { status: 'COMPENSATED', completedAt: doneAt });
 
     const updated = listSagaSteps(db, sessionId, runId).find((s) => s.step_id === step.step_id);
     if (updated) {
@@ -106,11 +118,7 @@ export async function compensateSagaFromStep(
     }
   }
 
-  db.prepare("UPDATE runs SET status = 'ROLLED_BACK', updated_at = ? WHERE session_id = ? AND run_id = ?").run(
-    new Date().toISOString(),
-    sessionId,
-    runId,
-  );
+  updateRunStatus(db, sessionId, runId, 'ROLLED_BACK', new Date().toISOString());
 
   const audit = appendAuditLog(db, {
     sessionId,
@@ -147,18 +155,17 @@ export async function runPlaybook1Phase1(
     const now = new Date().toISOString();
     const step = steps.find((s) => s.step_index === stepIndex);
     if (!step) return;
-    db.prepare(
-      `UPDATE saga_steps
-       SET status = ?, result_json = COALESCE(?, result_json), error_code = ?,
-           started_at = COALESCE(started_at, ?), completed_at = ?
-       WHERE step_id = ?`,
-    ).run(
-      status,
-      result ? JSON.stringify(result) : null,
-      errorCode ?? null,
-      now,
-      status === 'SUCCEEDED' || status === 'FAILED' ? now : null,
-      step.step_id,
+    updateSagaStep(
+      db,
+      sessionId,
+      { stepId: step.step_id },
+      {
+        status,
+        resultJson: result ?? null,
+        errorCode: errorCode ?? null,
+        startedAt: now,
+        completedAt: status === 'SUCCEEDED' || status === 'FAILED' ? now : null,
+      },
     );
     const refreshed = listSagaSteps(db, sessionId, runId).find((s) => s.step_id === step.step_id);
     if (refreshed) {
@@ -199,33 +206,24 @@ export async function runPlaybook1Phase1(
     const tokenHash = crypto.createHash('sha256').update(plainToken).digest('hex');
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
-    db.prepare(
-      `INSERT INTO customer_handoffs (
-         handoff_id, session_id, token_hash, demo_handoff_token, run_id,
-         master_cif_id, target_account_id, source_account_id, status, expires_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
-    ).run(
-      `HND-${crypto.randomUUID().slice(0, 8)}`,
+    insertCustomerHandoff(db, {
       sessionId,
+      handoffId: `HND-${crypto.randomUUID().slice(0, 8)}`,
       tokenHash,
-      plainToken,
+      demoHandoffToken: plainToken,
       runId,
-      params.masterCifId,
-      params.targetAccountId,
-      params.sourceAccountId,
+      masterCifId: params.masterCifId,
+      targetAccountId: params.targetAccountId,
+      sourceAccountId: params.sourceAccountId,
       expiresAt,
-    );
+    });
 
     updateStep(4, 'SUCCEEDED', {
       targetAccountId: params.targetAccountId,
       demo_handoff_token: plainToken,
     });
 
-    db.prepare("UPDATE runs SET status = 'WAITING_CUSTOMER', updated_at = ? WHERE session_id = ? AND run_id = ?").run(
-      new Date().toISOString(),
-      sessionId,
-      runId,
-    );
+    updateRunStatus(db, sessionId, runId, 'WAITING_CUSTOMER', new Date().toISOString());
     return { demoHandoffToken: plainToken };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'SAGA_STEP_ERROR';
@@ -244,18 +242,14 @@ export async function completePlaybook1Phase2(
   const now = new Date().toISOString();
 
   await adapter.bindNewPhoneAndActivate(params.targetAccountId, params.newPhone, `pb1:${runId}:step5`);
-  db.prepare(
-    "UPDATE saga_steps SET status = 'SUCCEEDED', completed_at = ? WHERE session_id = ? AND run_id = ? AND step_index = 5",
-  ).run(now, sessionId, runId);
+  updateSagaStep(db, sessionId, { runId, stepIndex: 5 }, { status: 'SUCCEEDED', completedAt: now });
 
   await adapter.softCloseConsolidatedAccount(
     params.sourceAccountId,
     params.targetAccountId,
     `pb1:${runId}:step6`,
   );
-  db.prepare(
-    "UPDATE saga_steps SET status = 'SUCCEEDED', completed_at = ? WHERE session_id = ? AND run_id = ? AND step_index = 6",
-  ).run(now, sessionId, runId);
+  updateSagaStep(db, sessionId, { runId, stepIndex: 6 }, { status: 'SUCCEEDED', completedAt: now });
 
   const audit = appendAuditLog(db, {
     sessionId,
@@ -266,17 +260,9 @@ export async function completePlaybook1Phase2(
     detail: { sourceAccountId: params.sourceAccountId, targetAccountId: params.targetAccountId },
   });
 
-  db.prepare(
-    "UPDATE saga_steps SET status = 'SUCCEEDED', completed_at = ? WHERE session_id = ? AND run_id = ? AND step_index = 7",
-  ).run(now, sessionId, runId);
-  db.prepare("UPDATE runs SET status = 'COMPLETED', updated_at = ? WHERE session_id = ? AND run_id = ?").run(
-    now,
-    sessionId,
-    runId,
-  );
-  db.prepare(
-    "UPDATE tickets SET status = 'RESOLVED' WHERE session_id = ? AND ticket_id = (SELECT ticket_id FROM runs WHERE run_id = ?)",
-  ).run(sessionId, runId);
+  updateSagaStep(db, sessionId, { runId, stepIndex: 7 }, { status: 'SUCCEEDED', completedAt: now });
+  updateRunStatus(db, sessionId, runId, 'COMPLETED', now);
+  updateTicketStatusForRun(db, sessionId, runId, 'RESOLVED');
 
   sseHub.publish(sessionId, runId, { type: 'audit.appended', payload: audit });
 }

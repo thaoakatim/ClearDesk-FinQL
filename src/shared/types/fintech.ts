@@ -3,7 +3,9 @@ export type WalletAccountStatus =
   | 'LOCKED_FOR_MIGRATION'
   | 'PENDING_PHONE_BINDING'
   | 'CLOSED_CONSOLIDATED'
-  | 'FROZEN_OUTBOUND';
+  | 'FROZEN_OUTBOUND'
+  | 'FROZEN_ESTATE_HOLD'
+  | 'CLOSED_ESTATE_SETTLED';
 
 export type LedgerDirection = 'DEBIT' | 'CREDIT';
 
@@ -28,6 +30,8 @@ export interface WalletAccount {
   status: WalletAccountStatus;
   device_fingerprint: string;
   is_recycled_sim: boolean;
+  is_sensitive_flagged: boolean;
+  sensitive_flag_reason: 'VIP' | 'UNDER_INVESTIGATION' | null;
 }
 
 export interface WalletBalance {
@@ -109,18 +113,64 @@ export interface MoneyTrailGraph {
   flaggedAccountIds: string[];
 }
 
-export interface MerchantKybRecord {
+export type EstateObligationCategory =
+  | 'PARTNER_LOAN'
+  | 'AUTO_DEBIT_BANK'
+  | 'RECURRING_SUBSCRIPTION'
+  | 'PENDING_DISPUTE_FEE';
+
+export type EstateObligationStatus =
+  | 'ACTIVE'
+  | 'SUSPENDED_ESTATE'
+  | 'HELD_FOR_DISPUTE'
+  | 'DEDUCTED'
+  | 'CANCELLED';
+
+export interface EstateObligation {
+  session_id: string;
+  obligation_id: string;
+  account_id: string;
+  category: EstateObligationCategory;
+  provider_name: string;
+  amount_vnd: number;
+  has_debit_authorization: boolean;
+  status: EstateObligationStatus;
+  note: string | null;
+}
+
+/** Minimal merchant lookup used by Playbook 2 reconciliation. */
+export interface Merchant {
   session_id: string;
   merchant_id: string;
   business_name: string;
-  owner_name: string;
-  owner_cccd: string;
-  tax_code: string;
-  address: string;
-  storefront_image_ref: string;
-  shared_device_accounts: number;
-  kyb_status: 'PENDING' | 'APPROVED' | 'FLAGGED_GHOST';
-  assigned_devices: 'NONE' | 'QR' | 'QR_AND_SOUNDBOX';
+}
+
+/** Transaction created after the effective (death) date; drives POST_MORTEM_DRAINING_ALERT. */
+export interface PostDateTransaction {
+  txn_id: string;
+  account_id: string;
+  amount_vnd: number;
+  direction: LedgerDirection;
+  created_at: string;
+}
+
+/** Shape returned by adapter.auditEstateClaim. */
+export interface EstateAuditResult {
+  nationalIdOrCif: string;
+  effectiveDate: string;
+  walletBalanceVnd: number;
+  savingsBalanceVnd: number;
+  obligations: EstateObligation[];
+  postDateTransactions: PostDateTransaction[];
+  projectedNetEstateVnd: number;
+}
+
+/** Phase-2 governed estate settlement write payload. */
+export interface EstateSettlementPayload {
+  accountId: string;
+  heirs: Array<{ fullName: string; nationalId: string; sharePercent: number }>;
+  noticeStartDate: string;
+  notarizedDate: string;
 }
 
 export interface IdentityClusterFilter {
@@ -153,14 +203,4 @@ export interface IdentityClusterAccount {
 export interface IdentityClusterResult {
   matchedCifIds: string[];
   accounts: IdentityClusterAccount[];
-}
-
-export interface MerchantProvisionPayload {
-  merchantId: string;
-  businessName: string;
-  ownerName: string;
-  ownerCccd: string;
-  taxCode: string;
-  address: string;
-  assignSoundbox: boolean;
 }

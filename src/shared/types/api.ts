@@ -21,7 +21,8 @@ export type ScenarioId =
   | 'saga-rollback-fault'
   | 'fake-bill-napas-timeout'
   | 'scam-3hop'
-  | 'kyb-ghost-merchant';
+  | 'estate-phase1-postmortem-fraud'
+  | 'estate-phase2-notarized-settle';
 
 export interface CreateTicketRequest {
   playbook_type: PlaybookType;
@@ -50,7 +51,7 @@ export interface FinqlExecuteRequest {
 }
 
 export interface ApproveRunRequest {
-  decision: 'APPROVED' | 'REJECTED' | 'ESCALATE_TO_RISK';
+  decision: 'APPROVED' | 'REJECTED' | 'ESCALATE_TO_RISK' | 'SUBMIT_TO_HQ_LEGAL';
   idempotencyKey: string;
   note?: string;
 }

@@ -1,4 +1,4 @@
-export type StaffRole = 'CSKH_TIER1' | 'RISK_OPS_TIER2' | 'COUNTER_KYB';
+export type StaffRole = 'CSKH_TIER1' | 'RISK_OPS_TIER2';
 
 export type ActorRole = StaffRole | 'CUSTOMER_HANDOFF';
 
@@ -19,14 +19,6 @@ export const RBAC_PII_POLICY: Record<ActorRole, PiiMaskConfig> = {
     maskNationalId: true,
     maskPhone: true,
     maskBankAccount: 'partial',
-    deviceFingerprintView: 'summary',
-    auditOnUnmaskedRead: false,
-  },
-  COUNTER_KYB: {
-    role: 'COUNTER_KYB',
-    maskNationalId: true,
-    maskPhone: true,
-    maskBankAccount: 'redact',
     deviceFingerprintView: 'summary',
     auditOnUnmaskedRead: false,
   },
@@ -51,5 +43,4 @@ export const RBAC_PII_POLICY: Record<ActorRole, PiiMaskConfig> = {
 export const ROLE_LABELS: Record<StaffRole, { title: string; badge: string }> = {
   CSKH_TIER1: { title: 'CSKH Tier 1', badge: 'Masked PII' },
   RISK_OPS_TIER2: { title: 'Risk Ops Tier 2', badge: 'Audited Full PII' },
-  COUNTER_KYB: { title: 'Chuyên viên Quầy KYB', badge: 'Scoped Masked' },
 };

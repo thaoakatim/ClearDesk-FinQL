@@ -59,15 +59,19 @@ export async function executeFinQL(
       };
     }
 
-    case 'VERIFY_MERCHANT_KYB': {
-      const record = await adapter.getMerchantKybRecord(ast.merchantId);
+    case 'AUDIT_ESTATE_CLAIM': {
+      // Field projection by includeFields and the NĐ 13/2023 guard are owned by B2.
+      const result = await adapter.auditEstateClaim(ast.nationalIdOrCif, ast.effectiveDate);
       return {
         ast,
         sensitivityLevel: 'PII_SENSITIVE',
-        rawResult: record
-          ? (record as unknown as Record<string, unknown>)
-          : { status: 'MERCHANT_NOT_FOUND', merchant_id: ast.merchantId },
+        rawResult: result as unknown as Record<string, unknown>,
       };
+    }
+
+    default: {
+      const _exhaustive: never = ast;
+      throw new Error(`Unsupported FinQL AST kind: ${JSON.stringify(_exhaustive)}`);
     }
   }
 }

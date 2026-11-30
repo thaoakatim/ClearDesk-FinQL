@@ -47,11 +47,10 @@ describe('FinQL Read-Only Security & Compiler', () => {
         minAmountVnd: 1000000,
       }),
       compileSpecToFinQL({
-        kind: 'VERIFY_MERCHANT_KYB',
-        merchantId: 'MRC-GHOST-401',
-        crossCheck: ['OWNER_CCCD', 'TAX_REGISTRY', 'DEVICE_CLUSTER'],
-        minSimilarity: 0.85,
-        maxSharedDeviceAccounts: 3,
+        kind: 'AUDIT_ESTATE_CLAIM',
+        nationalIdOrCif: 'CIF-ESTATE-001',
+        effectiveDate: '2026-01-15',
+        includeFields: ['WALLET.balance', 'PARTNER_LOANS.debt', 'POST_DATE_TXN.list'],
       }),
     ];
 

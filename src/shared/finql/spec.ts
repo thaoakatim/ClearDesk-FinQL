@@ -44,22 +44,29 @@ export const TraceMoneyTrailSpecSchema = z.object({
   minTargetRiskScore: z.number().int().min(0).max(100).optional(),
 });
 
-export const VerifyMerchantKybSpecSchema = z.object({
-  kind: z.literal('VERIFY_MERCHANT_KYB'),
-  merchantId: z.string().min(1).max(80),
-  crossCheck: z
-    .array(z.enum(['OWNER_CCCD', 'TAX_REGISTRY', 'STOREFRONT_VISION', 'DEVICE_CLUSTER']))
-    .min(1)
-    .max(4),
-  minSimilarity: z.number().min(0).max(1).optional(),
-  maxSharedDeviceAccounts: z.number().int().min(1).max(100).optional(),
+export const EstateIncludeFieldSchema = z.enum([
+  'WALLET.balance',
+  'SAVINGS.balance',
+  'PARTNER_LOANS.debt',
+  'AUTO_DEBITS.active',
+  'RECURRING_BILLS.active',
+  'PENDING_DISPUTES.hold',
+  'POST_DATE_TXN.list',
+]);
+
+export const AuditEstateClaimSpecSchema = z.object({
+  kind: z.literal('AUDIT_ESTATE_CLAIM'),
+  nationalIdOrCif: z.string().min(1).max(80),
+  /** death_date of the account holder, YYYY-MM-DD */
+  effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  includeFields: z.array(EstateIncludeFieldSchema).default([]),
 });
 
 export const FinQLQuerySpecSchema = z.discriminatedUnion('kind', [
   IdentityClusterSpecSchema,
   ReconcileTxnSpecSchema,
   TraceMoneyTrailSpecSchema,
-  VerifyMerchantKybSpecSchema,
+  AuditEstateClaimSpecSchema,
 ]);
 
 export type FinQLQuerySpec = z.infer<typeof FinQLQuerySpecSchema>;

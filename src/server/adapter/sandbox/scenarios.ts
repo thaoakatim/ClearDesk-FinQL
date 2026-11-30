@@ -80,15 +80,27 @@ export const SCENARIO_DEFINITIONS: Record<ScenarioId, ScenarioDefinition> = {
     title: 'Khẩn cấp: Báo mất 45.000.000đ tẩu tán qua 3 tầng ví',
     description: 'Khách gọi hotline báo bị lừa lộ OTP; truy vết Money-Trail 3 hops trong 15 phút gần nhất.',
   },
-  'kyb-ghost-merchant': {
-    id: 'kyb-ghost-merchant',
-    label: 'PB4: KYB Merchant Ma',
-    playbook: 'PLAYBOOK_4_KYB',
-    channel: 'COUNTER_KYB',
-    severity: 'P2_KYB',
-    subjectRefId: 'MRC-GHOST-401',
-    title: 'Thẩm định quầy KYB — Tạp hóa Bình Minh (6 ví chung thiết bị)',
-    description: 'Kiểm tra hồ sơ mở mới có dấu hiệu dùng chung thiết bị với 6 tài khoản khác.',
-    sampleAssetRef: '/samples/kyb-storefront.png',
+  // PB4 Estate: both scenarios target the seeded CIF-ESTATE-001 / ACC-ESTATE-001 (seed-data.ts).
+  'estate-phase1-postmortem-fraud': {
+    id: 'estate-phase1-postmortem-fraud',
+    label: 'PB4: Thừa kế Phase 1',
+    playbook: 'PLAYBOOK_4_ESTATE',
+    channel: 'COUNTER_ESTATE',
+    severity: 'P2_ESTATE_SETTLEMENT',
+    subjectRefId: 'CIF-ESTATE-001',
+    title: 'Thừa kế Tài sản Ví — Phase 1: Giấy chứng tử & phong tỏa tạm thời',
+    description:
+      'Tiếp nhận giấy chứng tử (ngày mất 18/11/2026); phát hiện giao dịch rút 15.000.000đ ngày 20/11 sau ngày mất. Kiểm kê Ví, Túi Thần Tài và 4 nhóm nghĩa vụ MoMo trước khi phong tỏa tạm thời.',
+  },
+  'estate-phase2-notarized-settle': {
+    id: 'estate-phase2-notarized-settle',
+    label: 'PB4: Thừa kế Phase 2',
+    playbook: 'PLAYBOOK_4_ESTATE',
+    channel: 'COUNTER_ESTATE',
+    severity: 'P2_ESTATE_SETTLEMENT',
+    subjectRefId: 'CIF-ESTATE-001',
+    title: 'Thừa kế Tài sản Ví — Phase 2: Văn bản công chứng & tất toán',
+    description:
+      'Đối chiếu văn bản thỏa thuận phân chia di sản đã công chứng (đủ 15 ngày niêm yết) trước khi trình Hội sở tất toán; cấn trừ khoản vay đối tác trong phạm vi di sản theo Điều 615 BLDS 2015.',
   },
 };

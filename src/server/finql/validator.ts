@@ -1,5 +1,8 @@
 import { FinQLError } from './lexer';
 import type { FinQLAst } from './parser';
+import { EstateIncludeFieldSchema } from '@shared/finql/spec';
+
+const ESTATE_INCLUDE_FIELDS: ReadonlySet<string> = new Set(EstateIncludeFieldSchema.options);
 
 const ALLOWED_INCLUDE_FIELDS = new Set([
   'WALLET.balance',
@@ -40,9 +43,12 @@ export function validateFinQLAst(ast: FinQLAst): void {
       }
       return;
 
-    case 'VERIFY_MERCHANT_KYB':
-      if (ast.flagIf.length > 6) {
-        throw new FinQLError('ERR_FINQL_AST_REJECTED', 'Too many FLAG IF predicates (max 6).');
+    case 'AUDIT_ESTATE_CLAIM':
+      // NĐ 13/2023 ticket-scope guard is owned by B2.
+      for (const field of ast.includeFields) {
+        if (!ESTATE_INCLUDE_FIELDS.has(field)) {
+          throw new FinQLError('ERR_FINQL_AST_REJECTED', `Disallowed estate INCLUDE field "${field}".`);
+        }
       }
       return;
   }
