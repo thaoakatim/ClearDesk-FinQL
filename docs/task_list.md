@@ -8,7 +8,7 @@
 
 ## 1. Phân công Luồng Công việc Song song (Contract-First + Kiro Spec-Driven — Team 2–3 Thành viên)
 
-Để tránh dồn việc Frontend vào 3 ngày cuối, cả 3 luồng làm việc **song song ngay từ Ngày 1** dựa trên hợp đồng dữ liệu `src/shared/types.ts` (chốt vào trưa Ngày 1). `[UI-DOC]` dựng khung UI và 10 Slide nháp bằng Mock JSON từ chiều Ngày 1 → Ngày 3, sau đó cắm API/SSE thật vào Ngày 4:
+Để tránh dồn việc Frontend vào 3 ngày cuối, cả 3 luồng làm việc **song song ngay từ Ngày 1** dựa trên hợp đồng dữ liệu `src/shared/types/*` (chốt vào trưa Ngày 1). `[UI-DOC]` dựng khung UI và 10 Slide nháp bằng Mock JSON từ chiều Ngày 1 → Ngày 3, sau đó cắm API/SSE thật vào Ngày 4:
 
 | Ký hiệu Role   | Vai trò phụ trách                             | Phạm vi mã nguồn & đầu ra chính                                                                                                              |
 | :------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,6 +58,8 @@ _Mục tiêu: Hoàn tất hạ tầng SQLite WAL cô lập theo `session_id` (7 
   4. `saga-rollback-fault`: Bật công tắc giả lập lỗi timeout ở bước 3 của Saga → Tự động chạy **Compensating Rollback** ngược (`k-1 → 1`) hoàn tiền về ví cũ an toàn.
   5. `fake-bill-napas-timeout`: Gồm 2 ca mẫu: (a) Giao dịch bị trừ ví nhưng `NAPAS_SWITCH = TIMEOUT_68` → Hoàn tiền/gạch nợ bù; (b) Ảnh bill giả bịa `txn_id` hoặc sửa số tiền → Lớp 2 `FinQL` trả `NOT_FOUND_IN_LEDGER` / lệch số tiền khẳng định 100% Fake Bill.
   6. `scam-3hop`: Khách báo vừa bị lừa chuyển 45.000.000đ đang tẩu tán qua 3 tầng ví trong 8 phút → Dựng Money-Trail Graph & khóa khẩn cấp.
+  7. `estate-phase1-postmortem-fraud`: Giấy chứng tử (ngày mất `18/11/2026`) → Vision + `FinQL` phát hiện rút trộm `15.000.000đ` ngày `20/11` (`POST_MORTEM_DRAINING_ALERT` → tự mở PB3) + 4 nhóm nghĩa vụ MoMo + HTKH Advisory Card → 1-click duyệt (khóa `FROZEN_ESTATE_HOLD` + tạm dừng Auto-Debit `SUSPENDED_ESTATE`) → Step 4 Outbox phát hành Giấy xác nhận & Thông báo Gia đình.
+  8. `estate-phase2-notarized-settle`: Văn bản công chứng di sản (đủ 15 ngày niêm yết) → HTKH Tier 1 trình Hội sở `RISK_OPS_TIER2` → Policy kiểm chứng Điều 59 Luật Công chứng 2024 (kèm case test `< 15 ngày` bị chặn `ERR_LEGAL_NOTICE_UNDER_15D`) & cấn trừ `PARTNER_LOAN` theo Điều 615 BLDS 2015 → Saga hủy vĩnh viễn Auto-Debit/Bank Token, chi trả ròng & đóng mềm `CLOSED_ESTATE_SETTLED`.
 - [ ] **T1.5 `[CORE]` Multi-Judge Session Isolation:** Gắn `session_id` vào toàn bộ bảng Sandbox/Workflow + middleware đọc `X-Demo-Session` (hoặc `?session=` cho SSE) + tự seed các kịch bản cho phiên mới + `POST /api/sandbox/reset` chỉ reset đúng `session_id` + **Session Janitor** tự dọn session không hoạt động > 24 giờ.
 - [ ] **T1.6 `[UI-DOC]` Bộ ảnh mẫu tĩnh (Sample Assets):** Chuẩn bị 100% ảnh giả lập trong `public/samples/` (**Fake Bill**, **NAPAS Timeout Bill**, **Giấy chứng tử giả lập**, **Văn bản phân chia di sản đã công chứng giả lập**) và tích hợp nút chọn ảnh mẫu **1-click** ngay trong khu vực Upload của Playbook 2 & Playbook 4.
 
@@ -119,7 +121,7 @@ _Mục tiêu: Hoàn tất toàn bộ luồng thực thi tuần tự qua `saga_st
   - `/api/runs/:runId/approve`, `/api/runs/:runId/escalate-scam`
   - **`/api/handoff/:token/*` (`/`, `/check-phone`, `/verify`, `/expire-now`):** Tự tra `session_id` từ bảng `customer_handoffs` theo `token_hash` (không bắt buộc header `X-Demo-Session` để mở được ở tab mới/điện thoại).
   - `/api/sandbox/inject/:scenarioId`, `/api/sandbox/reset` (reset theo `session_id`)
-- [x] **T4.3 `[AI-API]` _(DONE 27/11/2026)_ Endpoint `GET /api/health` (kèm Worker Heartbeat check) & `/robots.txt`:** Kiểm tra DB + `Date.now() - lastWorkerHeartbeatAt < 5000` (trả `503` nếu Worker kẹt) + `aiProvider` (`bedrock`/`gemini`) + `aiProviderConfigured` (kiểm tra `BEDROCK_PROXY_URL && BEDROCK_PROXY_SECRET` hoặc `GEMINI_API_KEY`, không dùng `AWS_ACCESS_KEY_ID`), phục vụ `/robots.txt` (`User-agent: * / Disallow: /`) và hoàn tất `tests/health.test.ts`.
+- [x] **T4.3 `[AI-API]` _(DONE 27/11/2026)_ Endpoint `GET /api/health` (kèm Worker Heartbeat check) & `/robots.txt`:** Kiểm tra DB + `Date.now() - lastWorkerHeartbeatAt < 5000` (trả `503` nếu Worker kẹt) + `aiProvider` (`bedrock`/`gemini`) + `aiProviderConfigured` (kiểm tra `BEDROCK_PROXY_URL && BEDROCK_PROXY_SECRET` hoặc `GEMINI_API_KEY`, không dùng static AWS Access Key), phục vụ `/robots.txt` (`User-agent: * / Disallow: /`) và hoàn tất `tests/health.test.ts`.
 
 ---
 
@@ -151,14 +153,14 @@ _Mục tiêu: Dựng khung UI bằng Mock Data song song từ Ngày 1–3; cắm
 - [x] **T6.0a `[AI-API]` _(LIVE & GREEN 27/11/2026)_ Khởi tạo AWS Lightsail & Caddy HTTPS:** AWS Lightsail Ubuntu 24.04 (`ap-southeast-1`, `1GB Swapfile`), Static IP + DuckDNS **`https://cleardesk-finql.duckdns.org`**, port `80`/`443` mở (`3000` khóa riêng tư), Docker + `deploy/docker-compose.yml` (`stop_grace_period: 15s`, `./data:/app/data`) + `deploy/Caddyfile` (`flush_interval -1` cho SSE, Auto TLS 1.3) + `/opt/cleardesk/.env` & `.env.prod` (`chmod 600`, zero static AWS keys, dùng `BEDROCK_PROXY_URL` + `BEDROCK_PROXY_SECRET`).
 - [x] **T6.0b `[AI-API]` _(LIVE & GREEN 27/11/2026)_ Thiết lập 3-Stage `Dockerfile`, `.dockerignore` & GitHub Actions CI/CD (`.github/workflows/ci-cd.yml`):** Gồm CI Secret Leak Guard (`.env*`, `AIza...`, `AKIA...`), `npm run typecheck && npm run lint && npm test && npm run build`, biến **`FREEZE_DEPLOY`** Kill-Switch, push `ghcr.io/thaoakatim/cleardesk-finql:latest`, SSH Ed25519 deploy + **Auto-Rollback** (`:rollback` tag) nếu `/api/health` lỗi, đã chạy xanh tại `https://cleardesk-finql.duckdns.org`. Ngày 6 bật **UptimeRobot** ping 5 phút/lần.
 - [ ] **T6.1 `[AI-API]`** Kiểm thử bộ ca biên bảo mật & vận hành (Ngày 5):
-  3. Thử gõ `DELETE` / `UPDATE` / Prompt Injection vào Chat và FinQL Console → Trả `FAILED_VALIDATION`; thử truy vấn `ACC-VIP-999` ngoài phạm vi ticket → Bị Tiền kiểm NĐ 13/2023 chặn với `ERR_FINQL_OUT_OF_TICKET_SCOPE` + ghi `SOC_INSIDER_THREAT_ALERT`.
-  4. Chuyển vai trò `CSKH_TIER1` ↔ `RISK_OPS_TIER2` → Xác nhận **Mask-on-Read** đổi tức thì mà không mất dữ liệu gốc, ghi `PII_UNMASKED_VIEW`, và xác nhận **Zero-PII-to-LLM** (văn bản `Decision Brief`, `HTKH Family Brief` & `Copilot Chat` không chứa CCCD/SĐT thô).
-  5. **Multi-Session Isolation & Tab Handoff:** Mở 2 tab ẩn danh, bấm `Reset Sandbox` ở Tab 1 → Tab 2 giữ nguyên; mở link `/api/handoff/:token` ở tab mới không gửi `X-Demo-Session` vẫn hoạt động bình thường.
-  6. **Rate Limit 2 Tầng (NAT Wi-Fi):** Xác nhận 7 phiên giả lập trên cùng IP (tối đa 250/10m/IP) không bị bóp nhầm; vượt 40 req/10m trên cùng `session_id` mới bị giới hạn.
-  7. Bấm đúp nút Duyệt (Double-Click) → Xác nhận `idempotency_key` chặn thực thi lần 2; chạy `saga-rollback-fault` & bấm **"Simulate TTL Expiry (`Expire Now`)"** → Rollback ngược `k-1 → 1`.
-  8. Chạy `duplicate-ato-scam` → Tự khóa gộp và tạo `run_id` liên thông sang Playbook 3.
-  11. Stress test **Graceful AI Fallback** & **CI/CD `SIGTERM`**: Tắt/làm sai `BEDROCK_PROXY_SECRET` hoặc `GEMINI_API_KEY` → `aiMode: "fallback"` chạy mượt; restart container qua `docker compose up -d` → `SIGTERM` chốt WAL sạch, không mất dữ liệu SQLite.
-  12. Test ảnh mẫu 1-click & upload ảnh thật ở PB2 (`NOT_FOUND_IN_LEDGER` Fake Bill) & PB4 (Giấy chứng tử `POST_MORTEM_DRAINING_ALERT` + Văn bản công chứng `< 15 ngày` bị chặn vs `>= 15 ngày` tất toán); chạy `npm run typecheck && npm run build && npm run lint` sạch 0 lỗi.
+  1. Thử gõ `DELETE` / `UPDATE` / Prompt Injection vào Chat và FinQL Console → Trả `FAILED_VALIDATION`; thử truy vấn `ACC-VIP-999` ngoài phạm vi ticket → Bị Tiền kiểm NĐ 13/2023 chặn với `ERR_FINQL_OUT_OF_TICKET_SCOPE` + ghi `SOC_INSIDER_THREAT_ALERT`.
+  2. Chuyển vai trò `CSKH_TIER1` ↔ `RISK_OPS_TIER2` → Xác nhận **Mask-on-Read** đổi tức thì mà không mất dữ liệu gốc, ghi `PII_UNMASKED_VIEW`, và xác nhận **Zero-PII-to-LLM** (văn bản `Decision Brief`, `HTKH Family Brief` & `Copilot Chat` không chứa CCCD/SĐT thô).
+  3. **Multi-Session Isolation & Tab Handoff:** Mở 2 tab ẩn danh, bấm `Reset Sandbox` ở Tab 1 → Tab 2 giữ nguyên; mở link `/api/handoff/:token` ở tab mới không gửi `X-Demo-Session` vẫn hoạt động bình thường.
+  4. **Rate Limit 2 Tầng (NAT Wi-Fi):** Xác nhận 7 phiên giả lập trên cùng IP (tối đa 250/10m/IP) không bị bóp nhầm; vượt 40 req/10m trên cùng `session_id` mới bị giới hạn.
+  5. Bấm đúp nút Duyệt (Double-Click) → Xác nhận `idempotency_key` chặn thực thi lần 2; chạy `saga-rollback-fault` & bấm **"Simulate TTL Expiry (`Expire Now`)"** → Rollback ngược `k-1 → 1`.
+  6. Chạy `duplicate-ato-scam` → Tự khóa gộp và tạo `run_id` liên thông sang Playbook 3.
+  7. Stress test **Graceful AI Fallback** & **CI/CD `SIGTERM`**: Tắt/làm sai `BEDROCK_PROXY_SECRET` hoặc `GEMINI_API_KEY` → `aiMode: "fallback"` chạy mượt; restart container qua `docker compose up -d` → `SIGTERM` chốt WAL sạch, không mất dữ liệu SQLite.
+  8. Test ảnh mẫu 1-click & upload ảnh thật ở PB2 (`NOT_FOUND_IN_LEDGER` Fake Bill) & PB4 (Giấy chứng tử `POST_MORTEM_DRAINING_ALERT` + Văn bản công chứng `< 15 ngày` bị chặn vs `>= 15 ngày` tất toán); chạy `npm run typecheck && npm run build && npm run lint` sạch 0 lỗi.
 - [ ] **T6.2 `[AI-API]`** Deploy bản Final qua CI/CD lên AWS Lightsail (ngày `01/12`), kiểm tra console/SSE trên 2 trình duyệt ẩn danh, `/robots.txt` và xác nhận AWS Billing Budget Alert (`$12/$16`) an toàn trong mức `$20`.
 
 ---
