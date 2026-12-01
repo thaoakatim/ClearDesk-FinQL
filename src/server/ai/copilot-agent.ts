@@ -89,13 +89,21 @@ function buildFamilyDraftContext(audit: EstateAuditResult): Record<string, unkno
 }
 
 /**
+ * Fixed family notice (no model call). The PB4 Saga releases this text through the Transactional
+ * Outbox, and it is also the fallback draft below, so both always say the same thing.
+ */
+export function buildFamilyNoticeTemplate(audit: EstateAuditResult): Omit<FamilyCondolenceDraft, 'aiMode'> {
+  const hasAutoDebits = Number(buildFamilyDraftContext(audit).autoDebitCount) > 0;
+  return { greeting: FAMILY_GREETING, body: deterministicFamilyBody(hasAutoDebits), nextSteps: [...FAMILY_NEXT_STEPS] };
+}
+
+/**
  * Drafts the family condolence notice. Zero-PII-to-LLM: the prompt is built only from
  * `buildFamilyDraftContext`. In fallback mode (no provider, 429/5xx, timeout) the body is a
  * deterministic Vietnamese template, never the generic fallback summary string.
  */
 export async function synthesizeFamilyCondolenceDraft(audit: EstateAuditResult): Promise<FamilyCondolenceDraft> {
   const context = buildFamilyDraftContext(audit);
-  const hasAutoDebits = Number(context.autoDebitCount) > 0;
 
   const prompt =
     'Bạn là chuyên viên Hỗ trợ Khách hàng của ví điện tử MoMo. Viết phần thân (2–4 câu) của thư chia buồn gửi gia đình ' +
@@ -107,12 +115,7 @@ export async function synthesizeFamilyCondolenceDraft(audit: EstateAuditResult):
   const res = await aiRouter.synthesizeText(prompt);
   const aiBody = res.data.trim();
   if (res.aiMode === 'fallback' || aiBody === '') {
-    return {
-      greeting: FAMILY_GREETING,
-      body: deterministicFamilyBody(hasAutoDebits),
-      nextSteps: [...FAMILY_NEXT_STEPS],
-      aiMode: 'fallback',
-    };
+    return { ...buildFamilyNoticeTemplate(audit), aiMode: 'fallback' };
   }
   return { greeting: FAMILY_GREETING, body: aiBody, nextSteps: [...FAMILY_NEXT_STEPS], aiMode: res.aiMode };
 }

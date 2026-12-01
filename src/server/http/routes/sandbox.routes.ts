@@ -8,16 +8,19 @@ import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator'
 import { getDb } from '@server/db/client';
 import { resetSession } from '@server/db/repositories/session.repo';
 import { insertRun, insertTask, insertTicket } from '@server/db/repositories/workflow.repo';
-import { processNextQueuedTask } from '@server/engine/worker';
+import { runTaskNow } from '@server/engine/worker';
+import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
 export const sandboxRoutes = Router();
 
-sandboxRoutes.post('/sandbox/inject/:scenarioId', async (req, res, next) => {
+// Inject calls the AI spec generator, so it shares the 2-tier AI rate limit.
+sandboxRoutes.post('/sandbox/inject/:scenarioId', aiRateLimiter, async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
     const scenarioId = req.params.scenarioId as ScenarioId;
-    const scenario = SCENARIO_DEFINITIONS[scenarioId];
+    // Own keys only: "constructor" or "__proto__" must not resolve to Object.prototype members.
+    const scenario = Object.hasOwn(SCENARIO_DEFINITIONS, scenarioId) ? SCENARIO_DEFINITIONS[scenarioId] : undefined;
     if (!scenario) {
       res.status(404).json({ error: { code: 'ERR_UNKNOWN_SCENARIO', message: 'Unknown scenarioId' } });
       return;
@@ -74,7 +77,7 @@ sandboxRoutes.post('/sandbox/inject/:scenarioId', async (req, res, next) => {
       });
     })();
 
-    await processNextQueuedTask(db);
+    await runTaskNow(db, sReq.demoSessionId, taskId);
     res.status(201).json({ scenarioId, ticketId, runId, taskId });
   } catch (err) {
     next(err);

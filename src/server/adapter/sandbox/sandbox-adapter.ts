@@ -15,7 +15,12 @@ import type {
   Transaction3WayRecord,
   WalletAccountStatus,
 } from '@shared/types';
-import type { IFintechCoreAdapter, SensitiveIdentifiers, SubjectScope } from '../interface';
+import type {
+  EstateSettlementOutcome,
+  IFintechCoreAdapter,
+  SensitiveIdentifiers,
+  SubjectScope,
+} from '../interface';
 
 function normalizeVietnamese(input: string): string {
   return input
@@ -723,8 +728,8 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
   async settleEstateAndSoftClose(
     payload: EstateSettlementPayload,
     idempotencyKey: string,
-  ): Promise<{ netPayoutVnd: number; deductedDebtVnd: number; cancelledLinksCount: number }> {
-    return this.runIdempotent(idempotencyKey, `SETTLE_ESTATE:${payload.accountId}`, () => {
+  ): Promise<EstateSettlementOutcome> {
+    return this.runIdempotent<EstateSettlementOutcome>(idempotencyKey, `SETTLE_ESTATE:${payload.accountId}`, () => {
       const accountId = payload.accountId;
       const account = this.getEstateAccount(accountId);
       if (account.status === 'CLOSED_ESTATE_SETTLED') {
@@ -795,8 +800,10 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
         .run(this.sessionId, accountId);
 
       return {
-        netPayoutVnd: plan.netPayoutVnd,
+        totalEstateAssetsVnd: plan.totalEstateAssetsVnd,
         deductedDebtVnd: plan.deductedDebtVnd,
+        holdVnd: plan.disputedHoldVnd,
+        netPayoutVnd: plan.netPayoutVnd,
         cancelledLinksCount,
       };
     });

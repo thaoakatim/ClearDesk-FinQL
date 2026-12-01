@@ -1,8 +1,10 @@
 import type Database from 'better-sqlite3';
 import type {
   Approval,
+  ChildRunSummary,
   CustomerHandoff,
   DecisionBrief,
+  PlaybookType,
   Run,
   SagaStep,
   Task,
@@ -406,6 +408,59 @@ export function getRun(db: Database.Database, sessionId: string, runId: string):
   return row ?? null;
 }
 
+/** Child runs opened from `parentRunId` (e.g. the PB3 run of a PB1 ATO case), oldest first. */
+export function listChildRuns(db: Database.Database, sessionId: string, parentRunId: string): ChildRunSummary[] {
+  return db
+    .prepare(
+      `SELECT run_id, playbook_type, status, trigger_source, created_at
+       FROM runs
+       WHERE session_id = ? AND parent_run_id = ?
+       ORDER BY created_at ASC, rowid ASC`,
+    )
+    .all(sessionId, parentRunId) as ChildRunSummary[];
+}
+
+export function findChildRun(
+  db: Database.Database,
+  sessionId: string,
+  parentRunId: string,
+  playbookType: PlaybookType,
+): Run | null {
+  const row = db
+    .prepare(
+      `SELECT run_id, session_id, ticket_id, playbook_type, trigger_source,
+              initiated_role, status, parent_run_id, created_at, updated_at
+       FROM runs
+       WHERE session_id = ? AND parent_run_id = ? AND playbook_type = ?
+       ORDER BY rowid ASC
+       LIMIT 1`,
+    )
+    .get(sessionId, parentRunId, playbookType) as Run | undefined;
+  return row ?? null;
+}
+
+type TaskRow = Omit<Task, 'ai_spec_json' | 'input_payload' | 'result_payload'> & {
+  ai_spec_json: string | null;
+  input_payload: string | null;
+  result_payload: string | null;
+};
+
+function mapTaskRow(r: TaskRow): Task {
+  return {
+    ...r,
+    ai_spec_json: parseJson<Record<string, unknown>>(r.ai_spec_json),
+    input_payload: parseJson<Record<string, unknown>>(r.input_payload),
+    result_payload: parseJson<Record<string, unknown>>(r.result_payload),
+  };
+}
+
+export function getTask(db: Database.Database, sessionId: string, taskId: string): Task | null {
+  const row = db.prepare('SELECT * FROM tasks WHERE session_id = ? AND task_id = ?').get(sessionId, taskId) as
+    | TaskRow
+    | undefined;
+  return row ? mapTaskRow(row) : null;
+}
+
 export function listTasks(
   db: Database.Database,
   sessionId: string,
@@ -427,22 +482,11 @@ export function listTasks(
     .prepare(
       `SELECT * FROM tasks
        WHERE ${clauses.join(' AND ')}
-       ORDER BY created_at ASC`,
+       ORDER BY created_at ASC, rowid ASC`,
     )
-    .all(...params) as Array<
-    Omit<Task, 'ai_spec_json' | 'input_payload' | 'result_payload'> & {
-      ai_spec_json: string | null;
-      input_payload: string | null;
-      result_payload: string | null;
-    }
-  >;
+    .all(...params) as TaskRow[];
 
-  return rows.map((r) => ({
-    ...r,
-    ai_spec_json: parseJson<Record<string, unknown>>(r.ai_spec_json),
-    input_payload: parseJson<Record<string, unknown>>(r.input_payload),
-    result_payload: parseJson<Record<string, unknown>>(r.result_payload),
-  }));
+  return rows.map(mapTaskRow);
 }
 
 export function listSagaSteps(db: Database.Database, sessionId: string, runId: string): SagaStep[] {
@@ -460,19 +504,51 @@ export function listSagaSteps(db: Database.Database, sessionId: string, runId: s
   }));
 }
 
+type ApprovalRow = Omit<Approval, 'approved_plan_json'> & { approved_plan_json: string };
+
+function mapApprovalRow(r: ApprovalRow): Approval {
+  return { ...r, approved_plan_json: JSON.parse(r.approved_plan_json) as string[] };
+}
+
 export function listApprovals(db: Database.Database, sessionId: string, runId: string): Approval[] {
   const rows = db
     .prepare(
       `SELECT * FROM approvals
        WHERE session_id = ? AND run_id = ?
-       ORDER BY signed_at ASC`,
+       ORDER BY signed_at ASC, rowid ASC`,
     )
-    .all(sessionId, runId) as Array<Omit<Approval, 'approved_plan_json'> & { approved_plan_json: string }>;
+    .all(sessionId, runId) as ApprovalRow[];
 
-  return rows.map((r) => ({
-    ...r,
-    approved_plan_json: JSON.parse(r.approved_plan_json) as string[],
-  }));
+  return rows.map(mapApprovalRow);
+}
+
+export function getApprovalByIdempotencyKey(
+  db: Database.Database,
+  sessionId: string,
+  idempotencyKey: string,
+): Approval | null {
+  const row = db
+    .prepare('SELECT * FROM approvals WHERE session_id = ? AND idempotency_key = ?')
+    .get(sessionId, idempotencyKey) as ApprovalRow | undefined;
+  return row ? mapApprovalRow(row) : null;
+}
+
+/** First approval recorded for (run_id, decision): the idempotency anchor for double-clicks. */
+export function findApprovalByDecision(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+  decision: Approval['decision'],
+): Approval | null {
+  const row = db
+    .prepare(
+      `SELECT * FROM approvals
+       WHERE session_id = ? AND run_id = ? AND decision = ?
+       ORDER BY rowid ASC
+       LIMIT 1`,
+    )
+    .get(sessionId, runId, decision) as ApprovalRow | undefined;
+  return row ? mapApprovalRow(row) : null;
 }
 
 export function getHandoffByRun(

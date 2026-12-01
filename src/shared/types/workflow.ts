@@ -197,6 +197,26 @@ export interface CustomerHandoff {
   completed_at: string | null;
 }
 
+export type EstateOutboxKind = 'BALANCE_CONFIRMATION' | 'FAMILY_NOTICE' | 'SETTLEMENT_NOTICE';
+
+export type EstateOutboxStatus = 'PENDING' | 'RELEASED';
+
+/**
+ * PB4 Transactional Outbox row. Phase 1 drafts are written PENDING in the same transaction
+ * as Saga Step 3 and only Step 4 flips them to RELEASED (after Steps 1–3 SUCCEEDED).
+ */
+export interface EstateOutboxEntry {
+  outbox_id: string;
+  session_id: string;
+  run_id: string;
+  kind: EstateOutboxKind;
+  payload_json: Record<string, unknown>;
+  status: EstateOutboxStatus;
+  idempotency_key: string;
+  created_at: string;
+  released_at: string | null;
+}
+
 export interface AuditLog {
   audit_id: string;
   session_id: string;

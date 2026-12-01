@@ -22,6 +22,17 @@ export interface SubjectScope {
   txnIds: string[];
 }
 
+/** What a Phase 2 settlement actually executed (amounts in VND). */
+export interface EstateSettlementOutcome {
+  totalEstateAssetsVnd: number;
+  deductedDebtVnd: number;
+  /** Open Group 4 disputes left in `wallet_balances.hold_vnd`. */
+  holdVnd: number;
+  netPayoutVnd: number;
+  /** Auto-debit / subscription links cancelled plus bank tokens revoked. */
+  cancelledLinksCount: number;
+}
+
 /** Identifiers of `is_sensitive_flagged = 1` accounts (VIP / UNDER_INVESTIGATION). */
 export interface SensitiveIdentifiers {
   accountIds: string[];
@@ -80,5 +91,5 @@ export interface IFintechCoreAdapter {
   settleEstateAndSoftClose(
     payload: EstateSettlementPayload,
     idempotencyKey: string,
-  ): Promise<{ netPayoutVnd: number; deductedDebtVnd: number; cancelledLinksCount: number }>;
+  ): Promise<EstateSettlementOutcome>;
 }

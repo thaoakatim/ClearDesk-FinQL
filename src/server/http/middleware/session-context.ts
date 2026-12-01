@@ -3,9 +3,15 @@ import type { NextFunction, Request, Response } from 'express';
 import type { StaffRole } from '@shared/types';
 import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { getDb } from '@server/db/client';
-import { ensureSession } from '@server/db/repositories/session.repo';
+import { ensureSession, SessionCapacityError } from '@server/db/repositories/session.repo';
 
 const VALID_STAFF_ROLES = new Set<StaffRole>(['CSKH_TIER1', 'RISK_OPS_TIER2']);
+
+/**
+ * Every unknown X-Demo-Session seeds a full Sandbox, so new sessions are capped (H8-e).
+ * The 5-minute Session Janitor frees slots after 24h idle.
+ */
+export const MAX_ACTIVE_SESSIONS = 500;
 
 export interface SessionContext {
   demoSessionId: string;
@@ -32,7 +38,7 @@ export function getSessionContext(req: Request): SessionContext {
   };
 }
 
-export function attachSessionContext(req: Request, _res: Response, next: NextFunction): void {
+export function attachSessionContext(req: Request, res: Response, next: NextFunction): void {
   const headerSid = req.header('X-Demo-Session');
   const querySid = typeof req.query.session === 'string' ? req.query.session : undefined;
   const sessionId = (headerSid || querySid || `sess-${crypto.randomUUID()}`).trim().slice(0, 128);
@@ -43,7 +49,21 @@ export function attachSessionContext(req: Request, _res: Response, next: NextFun
   const actorRole: StaffRole = VALID_STAFF_ROLES.has(rawRole) ? rawRole : 'CSKH_TIER1';
 
   const db = getDb();
-  ensureSession(db, sessionId, seedSandboxForSession);
+  try {
+    ensureSession(db, sessionId, seedSandboxForSession, { maxSessions: MAX_ACTIVE_SESSIONS });
+  } catch (err) {
+    if (err instanceof SessionCapacityError) {
+      res.setHeader('Retry-After', '60');
+      res.status(503).json({
+        error: {
+          code: err.code,
+          message: 'Hệ thống demo đang đủ số phiên hoạt động. Vui lòng thử lại sau ít phút.',
+        },
+      });
+      return;
+    }
+    throw err;
+  }
 
   requestSessionMap.set(req, {
     demoSessionId: sessionId,

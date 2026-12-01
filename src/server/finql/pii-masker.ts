@@ -16,11 +16,15 @@ export function maskBankAccount(raw: string, mode: 'partial' | 'redact'): string
   return `****${raw.slice(-4)}`;
 }
 
+/** Sandbox device-risk heuristic: emulator, rogue or shared mule devices. */
+export function isAnomalousDevice(fingerprint: string): boolean {
+  return fingerprint.includes('rogue') || fingerprint.includes('emulator') || fingerprint.includes('mule');
+}
+
 export function maskDeviceFingerprint(raw: string, mode: 'summary' | 'full_hash' | 'redact'): string {
   if (mode === 'redact') return 'REDACTED';
   if (mode === 'full_hash') return raw;
-  const isSuspicious = raw.includes('rogue') || raw.includes('emulator') || raw.includes('mule');
-  return isSuspicious ? 'NEW_DEVICE: true (ANOMALY)' : 'NEW_DEVICE: false';
+  return isAnomalousDevice(raw) ? 'NEW_DEVICE: true (ANOMALY)' : 'NEW_DEVICE: false';
 }
 
 export function applyRbacPiiMask<T>(payload: T, actorRole: ActorRole): T {

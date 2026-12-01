@@ -1,29 +1,33 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { RunDetailResponse } from '@shared/types';
+import type { EscalateScamResponse, RunDetailResponse } from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
+import { can, PERMISSION_MATRIX } from '@shared/permissions';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
-import { appendAuditLog, listAuditLogsByRun } from '@server/db/repositories/audit.repo';
+import { listAuditLogsByRun } from '@server/db/repositories/audit.repo';
+import { listOutboxByRun } from '@server/db/repositories/outbox.repo';
 import {
   getHandoffByRun,
   getRun,
   getTicket,
-  insertApproval,
   insertRun,
   insertTask,
   insertTicket,
   listApprovals,
+  listChildRuns,
   listSagaSteps,
   listTasks,
   listTickets,
-  updateRunStatus,
 } from '@server/db/repositories/workflow.repo';
-import { evaluatePolicy } from '@server/engine/policy-engine';
-import { initializeSagaSteps, runPlaybook1Phase1 } from '@server/engine/saga-orchestrator';
+import { approveRun } from '@server/engine/approval-service';
+import { ensureScamEscalation } from '@server/engine/escalation-service';
+import { evaluateRunPolicy } from '@server/engine/run-context';
 import { sseHub } from '@server/engine/sse-hub';
-import { processNextQueuedTask } from '@server/engine/worker';
+import { runTaskNow } from '@server/engine/worker';
+import { WorkflowError } from '@server/engine/workflow-error';
+import { applyRbacPiiMask } from '@server/finql/pii-masker';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
 import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
@@ -49,6 +53,12 @@ const ApproveSchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED', 'ESCALATE_TO_RISK', 'SUBMIT_TO_HQ_LEGAL']),
   idempotencyKey: z.string().min(1).max(120),
   note: z.string().max(500).optional(),
+});
+
+// One PB3 child per parent is the idempotency rule, so the body is informational only.
+const EscalateSchema = z.object({
+  reason: z.string().max(300).optional(),
+  idempotencyKey: z.string().max(120).optional(),
 });
 
 ticketsRoutes.get('/tickets', (req, res) => {
@@ -113,7 +123,7 @@ ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
       });
     })();
 
-    await processNextQueuedTask(db);
+    await runTaskNow(db, sReq.demoSessionId, taskId);
     res.status(201).json({ ticketId, runId, taskId, aiMode: generated.aiMode });
   } catch (err) {
     next(err);
@@ -131,12 +141,11 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
 
   const ticket = getTicket(db, sReq.demoSessionId, run.ticket_id)!;
   const rawTasks = listTasks(db, sReq.demoSessionId, { runId: run.run_id });
-  const latestFinql = [...rawTasks].reverse().find((t) => t.task_type === 'FINQL_QUERY' && t.result_payload);
-  const policyEvaluation = latestFinql?.result_payload
-    ? evaluatePolicy(run.playbook_type, latestFinql.result_payload)
-    : null;
+  // Same evaluation the approve route enforces (latest evidence of the playbook's kind + PB4 evidence).
+  const { policy } = evaluateRunPolicy(run, rawTasks);
 
   const maskedTasks = rawTasks.map((t) => serializeTaskForActor(db, t, sReq.actorRole, sReq.actorId));
+  const handoff = getHandoffByRun(db, sReq.demoSessionId, run.run_id);
 
   const payload: RunDetailResponse = {
     ticket,
@@ -144,10 +153,13 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
     tasks: maskedTasks,
     sagaSteps: listSagaSteps(db, sReq.demoSessionId, run.run_id),
     approvals: listApprovals(db, sReq.demoSessionId, run.run_id),
-    customerHandoff: getHandoffByRun(db, sReq.demoSessionId, run.run_id),
+    // Mask-on-Read: the new phone the customer typed is PII for Tier 1 too.
+    customerHandoff: handoff ? applyRbacPiiMask(handoff, sReq.actorRole) : null,
     auditLogs: listAuditLogsByRun(db, sReq.demoSessionId, run.run_id),
-    policyEvaluation,
+    policyEvaluation: policy,
     viewerRole: sReq.actorRole,
+    childRuns: listChildRuns(db, sReq.demoSessionId, run.run_id),
+    outbox: applyRbacPiiMask(listOutboxByRun(db, sReq.demoSessionId, run.run_id), sReq.actorRole),
   };
 
   res.json(payload);
@@ -173,91 +185,49 @@ ticketsRoutes.post('/runs/:runId/approve', async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
     const body = ApproveSchema.parse(req.body);
-    const db = getDb();
-    const run = getRun(db, sReq.demoSessionId, req.params.runId);
-    if (!run) {
-      res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found' } });
-      return;
-    }
-
-    const existingApproval = db
-      .prepare('SELECT approval_id FROM approvals WHERE session_id = ? AND idempotency_key = ?')
-      .get(sReq.demoSessionId, body.idempotencyKey) as { approval_id: string } | undefined;
-
-    if (existingApproval) {
-      res.json({ deduplicated: true, approvalId: existingApproval.approval_id });
-      return;
-    }
-
-    const approvalId = `APR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const steps = initializeSagaSteps(db, sReq.demoSessionId, run.run_id, run.playbook_type);
-
-    insertApproval(db, {
-      sessionId: sReq.demoSessionId,
-      approvalId,
-      runId: run.run_id,
-      ticketId: run.ticket_id,
-      approverId: sReq.actorId,
-      approverRole: sReq.actorRole,
-      decision: body.decision,
-      approvedPlan: steps.map((s) => s.action_name),
-      idempotencyKey: body.idempotencyKey,
-      note: body.note ?? null,
-      signedAt: new Date().toISOString(),
-    });
-
-    appendAuditLog(db, {
-      sessionId: sReq.demoSessionId,
-      runId: run.run_id,
-      actorType: 'HUMAN_STAFF',
-      actorId: sReq.actorId,
-      action: `HUMAN_${body.decision}`,
-      detail: { approvalId, role: sReq.actorRole },
-    });
-
-    if (body.decision === 'APPROVED' && run.playbook_type === 'PLAYBOOK_1_CONSOLIDATION') {
-      const outcome = await runPlaybook1Phase1(db, sReq.demoSessionId, run.run_id, {
-        masterCifId: 'CIF-1001',
-        sourceAccountId: 'ACC-OLD-A',
-        targetAccountId: 'ACC-NEW-B',
-        amountVnd: 2450000,
-      });
-      res.json({ approvalId, demoHandoffToken: outcome.demoHandoffToken });
-      return;
-    }
-
-    res.json({ approvalId });
+    const result = await approveRun(
+      getDb(),
+      { sessionId: sReq.demoSessionId, role: sReq.actorRole, actorId: sReq.actorId },
+      req.params.runId,
+      body,
+    );
+    res.json(result);
   } catch (err) {
     next(err);
   }
 });
 
-ticketsRoutes.post('/runs/:runId/escalate-scam', (req, res) => {
-  const sReq = getSessionContext(req);
-  const db = getDb();
-  const parentRun = getRun(db, sReq.demoSessionId, req.params.runId);
-  if (!parentRun) {
-    res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found' } });
-    return;
-  }
+ticketsRoutes.post('/runs/:runId/escalate-scam', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    EscalateSchema.parse(req.body ?? {});
+    if (!can(sReq.actorRole, 'ESCALATE_TO_PB3')) {
+      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.ESCALATE_TO_PB3.deniedReason, {
+        action: 'ESCALATE_TO_PB3',
+        role: sReq.actorRole,
+      });
+    }
 
-  const now = new Date().toISOString();
-  const childRunId = `RUN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-
-  db.transaction(() => {
-    updateRunStatus(db, sReq.demoSessionId, parentRun.run_id, 'ESCALATED_SCAM', now);
-    insertRun(db, {
+    const db = getDb();
+    const escalation = ensureScamEscalation(db, {
       sessionId: sReq.demoSessionId,
-      runId: childRunId,
-      ticketId: parentRun.ticket_id,
-      playbookType: 'PLAYBOOK_3_SCAM_FREEZE',
-      triggerSource: 'ESCALATED_FROM_ATO',
+      parentRunId: req.params.runId,
       initiatedRole: sReq.actorRole,
-      status: 'WAITING_HUMAN',
-      parentRunId: parentRun.run_id,
-      createdAt: now,
+      actorId: sReq.actorId,
+      auto: false,
     });
-  })();
+    if (escalation.created && escalation.traceTaskId) {
+      await runTaskNow(db, sReq.demoSessionId, escalation.traceTaskId);
+    }
 
-  res.status(201).json({ parentRunId: parentRun.run_id, escalatedRunId: childRunId });
+    const body: EscalateScamResponse = {
+      parentRunId: escalation.parentRunId,
+      escalatedRunId: escalation.childRunId,
+      traceTaskId: escalation.traceTaskId,
+      deduplicated: !escalation.created,
+    };
+    res.status(escalation.created ? 201 : 200).json(body);
+  } catch (err) {
+    next(err);
+  }
 });

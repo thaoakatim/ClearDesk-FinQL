@@ -303,5 +303,7 @@ export const MOCK_RUN_DETAILS: Record<string, RunDetailResponse> = {
       atoRiskScore: 14,
     },
     viewerRole: 'CSKH_TIER1',
+    childRuns: [],
+    outbox: [],
   },
 };

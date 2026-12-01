@@ -6,11 +6,13 @@ import type {
   EstateSettlementEvidence,
   EstateSettlementPlan,
   HtkhEstateAdvisory,
+  IdentityClusterAccount,
   IdentityClusterResult,
   MoneyTrailGraph,
   PlaybookType,
   PolicyEvaluationResult,
   PolicyWarning,
+  Transaction3WayRecord,
   Transaction3WayResult,
 } from '@shared/types';
 import { synthesizeFamilyCondolenceDraft } from '@server/ai/copilot-agent';
@@ -18,6 +20,91 @@ import { synthesizeFamilyCondolenceDraft } from '@server/ai/copilot-agent';
 /** Optional legal evidence. When `estateSettlement` is present, PB4 is evaluated as Phase 2. */
 export interface PolicyContext {
   estateSettlement?: EstateSettlementEvidence;
+}
+
+// =============================================================================
+// Saga inputs derived from FinQL results. The policy text and the Saga use the same
+// functions, so the approver sees exactly which wallets and which action will run.
+// =============================================================================
+
+export interface ConsolidationPlan {
+  masterCifId: string;
+  sourceAccountId: string;
+  targetAccountId: string;
+  amountVnd: number;
+}
+
+export type ConsolidationPlanResult =
+  | { ok: true; plan: ConsolidationPlan }
+  | { ok: false; code: 'ERR_CONSOLIDATION_PLAN_UNRESOLVED'; reason: string };
+
+/**
+ * A legacy wallet is the one on a recycled SIM, or registered with a 9-digit CMND. In the Sandbox the
+ * CMND lives on the CIF (both wallets share it), so `is_recycled_sim` is what separates them there.
+ */
+function isLegacyWallet(acc: IdentityClusterAccount): boolean {
+  return acc.is_recycled_sim || /^\d{9}$/.test(acc.national_id ?? '');
+}
+
+/**
+ * PB1 Soft-Consolidation: source = the only legacy wallet, target = the other ACTIVE wallet of the same
+ * CIF, amount = the source's available balance. Anything else is ambiguous and never guessed.
+ */
+export function deriveConsolidationPlan(cluster: IdentityClusterResult): ConsolidationPlanResult {
+  const active = (cluster.accounts ?? []).filter((a) => a.status === 'ACTIVE');
+  if (active.length !== 2) {
+    return {
+      ok: false,
+      code: 'ERR_CONSOLIDATION_PLAN_UNRESOLVED',
+      reason: `Cần đúng 2 ví ACTIVE để hợp nhất, tìm thấy ${active.length} ví.`,
+    };
+  }
+  if (active[0].cif_id !== active[1].cif_id) {
+    return {
+      ok: false,
+      code: 'ERR_CONSOLIDATION_PLAN_UNRESOLVED',
+      reason: 'Hai ví không cùng một Master CIF — không hợp nhất chéo chủ thể.',
+    };
+  }
+  const legacy = active.filter(isLegacyWallet);
+  if (legacy.length !== 1) {
+    return {
+      ok: false,
+      code: 'ERR_CONSOLIDATION_PLAN_UNRESOLVED',
+      reason: 'Không xác định được duy nhất ví cũ (SIM thu hồi / CMND 9 số) làm ví nguồn.',
+    };
+  }
+  const source = legacy[0];
+  const target = active.find((a) => a.account_id !== source.account_id)!;
+  return {
+    ok: true,
+    plan: {
+      masterCifId: source.cif_id,
+      sourceAccountId: source.account_id,
+      targetAccountId: target.account_id,
+      amountVnd: Math.max(0, source.available_vnd),
+    },
+  };
+}
+
+/** PB3 freeze targets: flagged money-trail accounts, never the traced root (the victim). */
+export function freezeCandidates(graph: Pick<MoneyTrailGraph, 'rootAccountId' | 'flaggedAccountIds'>): string[] {
+  const root = graph.rootAccountId?.trim().toUpperCase();
+  return [...new Set(graph.flaggedAccountIds ?? [])].filter((id) => id.trim().toUpperCase() !== root);
+}
+
+export type ReconcileAction = 'RETRY_SETTLEMENT' | 'REFUND';
+
+/**
+ * PB2 money stuck between Wallet and NAPAS: TIMEOUT_68 means the switch may still settle, so the
+ * settlement is retried to the merchant; FAILED means it never will, so the customer is refunded.
+ * Anything already settled or refunded needs no Core write.
+ */
+export function decideReconcileAction(record: Transaction3WayRecord): ReconcileAction | null {
+  if (record.wallet_ledger_status !== 'DEBITED') return null;
+  if (record.bank_switch_status === 'TIMEOUT_68') return 'RETRY_SETTLEMENT';
+  if (record.bank_switch_status === 'FAILED') return 'REFUND';
+  return null;
 }
 
 export function evaluatePolicy(
@@ -66,12 +153,25 @@ export function evaluatePolicy(
       };
     }
 
+    const planned = deriveConsolidationPlan(cluster);
+    if (!planned.ok) {
+      return {
+        tier: 'HARD_BLOCKER',
+        allowedToExecute: false,
+        blockers: [`${planned.code}: ${planned.reason}`],
+        deterministicRules: ['Không tự đoán ví nguồn/ví đích khi dữ liệu định danh chưa rõ ràng.'],
+        recommendedAction: 'Rà soát lại cụm định danh bằng FinQL trước khi trình duyệt hợp nhất',
+        atoRiskScore: maxAto,
+      };
+    }
+    const { plan } = planned;
+
     return {
       tier: 'HUMAN_APPROVAL_REQUIRED',
       allowedToExecute: true,
       blockers: [],
       deterministicRules: [
-        'Soft-Consolidation: Chuyển số dư bằng bút toán nội bộ, đóng mềm ví cũ về Master CIF (không DELETE).',
+        `Soft-Consolidation: chuyển ${plan.amountVnd.toLocaleString('vi-VN')}đ từ ví cũ ${plan.sourceAccountId} sang ví ${plan.targetAccountId} bằng bút toán nội bộ, đóng mềm ví cũ về Master CIF ${plan.masterCifId} (không DELETE).`,
         'Hủy toàn bộ Bank Token cũ để tránh rủi ro token mồ côi.',
         'Tạm dừng ở PENDING_PHONE_BINDING (TTL 30m) để Khách hàng tự gắn SĐT chính chủ mới.',
       ],
@@ -89,8 +189,22 @@ export function evaluatePolicy(
         blockers: [],
         deterministicRules: [
           `Mã ${recon.txn_id} trả trạng thái NOT_FOUND_IN_LEDGER — Bằng chứng Sổ cái xác nhận 100% Fake Bill.`,
+          'Không ghi bút toán nào vào Core: chỉ lưu Audit FAKE_BILL_CONFIRMED và bản nháp cảnh báo Chủ quán.',
         ],
         recommendedAction: 'Duyệt gửi cảnh báo Fake Bill kèm bằng chứng Sổ cái cho Chủ quán',
+      };
+    }
+
+    const { record } = recon;
+    const stateRule = `Giao dịch ${record.txn_id}: Wallet=${record.wallet_ledger_status}, NAPAS=${record.bank_switch_status}, Merchant=${record.merchant_ack_status}.`;
+    const action = decideReconcileAction(record);
+    if (!action) {
+      return {
+        tier: 'HARD_BLOCKER',
+        allowedToExecute: false,
+        blockers: [`Giao dịch ${record.txn_id} đã đối soát xong — không còn hành động Core nào để duyệt.`],
+        deterministicRules: [stateRule],
+        recommendedAction: 'Thông báo kết quả đối soát cho khách hàng / chủ quán, không hoàn tiền thêm',
       };
     }
 
@@ -99,21 +213,39 @@ export function evaluatePolicy(
       allowedToExecute: true,
       blockers: [],
       deterministicRules: [
-        `Giao dịch ${recon.record.txn_id}: Wallet=${recon.record.wallet_ledger_status}, NAPAS=${recon.record.bank_switch_status}, Merchant=${recon.record.merchant_ack_status}.`,
+        stateRule,
+        action === 'RETRY_SETTLEMENT'
+          ? `Hành động khi duyệt: RETRY_SETTLEMENT — tiền đã trừ ví nhưng NAPAS ${record.bank_switch_status}, gạch nợ bù ${record.amount_vnd.toLocaleString('vi-VN')}đ cho Chủ quán.`
+          : `Hành động khi duyệt: REFUND — NAPAS ${record.bank_switch_status}, hoàn ${record.amount_vnd.toLocaleString('vi-VN')}đ về ví khách hàng.`,
         'Bắt buộc có Idempotency-Key chống hoàn tiền/gạch nợ 2 lần.',
       ],
-      recommendedAction: 'Duyệt hoàn tiền / gạch nợ bù 1 chạm (Idempotent)',
+      recommendedAction:
+        action === 'RETRY_SETTLEMENT'
+          ? 'Duyệt gạch nợ bù 1 chạm cho Chủ quán (Idempotent)'
+          : 'Duyệt hoàn tiền 1 chạm cho khách hàng (Idempotent)',
     };
   }
 
   if (playbook === 'PLAYBOOK_3_SCAM_FREEZE') {
     const graph = rawResult as unknown as MoneyTrailGraph;
+    const traceRule = `Truy vết ${graph.edges?.length ?? 0} cạnh chuyển tiền; phát hiện ${graph.flaggedAccountIds?.length ?? 0} ví đích nguy cơ cao.`;
+    const targets = freezeCandidates(graph);
+    if (targets.length === 0) {
+      return {
+        tier: 'HARD_BLOCKER',
+        allowedToExecute: false,
+        blockers: ['Không có ví đích nguy cơ cao (risk ≥ 75) trong đồ thị dòng tiền để phong tỏa.'],
+        deterministicRules: [traceRule],
+        recommendedAction: 'Tiếp tục theo dõi dòng tiền; chưa có ví nào đủ điều kiện phong tỏa khẩn cấp',
+      };
+    }
     return {
       tier: 'HUMAN_APPROVAL_REQUIRED',
       allowedToExecute: true,
       blockers: [],
       deterministicRules: [
-        `Truy vết ${graph.edges?.length ?? 0} cạnh chuyển tiền; phát hiện ${graph.flaggedAccountIds?.length ?? 0} ví đích nguy cơ cao.`,
+        traceRule,
+        `EMERGENCY_FREEZE khóa chiều tiền ra (FROZEN_OUTBOUND) ${targets.length} ví: ${targets.join(', ')}. Không bao giờ phong tỏa ví nạn nhân hay tài khoản is_sensitive_flagged.`,
       ],
       recommendedAction: 'Kích hoạt Saga EMERGENCY_FREEZE khóa chiều tiền ra các ví đích',
     };
@@ -214,7 +346,8 @@ export function computeEstateSettlementPlan(
   };
 }
 
-function summarizeObligationGroups(
+/** One row per MoMo obligation group (all 4, including empty ones), open obligations only. */
+export function summarizeObligationGroups(
   obligations: readonly EstateObligation[],
 ): HtkhEstateAdvisory['assetAndObligationTable']['obligationGroups'] {
   const open = obligations.filter(isOpenObligation);
