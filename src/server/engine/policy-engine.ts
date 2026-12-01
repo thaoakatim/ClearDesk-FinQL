@@ -9,6 +9,7 @@ import type {
   IdentityClusterAccount,
   IdentityClusterResult,
   MoneyTrailGraph,
+  OcrMode,
   PlaybookType,
   PolicyEvaluationResult,
   PolicyWarning,
@@ -17,9 +18,83 @@ import type {
 } from '@shared/types';
 import { synthesizeFamilyCondolenceDraft } from '@server/ai/copilot-agent';
 
-/** Optional legal evidence. When `estateSettlement` is present, PB4 is evaluated as Phase 2. */
+/** PB2 bill fields a staff member confirmed after OCR, for the reconciled transaction (O3). */
+export interface BillOcrContext {
+  txnId: string;
+  claimedAmountVnd: number | null;
+  visualAnomalyScore: number | null;
+  /** How the fields were obtained (AI reading, stored sample, or typed by hand). */
+  ocrMode: OcrMode;
+}
+
+/**
+ * Optional evidence. When `estateSettlement` is present, PB4 is evaluated as Phase 2. `billOcr` adds
+ * the confirmed bill to PB2 as secondary findings; the PB2 verdict itself always comes from the ledger.
+ */
 export interface PolicyContext {
   estateSettlement?: EstateSettlementEvidence;
+  billOcr?: BillOcrContext;
+}
+
+/** PB2: a visual tampering score at or above this is shown as a secondary signal (never a verdict). */
+export const VISUAL_ANOMALY_SIGNAL_THRESHOLD = 70;
+
+const OCR_SOURCE_LABEL: Record<OcrMode, string> = {
+  MODEL: 'AI đọc ảnh',
+  SAMPLE_CANNED: 'Ảnh mẫu',
+  MANUAL_ENTRY: 'nhập tay',
+};
+
+interface PolicyFindings {
+  rules: string[];
+  warnings: PolicyWarning[];
+}
+
+/**
+ * PB2 findings from the confirmed bill: AMOUNT_MISMATCH (warning; the Saga uses the ledger amount)
+ * and a high visual anomaly score (secondary signal only). Applies only to the reconciled txn.
+ */
+function billOcrFindings(recon: Transaction3WayResult, ocr: BillOcrContext | undefined): PolicyFindings {
+  const findings: PolicyFindings = { rules: [], warnings: [] };
+  if (!ocr) return findings;
+  const txnId = recon.reconciliationStatus === 'FOUND' ? recon.record.txn_id : recon.txn_id;
+  if (ocr.txnId.trim().toUpperCase() !== txnId.trim().toUpperCase()) return findings;
+
+  if (recon.reconciliationStatus === 'FOUND' && ocr.claimedAmountVnd !== null) {
+    const ledger = recon.record.amount_vnd;
+    if (ocr.claimedAmountVnd !== ledger) {
+      findings.warnings.push({
+        code: 'AMOUNT_MISMATCH',
+        message: `AMOUNT_MISMATCH: số tiền trên bill ${formatVnd(ocr.claimedAmountVnd)} khác số tiền Sổ cái ${formatVnd(ledger)} của giao dịch ${txnId}.`,
+      });
+      findings.rules.push(
+        `Saga dùng số tiền Sổ cái ${formatVnd(ledger)}, không dùng số tiền đọc từ bill (${formatVnd(ocr.claimedAmountVnd)}).`,
+      );
+    } else {
+      findings.rules.push(`Số tiền trên bill đã xác nhận (${formatVnd(ledger)}) khớp Sổ cái.`);
+    }
+  }
+
+  const score = ocr.visualAnomalyScore;
+  if (score !== null && score >= VISUAL_ANOMALY_SIGNAL_THRESHOLD) {
+    const source = OCR_SOURCE_LABEL[ocr.ocrMode];
+    findings.rules.push(
+      recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER'
+        ? `Tín hiệu phụ: điểm bất thường hình ảnh ${score}/100 (${source}) — chỉ để tham khảo; kết luận Fake Bill dựa trên NOT_FOUND_IN_LEDGER của Sổ cái, không dựa trên ảnh.`
+        : `Tín hiệu phụ: điểm bất thường hình ảnh ${score}/100 (${source}) — chỉ để tham khảo; giao dịch có trong Sổ cái nên ảnh không đủ để kết luận Fake Bill.`,
+    );
+  }
+  return findings;
+}
+
+/** Appends findings; without any the result is returned unchanged (same object, no `warnings` key). */
+function withFindings(result: PolicyEvaluationResult, findings: PolicyFindings): PolicyEvaluationResult {
+  if (findings.rules.length === 0 && findings.warnings.length === 0) return result;
+  return {
+    ...result,
+    deterministicRules: [...result.deterministicRules, ...findings.rules],
+    ...(findings.warnings.length > 0 ? { warnings: [...(result.warnings ?? []), ...findings.warnings] } : {}),
+  };
 }
 
 // =============================================================================
@@ -182,48 +257,58 @@ export function evaluatePolicy(
 
   if (playbook === 'PLAYBOOK_2_RECONCILE') {
     const recon = rawResult as unknown as Transaction3WayResult;
+    const ocr = billOcrFindings(recon, context.billOcr);
     if (recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER') {
-      return {
-        tier: 'HUMAN_APPROVAL_REQUIRED',
-        allowedToExecute: true,
-        blockers: [],
-        deterministicRules: [
-          `Mã ${recon.txn_id} trả trạng thái NOT_FOUND_IN_LEDGER — Bằng chứng Sổ cái xác nhận 100% Fake Bill.`,
-          'Không ghi bút toán nào vào Core: chỉ lưu Audit FAKE_BILL_CONFIRMED và bản nháp cảnh báo Chủ quán.',
-        ],
-        recommendedAction: 'Duyệt gửi cảnh báo Fake Bill kèm bằng chứng Sổ cái cho Chủ quán',
-      };
+      return withFindings(
+        {
+          tier: 'HUMAN_APPROVAL_REQUIRED',
+          allowedToExecute: true,
+          blockers: [],
+          deterministicRules: [
+            `Mã ${recon.txn_id} trả trạng thái NOT_FOUND_IN_LEDGER — Bằng chứng Sổ cái xác nhận 100% Fake Bill.`,
+            'Không ghi bút toán nào vào Core: chỉ lưu Audit FAKE_BILL_CONFIRMED và bản nháp cảnh báo Chủ quán.',
+          ],
+          recommendedAction: 'Duyệt gửi cảnh báo Fake Bill kèm bằng chứng Sổ cái cho Chủ quán',
+        },
+        ocr,
+      );
     }
 
     const { record } = recon;
     const stateRule = `Giao dịch ${record.txn_id}: Wallet=${record.wallet_ledger_status}, NAPAS=${record.bank_switch_status}, Merchant=${record.merchant_ack_status}.`;
     const action = decideReconcileAction(record);
     if (!action) {
-      return {
-        tier: 'HARD_BLOCKER',
-        allowedToExecute: false,
-        blockers: [`Giao dịch ${record.txn_id} đã đối soát xong — không còn hành động Core nào để duyệt.`],
-        deterministicRules: [stateRule],
-        recommendedAction: 'Thông báo kết quả đối soát cho khách hàng / chủ quán, không hoàn tiền thêm',
-      };
+      return withFindings(
+        {
+          tier: 'HARD_BLOCKER',
+          allowedToExecute: false,
+          blockers: [`Giao dịch ${record.txn_id} đã đối soát xong — không còn hành động Core nào để duyệt.`],
+          deterministicRules: [stateRule],
+          recommendedAction: 'Thông báo kết quả đối soát cho khách hàng / chủ quán, không hoàn tiền thêm',
+        },
+        ocr,
+      );
     }
 
-    return {
-      tier: 'HUMAN_APPROVAL_REQUIRED',
-      allowedToExecute: true,
-      blockers: [],
-      deterministicRules: [
-        stateRule,
-        action === 'RETRY_SETTLEMENT'
-          ? `Hành động khi duyệt: RETRY_SETTLEMENT — tiền đã trừ ví nhưng NAPAS ${record.bank_switch_status}, gạch nợ bù ${record.amount_vnd.toLocaleString('vi-VN')}đ cho Chủ quán.`
-          : `Hành động khi duyệt: REFUND — NAPAS ${record.bank_switch_status}, hoàn ${record.amount_vnd.toLocaleString('vi-VN')}đ về ví khách hàng.`,
-        'Bắt buộc có Idempotency-Key chống hoàn tiền/gạch nợ 2 lần.',
-      ],
-      recommendedAction:
-        action === 'RETRY_SETTLEMENT'
-          ? 'Duyệt gạch nợ bù 1 chạm cho Chủ quán (Idempotent)'
-          : 'Duyệt hoàn tiền 1 chạm cho khách hàng (Idempotent)',
-    };
+    return withFindings(
+      {
+        tier: 'HUMAN_APPROVAL_REQUIRED',
+        allowedToExecute: true,
+        blockers: [],
+        deterministicRules: [
+          stateRule,
+          action === 'RETRY_SETTLEMENT'
+            ? `Hành động khi duyệt: RETRY_SETTLEMENT — tiền đã trừ ví nhưng NAPAS ${record.bank_switch_status}, gạch nợ bù ${record.amount_vnd.toLocaleString('vi-VN')}đ cho Chủ quán.`
+            : `Hành động khi duyệt: REFUND — NAPAS ${record.bank_switch_status}, hoàn ${record.amount_vnd.toLocaleString('vi-VN')}đ về ví khách hàng.`,
+          'Bắt buộc có Idempotency-Key chống hoàn tiền/gạch nợ 2 lần.',
+        ],
+        recommendedAction:
+          action === 'RETRY_SETTLEMENT'
+            ? 'Duyệt gạch nợ bù 1 chạm cho Chủ quán (Idempotent)'
+            : 'Duyệt hoàn tiền 1 chạm cho khách hàng (Idempotent)',
+      },
+      ocr,
+    );
   }
 
   if (playbook === 'PLAYBOOK_3_SCAM_FREEZE') {

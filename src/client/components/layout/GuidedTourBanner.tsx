@@ -3,9 +3,10 @@ import { Compass, X } from 'lucide-react';
 
 const STEPS = [
   '1. Chặn DELETE trên FinQL Console (Tab 2 cột phải)',
-  '2. Đổi Role Switcher Tier 1 ↔ Tier 2 xem Mask-on-Read tức thì',
+  '2. Đổi persona Tier 1 ↔ Tier 2 (góc phải) xem Mask-on-Read tức thì',
   '3. Bơm PB1 → Duyệt Saga → Customer Handoff / Simulate TTL Expiry & PB1→PB3 ATO',
   '4. Bơm PB2 → Chọn ảnh Fake Bill mẫu 1-click → Xem NOT_FOUND_IN_LEDGER',
+  '5. Theo vai trò: Tier 1 trình hồ sơ → đổi sang Tier 2 ký duyệt → xem tên người thao tác trong Audit',
 ];
 
 export function GuidedTourBanner() {

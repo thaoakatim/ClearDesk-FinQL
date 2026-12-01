@@ -5,6 +5,7 @@ import type {
   AuditLog,
   CustomerHandoff,
   EstateOutboxEntry,
+  HtkhEstateAdvisory,
   PlaybookType,
   PolicyEvaluationResult,
   Run,
@@ -15,6 +16,18 @@ import type {
   TicketChannel,
   TicketSeverity,
 } from './workflow';
+
+/**
+ * GET /api/tickets item (H11): the ticket plus its most recent top-level run
+ * (`parent_run_id IS NULL`). PB3 child runs are reached from the parent's `childRuns`.
+ */
+export interface TicketListItem extends Ticket {
+  latest_run_id: string | null;
+}
+
+export interface ListTicketsResponse {
+  tickets: TicketListItem[];
+}
 
 export type ScenarioId =
   | 'duplicate-clean'
@@ -121,6 +134,148 @@ export interface RunDetailResponse {
   childRuns?: ChildRunSummary[];
   /** PB4 Transactional Outbox. Show "Đã phát hành" only for RELEASED rows. */
   outbox?: EstateOutboxEntry[];
+  /**
+   * PB4 only: the 3-block HTKH advisory stored by the run's latest COPILOT_SYNTHESIS task (H5).
+   * GET never calls a model; null until the synthesis task has finished.
+   */
+  estateAdvisory?: HtkhEstateAdvisory | null;
+  /** OCR results of this run, oldest first, masked for the viewer role (O2–O6). */
+  visionResults?: VisionResult[];
+}
+
+// -----------------------------------------------------------------------------
+// OCR / Vision (Batch 4.5 Group B). OCR output is a suggestion only: nothing reaches FinQL or the
+// policy engine until a staff member confirms the fields (POST /runs/:runId/vision/:taskId/confirm).
+// -----------------------------------------------------------------------------
+
+/** Document being read. PB2 runs accept PB2_BILL; PB4 runs accept PB4_*; other playbooks reject OCR (409). */
+export type VisionTarget = 'PB2_BILL' | 'PB4_DEATH_CERT' | 'PB4_NOTARIZED';
+
+/** 1-click synthetic samples served from `public/samples/<id>.png` (allowlist, server-side registry). */
+export type VisionSampleId =
+  | 'fake-bill-edited'
+  | 'napas-timeout-bill'
+  | 'death-certificate-sample'
+  | 'notarized-estate-sample'
+  | 'notarized-estate-short-notice';
+
+export type VisionImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
+
+/**
+ * MODEL: a real provider (Bedrock / Gemini) read the image.
+ * SAMPLE_CANNED: AI unavailable, a registered sample returns its stored ground truth.
+ * MANUAL_ENTRY: AI unavailable (or unreadable output) for an uploaded image: fields are empty and
+ * must be typed by staff. Never shows made-up values as if they were read from the user's image.
+ */
+export type OcrMode = 'MODEL' | 'SAMPLE_CANNED' | 'MANUAL_ENTRY';
+
+export type VisionStatus = 'PENDING_CONFIRMATION' | 'CONFIRMED';
+
+/**
+ * POST /api/runs/:runId/vision. Exactly one image source: `sampleId`, or `imageBase64` + `mimeType`
+ * (raw base64 without a `data:` prefix, at most 3MB decoded; PNG/JPEG/WEBP checked by magic bytes).
+ */
+export interface VisionAnalyzeRequest {
+  target: VisionTarget;
+  sampleId?: VisionSampleId;
+  imageBase64?: string;
+  mimeType?: VisionImageMimeType;
+}
+
+export interface BillOcrFields {
+  target: 'PB2_BILL';
+  /** Must match ^TXN-[A-Z0-9-]{3,60}$ to be confirmed; '' when it has to be typed. */
+  txnId: string;
+  claimedAmountVnd: number | null;
+}
+
+export interface DeathCertificateOcrFields {
+  target: 'PB4_DEATH_CERT';
+  /** Must equal the ticket's subject_ref_id (else ERR_OCR_SUBJECT_MISMATCH). */
+  subjectRef: string;
+  /** YYYY-MM-DD; once confirmed it is the EFFECTIVE_DATE of AUDIT ESTATE_CLAIM. */
+  deathDate: string;
+}
+
+export interface NotarizedAgreementOcrFields {
+  target: 'PB4_NOTARIZED';
+  subjectRef: string;
+  /** YYYY-MM-DD start of the public notice (Điều 59 Luật Công chứng 2024). */
+  noticeStartDate: string;
+  /** YYYY-MM-DD notarization date. */
+  notarizedDate: string;
+  heirs: Array<{ fullName: string; nationalId: string; sharePercent: number }>;
+}
+
+export type VisionOcrFields = BillOcrFields | DeathCertificateOcrFields | NotarizedAgreementOcrFields;
+
+/** Registered sample read by a real model: comparison with the stored ground truth (field names only). */
+export interface VisionSampleCheck {
+  matchesGroundTruth: boolean;
+  mismatchedFields: string[];
+}
+
+/** One OCR attempt (a VISION_FORENSICS task). Returned by the analyze and confirm routes and listed in RunDetailResponse. */
+export interface VisionResult {
+  runId: string;
+  taskId: string;
+  target: VisionTarget;
+  sampleId: VisionSampleId | null;
+  ocrMode: OcrMode;
+  /** True when ocrMode is MANUAL_ENTRY: the UI must show an empty entry form. */
+  requiresManualEntry: boolean;
+  status: VisionStatus;
+  /** Provider that produced `fields` ('fallback' for SAMPLE_CANNED and MANUAL_ENTRY). */
+  aiMode: AiMode;
+  /** What OCR read; empty strings / null / [] when requiresManualEntry. */
+  fields: VisionOcrFields;
+  /** Fields a staff member confirmed (possibly corrected). Only these feed FinQL and the policy engine. */
+  confirmedFields: VisionOcrFields | null;
+  /** 0–100 visual tampering signal. A secondary hint only: a Fake Bill verdict always comes from the ledger. */
+  visualAnomalyScore: number | null;
+  /** Display-only model note, at most 200 chars. Untrusted text: never sent to an LLM. */
+  notes: string | null;
+  sampleCheck: VisionSampleCheck | null;
+  /** FinQL task created on confirmation: PB2 RECONCILE TXN, PB4 death certificate AUDIT ESTATE_CLAIM. */
+  followUpTaskId: string | null;
+  /** PB2: confirmed claimed amount differs from the ledger record (AMOUNT_MISMATCH); null until reconciled or when NOT_FOUND_IN_LEDGER. */
+  amountMismatch: boolean | null;
+  /** SHA-256 of the image bytes (the bytes themselves are never stored). */
+  imageSha256: string;
+  imageBytes: number;
+  createdAt: string;
+  confirmedAt: string | null;
+  /** Persona id of the confirming staff member. */
+  confirmedBy: string | null;
+}
+
+export type VisionAnalyzeResponse = VisionResult;
+
+/** POST /api/runs/:runId/vision/:taskId/confirm. `fields.target` must equal the task's target. */
+export interface VisionConfirmRequest {
+  fields: VisionOcrFields;
+}
+
+export type VisionConfirmResponse = VisionResult;
+
+// -----------------------------------------------------------------------------
+// Persona switch audit (H14-e)
+// -----------------------------------------------------------------------------
+
+/**
+ * POST /api/runs/:runId/actor-switch, sent with the CURRENT (outgoing) persona headers. Consecutive
+ * switches on one run within 5 seconds are merged into a single ROLE_SWITCHED audit row.
+ */
+export interface ActorSwitchRequest {
+  toPersonaId: string;
+}
+
+export interface ActorSwitchResponse {
+  runId: string;
+  from: { personaId: string; role: StaffRole };
+  to: { personaId: string; role: StaffRole };
+  /** True when this switch was merged into a pending one (still inside the 5-second window). */
+  coalesced: boolean;
 }
 
 export interface HealthResponse {
@@ -134,6 +289,10 @@ export interface HealthResponse {
     workerHeartbeatAgeMs: number;
     aiProvider: AiMode;
     aiProviderConfigured: boolean;
+    /** Providers tried in order (H13), e.g. ['bedrock', 'gemini', 'fallback']. */
+    aiProviderChain?: AiMode[];
+    /** Provider that answered the most recent AI call since start; null before the first call. */
+    aiLastAnsweredBy?: AiMode | null;
   };
 }
 
@@ -153,7 +312,9 @@ export type SseEvent =
       };
     }
   | { type: 'run.updated'; payload: Run }
-  | { type: 'audit.appended'; payload: AuditLog };
+  | { type: 'audit.appended'; payload: AuditLog }
+  /** Sent to every open stream right before a graceful shutdown closes it (H7). */
+  | { type: 'server.shutdown'; payload: { reason: string } };
 
 export interface ApiErrorResponse {
   error: {

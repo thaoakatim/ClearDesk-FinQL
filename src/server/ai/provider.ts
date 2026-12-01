@@ -1,5 +1,5 @@
 import type { AiMode } from '@shared/types';
-import { loadEnv } from '@server/config/env';
+import { loadEnv, type AppEnv } from '@server/config/env';
 import { BedrockAiProvider } from './providers/bedrock.provider';
 import { FallbackAiProvider } from './providers/fallback.provider';
 import { GeminiAiProvider } from './providers/gemini.provider';
@@ -27,60 +27,112 @@ export function describeAiFailure(provider: AiMode, err: unknown): string {
     if (err.name === 'TimeoutError' || err.name === 'AbortError') return `${prefix}_TIMEOUT`;
     if (err instanceof SyntaxError) return `${prefix}_INVALID_JSON`;
     if (err instanceof TypeError && /fetch failed|network/i.test(err.message)) return `${prefix}_NETWORK_ERROR`;
+    // SDK errors (e.g. Gemini ApiError) carry the HTTP status: 429 / 5xx.
+    const status: unknown = (err as { status?: unknown }).status;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
+      return `${prefix}_HTTP_${status}`;
+    }
     return `${prefix}_${err.name.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'ERROR'}`;
   }
   return `${prefix}_UNKNOWN_ERROR`;
 }
 
+/**
+ * Model providers tried in order before the deterministic fallback (H13), from the environment:
+ *   AI_PROVIDER=bedrock  → Bedrock (proxy URL + secret set), then Gemini (key set)
+ *   AI_PROVIDER=gemini   → Gemini (key set)
+ *   AI_PROVIDER=fallback → none
+ * A provider without its configuration is left out, so the chain never fails on missing config.
+ */
+export function providersFromEnv(env: AppEnv): IAiProvider[] {
+  const gemini = (): IAiProvider[] =>
+    env.GEMINI_API_KEY ? [new GeminiAiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL_ID)] : [];
+  switch (env.AI_PROVIDER) {
+    case 'bedrock':
+      return [
+        ...(env.BEDROCK_PROXY_URL && env.BEDROCK_PROXY_SECRET
+          ? [new BedrockAiProvider(env.BEDROCK_PROXY_URL, env.BEDROCK_PROXY_SECRET, env.BEDROCK_MODEL_ID)]
+          : []),
+        ...gemini(),
+      ];
+    case 'gemini':
+      return gemini();
+    case 'fallback':
+      return [];
+  }
+}
+
 export interface AiRouterOptions {
-  /** Overrides the provider chosen from the environment (tests). */
+  /**
+   * First provider (tests). Replaces the environment chain: without `secondary` the chain is
+   * `primary → fallback`, exactly the behaviour before H13.
+   */
   primary?: IAiProvider;
-  /** Receives one line per fallback; defaults to console.warn. */
+  /** Tried after `primary` fails and before the deterministic fallback. Only used with `primary`. */
+  secondary?: IAiProvider;
+  /** Environment the chain is built from when `primary` is not given (default: process.env). */
+  env?: AppEnv;
+  /** Receives one line per step down the chain; defaults to console.warn. */
   log?: (line: string) => void;
 }
 
 export class AiProviderRouter {
-  private readonly primary: IAiProvider;
+  /** Model providers in order; the deterministic fallback always answers after them. */
+  private readonly providers: readonly IAiProvider[];
   private readonly fallback = new FallbackAiProvider();
   private readonly log: (line: string) => void;
+  private lastAnswer: AiMode | null = null;
 
   constructor(options: AiRouterOptions = {}) {
     this.log = options.log ?? ((line) => console.warn(line));
-    this.primary = options.primary ?? this.providerFromEnv();
+    const chosen = options.primary ? [options.primary, options.secondary] : providersFromEnv(options.env ?? loadEnv());
+    // The deterministic fallback is always the last step, so a 'fallback' entry adds nothing.
+    this.providers = chosen.filter((p): p is IAiProvider => p !== undefined && p.providerName !== 'fallback');
   }
 
-  private providerFromEnv(): IAiProvider {
-    const env = loadEnv();
-    if (env.AI_PROVIDER === 'bedrock' && env.BEDROCK_PROXY_URL && env.BEDROCK_PROXY_SECRET) {
-      return new BedrockAiProvider(env.BEDROCK_PROXY_URL, env.BEDROCK_PROXY_SECRET, env.BEDROCK_MODEL_ID);
-    }
-    if (env.AI_PROVIDER === 'gemini' && env.GEMINI_API_KEY) {
-      return new GeminiAiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL_ID);
-    }
-    return this.fallback;
+  /** Providers in the order they are tried, ending with 'fallback', e.g. ['bedrock', 'gemini', 'fallback']. */
+  get providerChain(): AiMode[] {
+    return [...this.providers.map((p) => p.providerName), 'fallback'];
   }
 
+  /** First provider of the chain. */
   get activeProviderName(): AiMode {
-    return this.primary.providerName;
+    return this.providers[0]?.providerName ?? 'fallback';
   }
 
+  /** True when at least one model provider (not only the deterministic fallback) is configured. */
   get isConfigured(): boolean {
-    return this.primary.providerName !== 'fallback';
+    return this.providers.length > 0;
   }
 
-  /** Primary first; on any failure (429/5xx/timeout/bad JSON) the deterministic fallback answers. */
+  /** Provider that answered the most recent call since start; null before the first call. */
+  get lastAnsweredBy(): AiMode | null {
+    return this.lastAnswer;
+  }
+
+  /**
+   * Tries each provider in turn, strictly one at a time: the next one starts only after the previous
+   * one rejected (429/5xx/timeout/bad JSON). Each provider enforces its own 15s limit, so a call takes
+   * at most ~15s per model provider before the deterministic fallback answers.
+   */
   private async route<T>(operation: string, call: (provider: IAiProvider) => Promise<T>): Promise<AiCallResult<T>> {
-    if (this.primary.providerName === 'fallback') {
-      return { data: await call(this.fallback), aiMode: 'fallback' };
+    for (const [index, provider] of this.providers.entries()) {
+      try {
+        const data = await call(provider);
+        return this.answered(provider.providerName, data);
+      } catch (err) {
+        const next = this.providers[index + 1]?.providerName ?? 'fallback';
+        this.log(
+          `[AI] ${provider.providerName} -> ${next} op=${operation} reason=${describeAiFailure(provider.providerName, err)}`,
+        );
+      }
     }
-    try {
-      return { data: await call(this.primary), aiMode: this.primary.providerName };
-    } catch (err) {
-      this.log(
-        `[AI] ${this.primary.providerName} -> fallback op=${operation} reason=${describeAiFailure(this.primary.providerName, err)}`,
-      );
-      return { data: await call(this.fallback), aiMode: 'fallback' };
-    }
+    return this.answered('fallback', await call(this.fallback));
+  }
+
+  private answered<T>(aiMode: AiMode, data: T): AiCallResult<T> {
+    this.lastAnswer = aiMode;
+    return { data, aiMode };
   }
 
   async generateStructuredSpec<T>(prompt: string, schema: object): Promise<AiCallResult<T>> {

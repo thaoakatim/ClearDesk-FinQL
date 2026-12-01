@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { EscalateScamResponse, RunDetailResponse } from '@shared/types';
+import type { EscalateScamResponse, ListTicketsResponse, RunDetailResponse } from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
 import { can, PERMISSION_MATRIX } from '@shared/permissions';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
@@ -22,8 +22,10 @@ import {
   listTickets,
 } from '@server/db/repositories/workflow.repo';
 import { approveRun } from '@server/engine/approval-service';
+import { latestEstateAdvisory } from '@server/engine/decision-brief';
 import { ensureScamEscalation } from '@server/engine/escalation-service';
 import { evaluateRunPolicy } from '@server/engine/run-context';
+import { listVisionResults } from '@server/engine/vision-results';
 import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
 import { WorkflowError } from '@server/engine/workflow-error';
@@ -63,8 +65,8 @@ const EscalateSchema = z.object({
 
 ticketsRoutes.get('/tickets', (req, res) => {
   const sReq = getSessionContext(req);
-  const tickets = listTickets(getDb(), sReq.demoSessionId);
-  res.json({ tickets });
+  const body: ListTicketsResponse = { tickets: listTickets(getDb(), sReq.demoSessionId) };
+  res.json(body);
 });
 
 ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
@@ -160,6 +162,10 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
     viewerRole: sReq.actorRole,
     childRuns: listChildRuns(db, sReq.demoSessionId, run.run_id),
     outbox: applyRbacPiiMask(listOutboxByRun(db, sReq.demoSessionId, run.run_id), sReq.actorRole),
+    // Stored results only (H5 / O2): GET never calls a model.
+    estateAdvisory:
+      run.playbook_type === 'PLAYBOOK_4_ESTATE' ? applyRbacPiiMask(latestEstateAdvisory(rawTasks), sReq.actorRole) : null,
+    visionResults: applyRbacPiiMask(listVisionResults(rawTasks), sReq.actorRole),
   };
 
   res.json(payload);

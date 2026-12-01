@@ -1,59 +1,52 @@
-import { useState } from 'react';
 import type { RunDetailResponse, Transaction3WayResult } from '@shared/types';
-import { Image } from 'lucide-react';
+import { VisionOcrPanel } from '@client/components/case/ocr/VisionOcrPanel';
+import { formatVnd } from '@client/lib/format';
+import { isReconcilePayload, latestFinqlPayload } from '@client/lib/run-rules';
 
-const SAMPLE_BILLS = [
-  { label: 'Mẫu 1: Bill Giả (Fake Bill)', path: '/samples/fake-bill-edited.png' },
-  { label: 'Mẫu 2: Bill Thật Kẹt NAPAS 68', path: '/samples/napas-timeout-bill.png' },
-];
+function StatusCell({ label, value, warn }: { label: string; value: string; warn: boolean }) {
+  return (
+    <div className={`rounded p-2 ${warn ? 'border border-amber-700/60 bg-amber-950/30 text-amber-200' : 'bg-slate-950'}`}>
+      <div className="font-sans text-[10px] text-slate-500">{label}</div>
+      {value}
+    </div>
+  );
+}
 
+/** PB2 Hybrid Forensics: layer 1 OCR of the bill (O8), layer 2 the 3-way ledger reconciliation. */
 export function ReconcileFakeBillView({ detail }: { detail: RunDetailResponse }) {
-  const [selectedSample, setSelectedSample] = useState(SAMPLE_BILLS[0].path);
-  const finqlTask = detail.tasks.find((t) => t.task_type === 'FINQL_QUERY' && t.result_payload);
-  const recon = (finqlTask?.result_payload ?? null) as unknown as Transaction3WayResult | null;
+  const recon = latestFinqlPayload(detail, isReconcilePayload) as unknown as Transaction3WayResult | null;
 
   return (
     <div className="space-y-3">
-      <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-          <Image className="h-3.5 w-3.5 text-pink-400" />
-          Chọn Ảnh Mẫu 1-Click (Playbook 2 Hybrid Forensics)
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {SAMPLE_BILLS.map((sample) => (
-            <button
-              key={sample.path}
-              type="button"
-              onClick={() => setSelectedSample(sample.path)}
-              className={`px-2.5 py-1 rounded text-xs border ${
-                selectedSample === sample.path
-                  ? 'border-pink-500 bg-pink-950/40 text-pink-200'
-                  : 'border-slate-700 bg-slate-800 text-slate-300'
-              }`}
-            >
-              {sample.label}
-            </button>
-          ))}
-        </div>
-        <img src={selectedSample} alt="Sample Bill" className="h-28 rounded border border-slate-700 object-contain bg-slate-950" />
-      </div>
+      <VisionOcrPanel
+        detail={detail}
+        target="PB2_BILL"
+        title="Lớp 1 · Đọc ảnh Bill chuyển khoản (OCR)"
+        description="Mã giao dịch đã xác nhận sẽ được đối soát với Sổ cái 3 bên (RECONCILE TXN). Điểm bất thường hình ảnh chỉ là tín hiệu phụ."
+      />
 
-      {recon && (
-        <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs space-y-1.5">
-          <div className="font-semibold text-white">Đối chiếu Sổ cái 3 Bên (Ground Truth)</div>
-          {recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER' ? (
-            <div className="p-2 rounded bg-rose-950/60 border border-rose-600/50 text-rose-200 font-mono">
-              NOT_FOUND_IN_LEDGER — Mã {recon.txn_id} không tồn tại trên Core Ledger → 100% Fake Bill
+      <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs space-y-1.5">
+        <div className="font-semibold text-white">Lớp 2 · Đối chiếu Sổ cái 3 bên (Ground Truth)</div>
+        {!recon ? (
+          <p className="text-slate-400">Chưa có kết quả RECONCILE TXN — xác nhận mã giao dịch ở Lớp 1 để đối soát.</p>
+        ) : recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER' ? (
+          <div className="p-2 rounded bg-rose-950/60 border border-rose-600/50 text-rose-200 font-mono">
+            NOT_FOUND_IN_LEDGER — Mã {recon.txn_id} không tồn tại trên Core Ledger → 100% Fake Bill
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="font-mono text-[11px] text-slate-300">
+              {recon.record.txn_id} · {formatVnd(recon.record.amount_vnd)} · merchant {recon.record.merchant_id}
+              {recon.record.error_code && <span className="text-amber-300"> · {recon.record.error_code}</span>}
             </div>
-          ) : (
             <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-              <div className="p-2 rounded bg-slate-950">Wallet: {recon.record.wallet_ledger_status}</div>
-              <div className="p-2 rounded bg-slate-950">NAPAS: {recon.record.bank_switch_status}</div>
-              <div className="p-2 rounded bg-slate-950">Merchant: {recon.record.merchant_ack_status}</div>
+              <StatusCell label="Ví (Wallet)" value={recon.record.wallet_ledger_status} warn={false} />
+              <StatusCell label="NAPAS" value={recon.record.bank_switch_status} warn={recon.record.bank_switch_status !== 'SETTLED'} />
+              <StatusCell label="Merchant" value={recon.record.merchant_ack_status} warn={recon.record.merchant_ack_status !== 'CONFIRMED'} />
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

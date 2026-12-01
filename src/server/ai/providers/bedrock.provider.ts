@@ -8,7 +8,7 @@ interface BedrockConverseProxyResponse {
   };
 }
 
-interface BedrockProxyRequest {
+export interface BedrockProxyRequest {
   modelId: string;
   messages: Array<{
     role: 'user' | 'assistant';
@@ -28,6 +28,44 @@ interface BedrockProxyRequest {
     temperature?: number;
   };
   toolConfig?: Record<string, unknown>;
+}
+
+/**
+ * Converse request for one image + instruction. Exported so scripts/verify-bedrock.mjs sends exactly
+ * what the app sends.
+ */
+export function buildImageConverseRequest(
+  modelId: string,
+  imageBuffer: Buffer,
+  mimeType: string,
+  prompt: string,
+  schema: object,
+): BedrockProxyRequest {
+  const format = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpeg';
+  return {
+    modelId,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            image: {
+              format,
+              source: { bytesBase64: imageBuffer.toString('base64') },
+            },
+          },
+          { text: `Return ONLY valid JSON matching schema ${JSON.stringify(schema)}. ${prompt}` },
+        ],
+      },
+    ],
+    inferenceConfig: { maxTokens: 600, temperature: 0 },
+  };
+}
+
+/** Model text → JSON value, tolerating a ```json fence. Throws SyntaxError for anything else. */
+export function parseModelJson<T>(text: string): T {
+  const cleaned = (text || '{}').replace(/```json|```/g, '').trim();
+  return JSON.parse(cleaned) as T;
 }
 
 export class BedrockAiProvider implements IAiProvider {
@@ -86,27 +124,8 @@ export class BedrockAiProvider implements IAiProvider {
     prompt: string,
     schema: object,
   ): Promise<T> {
-    const format = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpeg';
-    const text = await this.invokeConverse({
-      modelId: this.modelId,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              image: {
-                format,
-                source: { bytesBase64: imageBuffer.toString('base64') },
-              },
-            },
-            { text: `Return ONLY valid JSON matching schema ${JSON.stringify(schema)}. ${prompt}` },
-          ],
-        },
-      ],
-      inferenceConfig: { maxTokens: 600, temperature: 0 },
-    });
-    const cleaned = (text || '{}').replace(/```json|```/g, '').trim();
-    return JSON.parse(cleaned) as T;
+    const text = await this.invokeConverse(buildImageConverseRequest(this.modelId, imageBuffer, mimeType, prompt, schema));
+    return parseModelJson<T>(text);
   }
 
   async synthesizeText(prompt: string): Promise<string> {

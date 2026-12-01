@@ -26,6 +26,8 @@ import type {
   HtkhEstateAdvisory,
   RunDetailResponse,
   Ticket,
+  TicketListItem,
+  VisionResult,
 } from '@shared/types';
 
 // ---------------------------------------------------------------------------
@@ -297,6 +299,38 @@ describe('UI fixtures', () => {
     const categories = typedAdvisory.assetAndObligationTable.obligationGroups.map((g) => g.category);
     expect(categories).toHaveLength(ESTATE_OBLIGATION_CATEGORIES.length);
     expect(new Set(categories)).toEqual(new Set(ESTATE_OBLIGATION_CATEGORIES));
+  });
+
+  // H11: additive contract fields, mirrored in the fixtures the UI develops against.
+  it('every mock ticket carries latest_run_id, pointing at its run detail when there is one', () => {
+    const items = MOCK_TICKETS satisfies TicketListItem[];
+    for (const ticket of items) {
+      expect(ticket).toHaveProperty('latest_run_id');
+      const detail = typedRunDetails[ticket.ticket_id];
+      if (detail) expect(ticket.latest_run_id).toBe(detail.run.run_id);
+    }
+  });
+
+  it('the PB4 run detail fixture has estateAdvisory, visionResults, outbox and childRuns', () => {
+    const pb4 = typedRunDetails['TKT-PB4-004'];
+    expect(pb4.run.playbook_type).toBe('PLAYBOOK_4_ESTATE');
+    expect(pb4.estateAdvisory).toEqual(typedAdvisory);
+    expect(pb4.childRuns?.map((c) => c.playbook_type)).toEqual(['PLAYBOOK_3_SCAM_FREEZE']);
+    expect(pb4.outbox?.every((o) => o.status === 'PENDING' && o.released_at === null)).toBe(true);
+
+    const vision = pb4.visionResults satisfies VisionResult[] | undefined;
+    expect(vision?.map((v) => v.target)).toEqual(['PB4_DEATH_CERT', 'PB4_NOTARIZED']);
+    for (const v of vision ?? []) {
+      expect(v.fields.target).toBe(v.target);
+      expect(v.requiresManualEntry).toBe(v.ocrMode === 'MANUAL_ENTRY');
+      expect(v.status === 'CONFIRMED').toBe(v.confirmedFields !== null);
+    }
+    // Fixtures are what CSKH_TIER1 sees: heir CCCD is masked (Mask-on-Read).
+    expect(JSON.stringify(vision)).not.toMatch(/\b\d{12}\b/);
+    // The fixture's policy agrees with the advisory numbers.
+    expect(pb4.policyEvaluation?.estateSettlement?.netPayoutVnd).toBe(
+      typedAdvisory.assetAndObligationTable.projectedNetEstateVnd,
+    );
   });
 });
 

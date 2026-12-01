@@ -46,13 +46,16 @@ export function getDb(): Database.Database {
 }
 
 export function closeDb(): void {
-  if (!singletonDb) {
+  const db = singletonDb;
+  if (!db) {
     return;
   }
+  singletonDb = null;
   try {
-    singletonDb.pragma('wal_checkpoint(TRUNCATE)');
-    singletonDb.close();
+    db.pragma('wal_checkpoint(TRUNCATE)');
   } finally {
-    singletonDb = null;
+    // Close even when the checkpoint failed (the error still propagates): an open handle would
+    // keep the WAL un-checkpointed until the process dies.
+    db.close();
   }
 }
