@@ -15,7 +15,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.750.0",
     "@google/genai": "^1.0.0",
     "better-sqlite3": "^13.2.0",
     "express": "^4.21.2",
@@ -26,6 +25,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.750.0",
     "@eslint/js": "^9.21.0",
     "@tailwindcss/vite": "^4.0.9",
     "@types/better-sqlite3": "^7.6.13",

@@ -1,9 +1,15 @@
+import { aiRouter } from './ai/provider';
 import { createApp } from './app';
-import { loadEnv } from './config/env';
+import { aiConfigWarnings, loadEnv } from './config/env';
 import { closeDb, initDb } from './db/client';
 import { startBackgroundWorker, stopBackgroundWorker } from './engine/worker';
 
 const env = loadEnv();
+for (const warning of aiConfigWarnings(env)) {
+  console.warn(`[Config] ${warning}`);
+}
+console.log(`[AI] provider=${aiRouter.activeProviderName} configured=${aiRouter.isConfigured}`);
+
 const db = initDb(env.SQLITE_DB_PATH);
 startBackgroundWorker(db, env.SESSION_TTL_HOURS);
 

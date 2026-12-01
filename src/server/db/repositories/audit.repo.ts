@@ -94,6 +94,19 @@ export function appendAuditLog(db: Database.Database, input: AppendAuditInput): 
   return tx.immediate(input);
 }
 
+/** True if `action` was already logged for this task in this session. */
+export function hasAuditActionForTask(
+  db: Database.Database,
+  sessionId: string,
+  taskId: string,
+  action: string,
+): boolean {
+  const row = db
+    .prepare('SELECT 1 AS hit FROM audit_logs WHERE session_id = ? AND task_id = ? AND action = ? LIMIT 1')
+    .get(sessionId, taskId, action);
+  return row !== undefined;
+}
+
 export function listAuditLogsByRun(
   db: Database.Database,
   sessionId: string,

@@ -21,7 +21,9 @@ export class FinQLError extends Error {
     public readonly code:
       | 'ERR_FINQL_MUTATION_FORBIDDEN'
       | 'ERR_FINQL_SYNTAX'
-      | 'ERR_FINQL_AST_REJECTED',
+      | 'ERR_FINQL_AST_REJECTED'
+      | 'ERR_FINQL_EMPTY_IDENTIFIER'
+      | 'ERR_FINQL_OUT_OF_TICKET_SCOPE',
     message: string,
   ) {
     super(message);

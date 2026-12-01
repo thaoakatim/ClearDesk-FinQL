@@ -169,6 +169,28 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_session_time ON audit_logs(session_id, created_at);
+-- Per-task lookups: one SOC alert per task, PII_UNMASKED_VIEW throttling per (task, actor)
+CREATE INDEX IF NOT EXISTS idx_audit_session_task_action ON audit_logs(session_id, task_id, action);
+
+-- PB4 Transactional Outbox: official documents (Giấy xác nhận số dư, Thông báo Gia đình,
+-- Thông báo tất toán). Drafted PENDING together with Saga Step 3; only Step 4 sets RELEASED.
+CREATE TABLE IF NOT EXISTS estate_outbox (
+  outbox_id        TEXT PRIMARY KEY,
+  session_id       TEXT NOT NULL REFERENCES demo_sessions(session_id) ON DELETE CASCADE,
+  run_id           TEXT NOT NULL,
+  -- 'BALANCE_CONFIRMATION' | 'FAMILY_NOTICE' | 'SETTLEMENT_NOTICE'
+  kind             TEXT NOT NULL,
+  payload_json     TEXT NOT NULL,
+  -- 'PENDING' | 'RELEASED'
+  status           TEXT NOT NULL DEFAULT 'PENDING',
+  idempotency_key  TEXT NOT NULL,
+  created_at       TEXT NOT NULL,
+  released_at      TEXT,
+  UNIQUE (session_id, idempotency_key),
+  FOREIGN KEY (session_id, run_id)
+    REFERENCES runs(session_id, run_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_estate_outbox_run ON estate_outbox(session_id, run_id);
 
 CREATE TABLE IF NOT EXISTS executed_idempotency_keys (
   session_id         TEXT NOT NULL REFERENCES demo_sessions(session_id) ON DELETE CASCADE,

@@ -15,7 +15,12 @@ import type {
   Transaction3WayRecord,
   WalletAccountStatus,
 } from '@shared/types';
-import type { IFintechCoreAdapter } from '../interface';
+import type {
+  EstateSettlementOutcome,
+  IFintechCoreAdapter,
+  SensitiveIdentifiers,
+  SubjectScope,
+} from '../interface';
 
 function normalizeVietnamese(input: string): string {
   return input
@@ -63,6 +68,123 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
     });
 
     return tx.immediate();
+  }
+
+  // ---------------------------------------------------------------------------
+  // NĐ 13/2023 scope metadata (read-only, session-scoped)
+  // ---------------------------------------------------------------------------
+
+  private placeholders(count: number): string {
+    return Array.from({ length: count }, () => '?').join(', ');
+  }
+
+  async resolveSubjectScope(subjectRefId: string): Promise<SubjectScope> {
+    const key = subjectRefId.trim();
+    const cifIds = new Set<string>();
+
+    const fromCif = this.db
+      .prepare(
+        `SELECT cif_id FROM master_cifs
+         WHERE session_id = ? AND (cif_id = ? OR national_id_12 = ? OR legacy_cmnd_9 = ?)`,
+      )
+      .all(this.sessionId, key, key, key) as Array<{ cif_id: string }>;
+    const fromAccount = this.db
+      .prepare('SELECT cif_id FROM wallet_accounts WHERE session_id = ? AND (account_id = ? OR phone = ?)')
+      .all(this.sessionId, key, key) as Array<{ cif_id: string }>;
+    const fromTxn = this.db
+      .prepare(
+        `SELECT a.cif_id FROM transactions_3way t
+         JOIN wallet_accounts a ON a.session_id = t.session_id AND a.account_id = t.account_id
+         WHERE t.session_id = ? AND t.txn_id = ?`,
+      )
+      .all(this.sessionId, key) as Array<{ cif_id: string }>;
+    for (const row of [...fromCif, ...fromAccount, ...fromTxn]) cifIds.add(row.cif_id);
+
+    const scope: SubjectScope = {
+      subjectRefId: key,
+      cifIds: [...cifIds],
+      accountIds: [],
+      phones: [],
+      nationalIds: [],
+      fullNames: [],
+      txnIds: [],
+    };
+    if (cifIds.size === 0) return scope;
+
+    const cifList = [...cifIds];
+    const cifRows = this.db
+      .prepare(
+        `SELECT full_name, national_id_12, legacy_cmnd_9 FROM master_cifs
+         WHERE session_id = ? AND cif_id IN (${this.placeholders(cifList.length)})`,
+      )
+      .all(this.sessionId, ...cifList) as Array<{
+      full_name: string;
+      national_id_12: string;
+      legacy_cmnd_9: string | null;
+    }>;
+    for (const c of cifRows) {
+      scope.fullNames.push(c.full_name);
+      scope.nationalIds.push(c.national_id_12);
+      if (c.legacy_cmnd_9) scope.nationalIds.push(c.legacy_cmnd_9);
+    }
+
+    const accRows = this.db
+      .prepare(
+        `SELECT account_id, phone FROM wallet_accounts
+         WHERE session_id = ? AND cif_id IN (${this.placeholders(cifList.length)})`,
+      )
+      .all(this.sessionId, ...cifList) as Array<{ account_id: string; phone: string }>;
+    for (const a of accRows) {
+      scope.accountIds.push(a.account_id);
+      scope.phones.push(a.phone);
+    }
+
+    if (scope.accountIds.length > 0) {
+      const txnRows = this.db
+        .prepare(
+          `SELECT txn_id FROM transactions_3way
+           WHERE session_id = ? AND account_id IN (${this.placeholders(scope.accountIds.length)})`,
+        )
+        .all(this.sessionId, ...scope.accountIds) as Array<{ txn_id: string }>;
+      scope.txnIds = txnRows.map((t) => t.txn_id);
+    }
+    return scope;
+  }
+
+  async listSensitiveIdentifiers(): Promise<SensitiveIdentifiers> {
+    const accRows = this.db
+      .prepare(
+        `SELECT a.account_id, a.cif_id, a.phone, c.national_id_12, c.legacy_cmnd_9
+         FROM wallet_accounts a
+         JOIN master_cifs c ON c.session_id = a.session_id AND c.cif_id = a.cif_id
+         WHERE a.session_id = ? AND a.is_sensitive_flagged = 1`,
+      )
+      .all(this.sessionId) as Array<{
+      account_id: string;
+      cif_id: string;
+      phone: string;
+      national_id_12: string;
+      legacy_cmnd_9: string | null;
+    }>;
+
+    const result: SensitiveIdentifiers = { accountIds: [], cifIds: [], phones: [], nationalIds: [], txnIds: [] };
+    for (const r of accRows) {
+      result.accountIds.push(r.account_id);
+      if (!result.cifIds.includes(r.cif_id)) result.cifIds.push(r.cif_id);
+      result.phones.push(r.phone);
+      if (!result.nationalIds.includes(r.national_id_12)) result.nationalIds.push(r.national_id_12);
+      if (r.legacy_cmnd_9 && !result.nationalIds.includes(r.legacy_cmnd_9)) result.nationalIds.push(r.legacy_cmnd_9);
+    }
+    if (result.accountIds.length > 0) {
+      const txnRows = this.db
+        .prepare(
+          `SELECT txn_id FROM transactions_3way
+           WHERE session_id = ? AND account_id IN (${this.placeholders(result.accountIds.length)})`,
+        )
+        .all(this.sessionId, ...result.accountIds) as Array<{ txn_id: string }>;
+      result.txnIds = txnRows.map((t) => t.txn_id);
+    }
+    return result;
   }
 
   async findIdentityCluster(query: IdentityClusterFilter): Promise<IdentityClusterResult> {
@@ -606,8 +728,8 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
   async settleEstateAndSoftClose(
     payload: EstateSettlementPayload,
     idempotencyKey: string,
-  ): Promise<{ netPayoutVnd: number; deductedDebtVnd: number; cancelledLinksCount: number }> {
-    return this.runIdempotent(idempotencyKey, `SETTLE_ESTATE:${payload.accountId}`, () => {
+  ): Promise<EstateSettlementOutcome> {
+    return this.runIdempotent<EstateSettlementOutcome>(idempotencyKey, `SETTLE_ESTATE:${payload.accountId}`, () => {
       const accountId = payload.accountId;
       const account = this.getEstateAccount(accountId);
       if (account.status === 'CLOSED_ESTATE_SETTLED') {
@@ -678,8 +800,10 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
         .run(this.sessionId, accountId);
 
       return {
-        netPayoutVnd: plan.netPayoutVnd,
+        totalEstateAssetsVnd: plan.totalEstateAssetsVnd,
         deductedDebtVnd: plan.deductedDebtVnd,
+        holdVnd: plan.disputedHoldVnd,
+        netPayoutVnd: plan.netPayoutVnd,
         cancelledLinksCount,
       };
     });

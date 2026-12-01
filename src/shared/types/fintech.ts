@@ -173,6 +173,9 @@ export interface EstateSettlementPayload {
   notarizedDate: string;
 }
 
+/** Legal evidence the Policy Engine checks before Phase 2 (OCR of the notarized heir agreement). */
+export type EstateSettlementEvidence = Pick<EstateSettlementPayload, 'noticeStartDate' | 'notarizedDate' | 'heirs'>;
+
 export interface IdentityClusterFilter {
   matchPredicates: Array<{
     field: 'national_id' | 'phone' | 'full_name' | 'cif_id';

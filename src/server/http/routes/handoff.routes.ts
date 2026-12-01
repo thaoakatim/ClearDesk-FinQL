@@ -30,8 +30,15 @@ handoffRoutes.get('/:token', (req, res) => {
     return;
   }
 
-  const masked = applyRbacPiiMask(handoff, 'CUSTOMER_HANDOFF');
-  res.json({ handoff: masked });
+  // Public customer view: never echo the token (hash or plain) or the staff session id. With the
+  // session id a link holder could call the staff Workspace APIs of that demo session.
+  const {
+    token_hash: _tokenHash,
+    demo_handoff_token: _demoToken,
+    session_id: _sessionId,
+    ...publicView
+  } = handoff;
+  res.json({ handoff: applyRbacPiiMask(publicView, 'CUSTOMER_HANDOFF') });
 });
 
 handoffRoutes.post('/:token/check-phone', async (req, res, next) => {

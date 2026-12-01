@@ -66,6 +66,20 @@ describe('Mask-on-Read & Zero-PII-to-LLM Guards', () => {
     db.close();
   });
 
+  it('masks the CCCD echoed in AUDIT ESTATE_CLAIM results and heir OCR, but keeps CIF references readable', () => {
+    const byCccd = { nationalIdOrCif: '079160009001', walletBalanceVnd: 1 };
+    expect(applyRbacPiiMask(byCccd, 'CSKH_TIER1').nationalIdOrCif).toBe('079******001');
+    expect(sanitizePayloadForLlm(byCccd).nationalIdOrCif).toBe('079******001');
+    expect(applyRbacPiiMask(byCccd, 'RISK_OPS_TIER2').nationalIdOrCif).toBe('079160009001'); // audited unmasked view
+    expect(applyRbacPiiMask(byCccd, 'CUSTOMER_HANDOFF').nationalIdOrCif).toBe('*********001');
+    expect(applyRbacPiiMask({ nationalIdOrCif: 'CIF-ESTATE-001' }, 'CSKH_TIER1').nationalIdOrCif).toBe('CIF-ESTATE-001');
+
+    const heirs = { heirs: [{ fullName: 'Người thừa kế A', nationalId: '079165001201', sharePercent: 60 }] };
+    const masked = applyRbacPiiMask(heirs, 'CSKH_TIER1');
+    expect(masked.heirs[0].nationalId).toBe('079******201');
+    expect(masked.heirs[0].sharePercent).toBe(60);
+  });
+
   it('strips PII before sending context to LLM (Zero-PII-to-LLM)', () => {
     const raw = { national_id: '079201004512', phone: '0909123456', device_fingerprint: 'dev_rogue_emulator' };
     const sanitized = sanitizePayloadForLlm(raw);

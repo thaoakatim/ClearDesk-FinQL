@@ -4,9 +4,11 @@ import type {
   Approval,
   AuditLog,
   CustomerHandoff,
+  EstateOutboxEntry,
   PlaybookType,
   PolicyEvaluationResult,
   Run,
+  RunStatus,
   SagaStep,
   Task,
   Ticket,
@@ -56,9 +58,36 @@ export interface ApproveRunRequest {
   note?: string;
 }
 
+export interface ApproveRunResponse {
+  approvalId: string;
+  runStatus: RunStatus;
+  /** True when the same decision was already recorded for this run (double-click or replay). */
+  deduplicated?: boolean;
+  /** PB1 only: one-time Customer Handoff token for the demo "Mở màn hình Khách hàng" button. */
+  demoHandoffToken?: string;
+}
+
 export interface EscalateScamRequest {
   reason: string;
   idempotencyKey: string;
+}
+
+export interface EscalateScamResponse {
+  parentRunId: string;
+  escalatedRunId: string;
+  /** TRACE MONEY_TRAIL task queued on the child run. */
+  traceTaskId: string | null;
+  /** True when the parent already had its PB3 child run (one child per parent). */
+  deduplicated: boolean;
+}
+
+/** PB3 child run opened from a parent run (PB1 ATO > 80 or PB4 POST_MORTEM_DRAINING_ALERT). */
+export interface ChildRunSummary {
+  run_id: string;
+  playbook_type: PlaybookType;
+  status: RunStatus;
+  trigger_source: string;
+  created_at: string;
 }
 
 export interface HandoffCheckPhoneRequest {
@@ -88,6 +117,10 @@ export interface RunDetailResponse {
   auditLogs: AuditLog[];
   policyEvaluation: PolicyEvaluationResult | null;
   viewerRole: StaffRole | ActorRole;
+  /** PB3 child runs of this run; the child itself points back via `run.parent_run_id`. */
+  childRuns?: ChildRunSummary[];
+  /** PB4 Transactional Outbox. Show "Đã phát hành" only for RELEASED rows. */
+  outbox?: EstateOutboxEntry[];
 }
 
 export interface HealthResponse {
@@ -127,5 +160,7 @@ export interface ApiErrorResponse {
     code: string;
     message: string;
     details?: unknown;
+    /** Correlates the response with the server log line (always set on 500). */
+    requestId?: string;
   };
 }

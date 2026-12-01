@@ -5,9 +5,11 @@ import type { CopilotChatAcceptedResponse } from '@shared/types';
 import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
-import { getRun, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
+import { can, PERMISSION_MATRIX } from '@shared/permissions';
+import { getRun, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
 import { sseHub } from '@server/engine/sse-hub';
-import { processNextQueuedTask } from '@server/engine/worker';
+import { runTaskNow } from '@server/engine/worker';
+import { WorkflowError } from '@server/engine/workflow-error';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
 import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
@@ -29,6 +31,12 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
     const sReq = getSessionContext(req);
     const body = ChatSchema.parse(req.body);
     const db = getDb();
+    const runRow = getRun(db, sReq.demoSessionId, body.runId);
+    if (!runRow) {
+      res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found' } });
+      return;
+    }
+    const ticketRow = getTicket(db, sReq.demoSessionId, runRow.ticket_id);
     const taskId = `TSK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
     // Return 202 Accepted immediately (< 200ms) and stream progress stages over SSE
@@ -51,40 +59,40 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
           },
         });
 
-        const generated = await generateFinqlSpecFromNaturalLanguage(body.message);
-        const now = new Date().toISOString();
-        const runRow = getRun(db, sReq.demoSessionId, body.runId);
+        // Message first so IDs the user typed win; the ticket context keeps generated
+        // queries inside the NĐ 13/2023 ticket scope when the message names no target.
+        const prompt = ticketRow
+          ? `${body.message}\n[Ticket context: ${runRow.playbook_type} ${ticketRow.subject_ref_id}]`
+          : body.message;
+        const generated = await generateFinqlSpecFromNaturalLanguage(prompt);
 
-        if (runRow) {
-          insertTask(db, {
-            sessionId: sReq.demoSessionId,
-            taskId,
+        insertTask(db, {
+          sessionId: sReq.demoSessionId,
+          taskId,
+          runId: body.runId,
+          ticketId: runRow.ticket_id,
+          taskType: 'FINQL_QUERY',
+          status: 'QUEUED',
+          requestedByRole: sReq.actorRole,
+          idempotencyKey: `copilot:${taskId}`,
+          aiSpec: generated.spec,
+          compiledFinql: generated.compiledFinql,
+          inputPayload: { actorId: sReq.actorId, source: 'COPILOT_CHAT' },
+          createdAt: new Date().toISOString(),
+        });
+
+        sseHub.publish(sReq.demoSessionId, body.runId, {
+          type: 'copilot.progress',
+          payload: {
             runId: body.runId,
-            ticketId: runRow.ticket_id,
-            taskType: 'FINQL_QUERY',
-            status: 'QUEUED',
-            requestedByRole: sReq.actorRole,
-            idempotencyKey: `copilot:${taskId}`,
-            aiSpec: generated.spec,
-            compiledFinql: generated.compiledFinql,
-            createdAt: now,
-          });
+            taskId,
+            stage: 'EXECUTING_FINQL',
+            message: 'Đang thực thi truy vấn Read-Only trên Sandbox...',
+          },
+        });
 
-          sseHub.publish(sReq.demoSessionId, body.runId, {
-            type: 'copilot.progress',
-            payload: {
-              runId: body.runId,
-              taskId,
-              stage: 'EXECUTING_FINQL',
-              message: 'Đang thực thi truy vấn Read-Only trên Sandbox...',
-            },
-          });
-
-          await processNextQueuedTask(db);
-        }
-
-        const latestTasks = listTasks(db, sReq.demoSessionId, { runId: body.runId });
-        const targetTask = latestTasks.find((t) => t.task_id === taskId) ?? latestTasks[latestTasks.length - 1];
+        // H6: only this request's own task, never the oldest task of another session.
+        const targetTask = await runTaskNow(db, sReq.demoSessionId, taskId);
 
         sseHub.publish(sReq.demoSessionId, body.runId, {
           type: 'copilot.progress',
@@ -115,13 +123,18 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
           },
         });
       } catch (err) {
+        console.error(`[Copilot] Chat failed on run ${body.runId} task ${taskId}:`, err);
+        const detail = err instanceof Error ? err.message : 'Copilot error';
         sseHub.publish(sReq.demoSessionId, body.runId, {
           type: 'copilot.progress',
           payload: {
             runId: body.runId,
             taskId,
             stage: 'FAILED',
-            message: err instanceof Error ? err.message : 'Copilot error',
+            message:
+              process.env.NODE_ENV === 'production'
+                ? 'Không thể hoàn tất câu trả lời Copilot. Vui lòng thử lại.'
+                : detail,
           },
         });
       }
@@ -135,6 +148,12 @@ copilotRoutes.post('/finql/execute', async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
     const body = FinqlExecuteSchema.parse(req.body);
+    if (!can(sReq.actorRole, 'RUN_FINQL_CONSOLE')) {
+      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.RUN_FINQL_CONSOLE.deniedReason, {
+        action: 'RUN_FINQL_CONSOLE',
+        role: sReq.actorRole,
+      });
+    }
     const db = getDb();
     const runRow = getRun(db, sReq.demoSessionId, body.runId);
 
@@ -154,11 +173,12 @@ copilotRoutes.post('/finql/execute', async (req, res, next) => {
       requestedByRole: sReq.actorRole,
       idempotencyKey: `console:${taskId}`,
       compiledFinql: body.query,
+      inputPayload: { actorId: sReq.actorId, source: 'FINQL_CONSOLE' },
       createdAt: new Date().toISOString(),
     });
 
-    await processNextQueuedTask(db);
-    const created = listTasks(db, sReq.demoSessionId, { runId: body.runId }).find((t) => t.task_id === taskId);
+    // H6: the response is always the task this request created, processed in this session.
+    const created = await runTaskNow(db, sReq.demoSessionId, taskId);
     res.json({ task: created ? serializeTaskForActor(db, created, sReq.actorRole, sReq.actorId) : null });
   } catch (err) {
     next(err);
