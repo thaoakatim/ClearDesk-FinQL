@@ -11,7 +11,8 @@ healthRoutes.get('/', (_req, res) => {
   try {
     getDb().prepare('SELECT 1').get();
     dbConnected = true;
-  } catch {
+  } catch (err) {
+    console.error('[Health] Database check failed:', err);
     dbConnected = false;
   }
 
@@ -29,6 +30,8 @@ healthRoutes.get('/', (_req, res) => {
       workerHeartbeatAgeMs: worker.workerHeartbeatAgeMs,
       aiProvider: aiRouter.activeProviderName,
       aiProviderConfigured: aiRouter.isConfigured,
+      aiProviderChain: aiRouter.providerChain,
+      aiLastAnsweredBy: aiRouter.lastAnsweredBy,
     },
   };
 

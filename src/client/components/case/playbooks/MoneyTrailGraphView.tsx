@@ -1,9 +1,10 @@
 import type { MoneyTrailGraph, RunDetailResponse } from '@shared/types';
 import { AlertTriangle } from 'lucide-react';
+import { formatVnd } from '@client/lib/format';
+import { isMoneyTrailPayload, latestFinqlPayload } from '@client/lib/run-rules';
 
 export function MoneyTrailGraphView({ detail }: { detail: RunDetailResponse }) {
-  const finqlTask = detail.tasks.find((t) => t.task_type === 'FINQL_QUERY' && t.result_payload);
-  const graph = (finqlTask?.result_payload ?? null) as unknown as MoneyTrailGraph | null;
+  const graph = latestFinqlPayload(detail, isMoneyTrailPayload) as unknown as MoneyTrailGraph | null;
 
   return (
     <div className="rounded-lg border border-rose-800/60 bg-rose-950/20 p-3 space-y-2 text-xs">
@@ -21,7 +22,7 @@ export function MoneyTrailGraphView({ detail }: { detail: RunDetailResponse }) {
               <span>
                 {edge.from_account_id} → {edge.to_account_id}
               </span>
-              <span className="text-amber-300">{edge.amount_vnd.toLocaleString('vi-VN')}đ</span>
+              <span className="text-amber-300">{formatVnd(edge.amount_vnd)}</span>
               <span className={edge.target_risk_score > 75 ? 'text-rose-400 font-bold' : 'text-slate-400'}>
                 Risk {edge.target_risk_score}
               </span>

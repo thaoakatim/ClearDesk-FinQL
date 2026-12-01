@@ -9,6 +9,7 @@ import type {
   SagaStep,
   Task,
   Ticket,
+  TicketListItem,
 } from '@shared/types';
 
 function parseJson<T>(raw: string | null): T | null {
@@ -179,6 +180,68 @@ export function insertTask(db: Database.Database, input: InsertTaskInput): void 
     );
   });
   tx();
+}
+
+export interface InsertDependentTaskInput extends InsertTaskInput {
+  /** The task may only be claimed once this task SUCCEEDED. */
+  dependsOnTaskId: string;
+  sensitivityLevel: Task['sensitivity_level'];
+}
+
+/**
+ * Inserts a task that runs after `dependsOnTaskId`, at most once per (session_id, idempotency_key).
+ * When the key already exists nothing is written and the existing task id is returned.
+ */
+export function insertDependentTaskOnce(
+  db: Database.Database,
+  input: InsertDependentTaskInput,
+): { taskId: string; created: boolean } {
+  const tx = db.transaction((): { taskId: string; created: boolean } => {
+    assertRunInSession(db, input.sessionId, input.runId, input.ticketId);
+    const inserted = db
+      .prepare(
+        `INSERT INTO tasks (
+           task_id, session_id, run_id, ticket_id, task_type, step_order, depends_on_task_id, status,
+           requested_by_role, sensitivity_level, idempotency_key, ai_spec_json, compiled_finql, input_payload, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (session_id, idempotency_key) DO NOTHING`,
+      )
+      .run(
+        input.taskId,
+        input.sessionId,
+        input.runId,
+        input.ticketId,
+        input.taskType,
+        input.stepOrder ?? null,
+        input.dependsOnTaskId,
+        input.status,
+        input.requestedByRole,
+        input.sensitivityLevel,
+        input.idempotencyKey,
+        input.aiSpec ? JSON.stringify(input.aiSpec) : null,
+        input.compiledFinql ?? null,
+        input.inputPayload ? JSON.stringify(input.inputPayload) : null,
+        input.createdAt,
+      );
+    if (inserted.changes > 0) return { taskId: input.taskId, created: true };
+    const existing = db
+      .prepare('SELECT task_id FROM tasks WHERE session_id = ? AND idempotency_key = ?')
+      .get(input.sessionId, input.idempotencyKey) as { task_id: string };
+    return { taskId: existing.task_id, created: false };
+  });
+  return tx();
+}
+
+/** Stores the ticket's Decision Brief (H5), scoped by session_id. Returns rows changed. */
+export function updateTicketDecisionBrief(
+  db: Database.Database,
+  sessionId: string,
+  ticketId: string,
+  brief: DecisionBrief,
+): number {
+  return db
+    .prepare('UPDATE tickets SET decision_brief_json = ? WHERE session_id = ? AND ticket_id = ?')
+    .run(JSON.stringify(brief), sessionId, ticketId).changes;
 }
 
 export interface InsertSagaStepInput {
@@ -359,16 +422,21 @@ export function updateSagaStep(
     .changes;
 }
 
-export function listTickets(db: Database.Database, sessionId: string): Ticket[] {
+/** Tickets of the session, newest first, each with its most recent top-level run (H11 `latest_run_id`). */
+export function listTickets(db: Database.Database, sessionId: string): TicketListItem[] {
   const rows = db
     .prepare(
-      `SELECT ticket_id, session_id, channel, severity, playbook_type, status,
-              subject_ref_id, title, description, decision_brief_json, created_at
-       FROM tickets
-       WHERE session_id = ?
-       ORDER BY created_at DESC`,
+      `SELECT t.ticket_id, t.session_id, t.channel, t.severity, t.playbook_type, t.status,
+              t.subject_ref_id, t.title, t.description, t.decision_brief_json, t.created_at,
+              (SELECT r.run_id FROM runs r
+               WHERE r.session_id = t.session_id AND r.ticket_id = t.ticket_id AND r.parent_run_id IS NULL
+               ORDER BY r.created_at DESC, r.rowid DESC
+               LIMIT 1) AS latest_run_id
+       FROM tickets t
+       WHERE t.session_id = ?
+       ORDER BY t.created_at DESC, t.rowid DESC`,
     )
-    .all(sessionId) as Array<Omit<Ticket, 'decision_brief_json'> & { decision_brief_json: string | null }>;
+    .all(sessionId) as Array<Omit<TicketListItem, 'decision_brief_json'> & { decision_brief_json: string | null }>;
 
   return rows.map((r) => ({
     ...r,

@@ -1,4 +1,4 @@
-import type { HtkhEstateAdvisory, RunDetailResponse, Ticket } from '../types';
+import type { HtkhEstateAdvisory, RunDetailResponse, Task, TicketListItem } from '../types';
 
 const DEMO_SESSION_ID = 'mock-session-001';
 
@@ -41,9 +41,10 @@ export const MOCK_HTKH_ESTATE_ADVISORY: HtkhEstateAdvisory = {
   },
 };
 
-export const MOCK_TICKETS: Ticket[] = [
+export const MOCK_TICKETS: TicketListItem[] = [
   {
     ticket_id: 'TKT-PB1-001',
+    latest_run_id: 'RUN-MOCK-PB1-001',
     session_id: DEMO_SESSION_ID,
     channel: 'SYSTEM_EVENT',
     severity: 'P1_CONSOLIDATION',
@@ -71,6 +72,7 @@ export const MOCK_TICKETS: Ticket[] = [
   },
   {
     ticket_id: 'TKT-PB3-002',
+    latest_run_id: null,
     session_id: DEMO_SESSION_ID,
     channel: 'HOTLINE',
     severity: 'P0_SCAM_FREEZE',
@@ -95,6 +97,7 @@ export const MOCK_TICKETS: Ticket[] = [
   },
   {
     ticket_id: 'TKT-PB2-003',
+    latest_run_id: null,
     session_id: DEMO_SESSION_ID,
     channel: 'MERCHANT_PORTAL',
     severity: 'P1_MONEY_STUCK',
@@ -119,6 +122,7 @@ export const MOCK_TICKETS: Ticket[] = [
   },
   {
     ticket_id: 'TKT-PB4-004',
+    latest_run_id: 'RUN-MOCK-PB4-004',
     session_id: DEMO_SESSION_ID,
     channel: 'COUNTER_ESTATE',
     severity: 'P2_ESTATE_SETTLEMENT',
@@ -133,7 +137,260 @@ export const MOCK_TICKETS: Ticket[] = [
   },
 ];
 
+const PB4_RUN_ID = 'RUN-MOCK-PB4-004';
+
+function mockPb4Task(overrides: Partial<Task> & Pick<Task, 'task_id' | 'task_type'>): Task {
+  return {
+    session_id: DEMO_SESSION_ID,
+    run_id: PB4_RUN_ID,
+    ticket_id: 'TKT-PB4-004',
+    step_order: null,
+    depends_on_task_id: null,
+    status: 'SUCCEEDED',
+    requested_by_role: 'CSKH_TIER1',
+    sensitivity_level: 'PII_SENSITIVE',
+    idempotency_key: `mock:${overrides.task_id}`,
+    ai_spec_json: null,
+    compiled_finql: null,
+    input_payload: null,
+    result_payload: null,
+    error_code: null,
+    error_message: null,
+    attempt_count: 1,
+    max_retries: 3,
+    lease_owner: null,
+    lease_expires_at: null,
+    latency_ms: 12,
+    created_at: '2026-11-27T09:15:01.000Z',
+    started_at: '2026-11-27T09:15:01.010Z',
+    completed_at: '2026-11-27T09:15:01.022Z',
+    ...overrides,
+  };
+}
+
+/**
+ * PB4 run as CSKH_TIER1 sees it (heir CCCD masked): AUDIT ESTATE_CLAIM evidence, a confirmed death
+ * certificate, a notarized agreement still waiting for confirmation, the stored HTKH advisory,
+ * Outbox drafts PENDING and the PB3 child run opened by POST_MORTEM_DRAINING_ALERT.
+ * Same figures as MOCK_HTKH_ESTATE_ADVISORY: 48.500.000đ − 12.000.000đ = 36.500.000đ.
+ */
+const MOCK_PB4_RUN_DETAIL: RunDetailResponse = {
+  ticket: MOCK_TICKETS[3],
+  run: {
+    run_id: PB4_RUN_ID,
+    session_id: DEMO_SESSION_ID,
+    ticket_id: 'TKT-PB4-004',
+    playbook_type: 'PLAYBOOK_4_ESTATE',
+    trigger_source: 'SCENARIO:estate-phase1-postmortem-fraud',
+    initiated_role: 'CSKH_TIER1',
+    status: 'WAITING_HUMAN',
+    parent_run_id: null,
+    created_at: '2026-11-27T09:15:00.500Z',
+    updated_at: '2026-11-27T09:16:10.000Z',
+  },
+  tasks: [
+    mockPb4Task({
+      task_id: 'TASK-MOCK-PB4-AUDIT',
+      task_type: 'FINQL_QUERY',
+      step_order: 1,
+      compiled_finql:
+        'AUDIT ESTATE_CLAIM FOR "CIF-ESTATE-001" EFFECTIVE_DATE "2026-11-18" INCLUDE (WALLET.balance, SAVINGS.balance, PARTNER_LOANS.debt, AUTO_DEBITS.active, RECURRING_BILLS.active, PENDING_DISPUTES.hold, POST_DATE_TXN.list)',
+      result_payload: {
+        nationalIdOrCif: 'CIF-ESTATE-001',
+        effectiveDate: '2026-11-18',
+        walletBalanceVnd: 18_500_000,
+        savingsBalanceVnd: 30_000_000,
+        obligations: [
+          { obligation_id: 'OBL-EST-001', account_id: 'ACC-ESTATE-001', category: 'PARTNER_LOAN', provider_name: 'Vay Nhanh EVNFinance', amount_vnd: 12_000_000, has_debit_authorization: true, status: 'ACTIVE', note: null },
+          { obligation_id: 'OBL-EST-002', account_id: 'ACC-ESTATE-001', category: 'AUTO_DEBIT_BANK', provider_name: 'Thẻ tín dụng TPBank - thanh toán tự động', amount_vnd: 1_500_000, has_debit_authorization: true, status: 'ACTIVE', note: null },
+          { obligation_id: 'OBL-EST-003', account_id: 'ACC-ESTATE-001', category: 'RECURRING_SUBSCRIPTION', provider_name: 'Thu hộ tiền điện EVN HCMC', amount_vnd: 120_000, has_debit_authorization: true, status: 'ACTIVE', note: null },
+          { obligation_id: 'OBL-EST-004', account_id: 'ACC-ESTATE-001', category: 'RECURRING_SUBSCRIPTION', provider_name: 'iCloud+ 200GB', amount_vnd: 59_000, has_debit_authorization: true, status: 'ACTIVE', note: null },
+        ],
+        postDateTransactions: [
+          { txn_id: 'LED-EST-POST-1119', account_id: 'ACC-ESTATE-001', amount_vnd: 59_000, direction: 'DEBIT', created_at: '2026-11-19T01:00:00.000Z' },
+          { txn_id: 'LED-EST-DRAIN-1120', account_id: 'ACC-ESTATE-001', amount_vnd: 15_000_000, direction: 'DEBIT', created_at: '2026-11-20T14:42:00.000Z' },
+        ],
+        projectedNetEstateVnd: 36_500_000,
+      },
+    }),
+    mockPb4Task({
+      task_id: 'TASK-MOCK-PB4-OCR-DEATH',
+      task_type: 'VISION_FORENSICS',
+      result_payload: { target: 'PB4_DEATH_CERT', ocrMode: 'SAMPLE_CANNED' },
+      created_at: '2026-11-27T09:15:20.000Z',
+    }),
+    mockPb4Task({
+      task_id: 'TASK-MOCK-PB4-OCR-NOTARIZED',
+      task_type: 'VISION_FORENSICS',
+      status: 'WAITING_HUMAN',
+      result_payload: { target: 'PB4_NOTARIZED', ocrMode: 'SAMPLE_CANNED' },
+      created_at: '2026-11-27T09:16:00.000Z',
+    }),
+    mockPb4Task({
+      task_id: 'TASK-MOCK-PB4-SYNTH',
+      task_type: 'COPILOT_SYNTHESIS',
+      depends_on_task_id: 'TASK-MOCK-PB4-AUDIT',
+      sensitivity_level: 'PUBLIC_OPS',
+      result_payload: { estateAdvisory: MOCK_HTKH_ESTATE_ADVISORY },
+    }),
+  ],
+  sagaSteps: [
+    { action: 'FREEZE_ESTATE_HOLD', compensate: 'REVERT_ESTATE_HOLD' },
+    { action: 'SUSPEND_AUTO_DEBITS_GROUP_2_3', compensate: 'RESTORE_AUTO_DEBITS_GROUP_2_3' },
+    { action: 'HOLD_LOANS_AND_DISPUTES_GROUP_1_4', compensate: 'RELEASE_HOLD_GROUP_1_4' },
+    { action: 'RELEASE_ESTATE_OUTBOX', compensate: null },
+  ].map((s, i) => ({
+    step_id: `STEP-PB4-${i + 1}`,
+    session_id: DEMO_SESSION_ID,
+    run_id: PB4_RUN_ID,
+    step_index: i + 1,
+    action_name: s.action,
+    compensate_action: s.compensate,
+    status: 'PENDING' as const,
+    task_id: null,
+    idempotency_key: `mock-pb4-step-${i + 1}`,
+    result_json: null,
+    error_code: null,
+    started_at: null,
+    completed_at: null,
+  })),
+  approvals: [],
+  customerHandoff: null,
+  auditLogs: [
+    {
+      audit_id: 'AUD-MOCK-PB4-01',
+      session_id: DEMO_SESSION_ID,
+      run_id: PB4_RUN_ID,
+      task_id: 'TASK-MOCK-PB4-OCR-DEATH',
+      actor_type: 'HUMAN_STAFF',
+      actor_id: 'staff-cskh_tier1',
+      action: 'OCR_CONFIRMED_BY_HUMAN',
+      detail_json: { target: 'PB4_DEATH_CERT', changed_fields: [] },
+      prev_hash: '0000000000000000',
+      entry_hash: 'c41b77e09d3a5f21',
+      created_at: '2026-11-27T09:15:40.000Z',
+    },
+  ],
+  policyEvaluation: {
+    tier: 'HUMAN_APPROVAL_REQUIRED',
+    allowedToExecute: true,
+    blockers: [],
+    deterministicRules: [
+      'POST_MORTEM_DRAINING_ALERT: 2 giao dịch phát sinh sau ngày mất 18/11/2026, tổng rút 15.059.000đ.',
+      'Mở Run con Playbook 3 để truy vết dòng tiền rút sau ngày mất và đề xuất khóa ví đích.',
+    ],
+    recommendedAction: 'Duyệt Phase 1 và mở Run con Playbook 3 truy vết dòng tiền rút sau ngày mất',
+    escalation: {
+      targetPlaybook: 'PLAYBOOK_3_SCAM_FREEZE',
+      trigger: 'POST_MORTEM_DRAINING_ALERT',
+      reason: 'POST_MORTEM_DRAINING_ALERT: 2 giao dịch phát sinh sau ngày mất 18/11/2026, tổng rút 15.059.000đ.',
+      suspiciousTxnIds: ['LED-EST-POST-1119', 'LED-EST-DRAIN-1120'],
+      totalOutflowVnd: 15_059_000,
+    },
+    estateSettlement: {
+      totalEstateAssetsVnd: 48_500_000,
+      authorizedPartnerLoansVnd: 12_000_000,
+      deductedDebtVnd: 12_000_000,
+      capApplied: false,
+      holdVnd: 0,
+      netPayoutVnd: 36_500_000,
+    },
+    warnings: [],
+  },
+  viewerRole: 'CSKH_TIER1',
+  childRuns: [
+    {
+      run_id: 'RUN-MOCK-PB3-CHILD',
+      playbook_type: 'PLAYBOOK_3_SCAM_FREEZE',
+      status: 'WAITING_HUMAN',
+      trigger_source: 'POST_MORTEM_DRAINING_ALERT',
+      created_at: '2026-11-27T09:15:01.500Z',
+    },
+  ],
+  outbox: [
+    {
+      outbox_id: 'OBX-MOCK-PB4-1',
+      session_id: DEMO_SESSION_ID,
+      run_id: PB4_RUN_ID,
+      kind: 'BALANCE_CONFIRMATION',
+      payload_json: { title: 'Giấy xác nhận số dư tài sản ví (Thừa kế Tài sản Ví)', projectedNetEstateVnd: 36_500_000 },
+      status: 'PENDING',
+      idempotency_key: 'mock-pb4-outbox-1',
+      created_at: '2026-11-27T09:16:05.000Z',
+      released_at: null,
+    },
+    {
+      outbox_id: 'OBX-MOCK-PB4-2',
+      session_id: DEMO_SESSION_ID,
+      run_id: PB4_RUN_ID,
+      kind: 'FAMILY_NOTICE',
+      payload_json: { title: 'Thông báo Gia đình — Thừa kế Tài sản Ví' },
+      status: 'PENDING',
+      idempotency_key: 'mock-pb4-outbox-2',
+      created_at: '2026-11-27T09:16:05.000Z',
+      released_at: null,
+    },
+  ],
+  estateAdvisory: MOCK_HTKH_ESTATE_ADVISORY,
+  visionResults: [
+    {
+      runId: PB4_RUN_ID,
+      taskId: 'TASK-MOCK-PB4-OCR-DEATH',
+      target: 'PB4_DEATH_CERT',
+      sampleId: 'death-certificate-sample',
+      ocrMode: 'SAMPLE_CANNED',
+      requiresManualEntry: false,
+      status: 'CONFIRMED',
+      aiMode: 'fallback',
+      fields: { target: 'PB4_DEATH_CERT', subjectRef: 'CIF-ESTATE-001', deathDate: '2026-11-18' },
+      confirmedFields: { target: 'PB4_DEATH_CERT', subjectRef: 'CIF-ESTATE-001', deathDate: '2026-11-18' },
+      visualAnomalyScore: 8,
+      notes: 'Ảnh mẫu: Giấy chứng tử đọc đủ trường bắt buộc.',
+      sampleCheck: null,
+      followUpTaskId: 'TASK-MOCK-PB4-AUDIT',
+      amountMismatch: null,
+      imageSha256: '5f2c0d1e8a9b4c7d6e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d',
+      imageBytes: 182_344,
+      createdAt: '2026-11-27T09:15:20.000Z',
+      confirmedAt: '2026-11-27T09:15:40.000Z',
+      confirmedBy: 'staff-cskh_tier1',
+    },
+    {
+      runId: PB4_RUN_ID,
+      taskId: 'TASK-MOCK-PB4-OCR-NOTARIZED',
+      target: 'PB4_NOTARIZED',
+      sampleId: 'notarized-estate-sample',
+      ocrMode: 'SAMPLE_CANNED',
+      requiresManualEntry: false,
+      status: 'PENDING_CONFIRMATION',
+      aiMode: 'fallback',
+      fields: {
+        target: 'PB4_NOTARIZED',
+        subjectRef: 'CIF-ESTATE-001',
+        noticeStartDate: '2026-11-19',
+        notarizedDate: '2026-12-07',
+        heirs: [
+          { fullName: 'Võ Thị Lan', nationalId: '079******201', sharePercent: 60 },
+          { fullName: 'Võ Minh Khôi', nationalId: '079******202', sharePercent: 40 },
+        ],
+      },
+      confirmedFields: null,
+      visualAnomalyScore: 6,
+      notes: 'Ảnh mẫu: Văn bản thỏa thuận phân chia di sản đã công chứng, đủ 15 ngày niêm yết.',
+      sampleCheck: null,
+      followUpTaskId: null,
+      amountMismatch: null,
+      imageSha256: '9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b',
+      imageBytes: 214_002,
+      createdAt: '2026-11-27T09:16:00.000Z',
+      confirmedAt: null,
+      confirmedBy: null,
+    },
+  ],
+};
+
 export const MOCK_RUN_DETAILS: Record<string, RunDetailResponse> = {
+  'TKT-PB4-004': MOCK_PB4_RUN_DETAIL,
   'TKT-PB1-001': {
     ticket: MOCK_TICKETS[0],
     run: {
@@ -305,5 +562,7 @@ export const MOCK_RUN_DETAILS: Record<string, RunDetailResponse> = {
     viewerRole: 'CSKH_TIER1',
     childRuns: [],
     outbox: [],
+    estateAdvisory: null,
+    visionResults: [],
   },
 };

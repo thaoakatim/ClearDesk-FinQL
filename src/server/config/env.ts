@@ -23,18 +23,19 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
 }
 
 /**
- * Startup warnings for an AI provider that is selected but not usable. The app still runs (every
- * AI call falls back to deterministic logic) and /api/health reports aiProviderConfigured=false.
- * Variable names only: secret values are never printed.
+ * Startup warnings for an AI provider that is selected but not usable. The app still runs (the
+ * provider chain skips it: Bedrock → Gemini → deterministic fallback) and /api/health reports the
+ * chain. Variable names only: secret values are never printed.
  */
 export function aiConfigWarnings(env: AppEnv): string[] {
   if (env.AI_PROVIDER === 'bedrock') {
     const missing = (['BEDROCK_PROXY_URL', 'BEDROCK_PROXY_SECRET'] as const).filter((name) => !env[name]);
     if (missing.length > 0) {
-      return [
-        `AI_PROVIDER=bedrock but ${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set: ` +
-          'all AI calls use the deterministic fallback (aiProviderConfigured=false in /api/health).',
-      ];
+      const consequence = env.GEMINI_API_KEY
+        ? 'AI calls go to Gemini first, then the deterministic fallback (aiProviderChain in /api/health).'
+        : 'all AI calls use the deterministic fallback (aiProviderConfigured=false in /api/health).';
+      const verb = missing.length > 1 ? 'are' : 'is';
+      return [`AI_PROVIDER=bedrock but ${missing.join(' and ')} ${verb} not set: ${consequence}`];
     }
   }
   if (env.AI_PROVIDER === 'gemini' && !env.GEMINI_API_KEY) {

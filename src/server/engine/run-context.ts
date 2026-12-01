@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { EstateSettlementEvidence, PlaybookType, PolicyEvaluationResult, Run, Task } from '@shared/types';
-import { evaluatePolicy } from './policy-engine';
+import { evaluatePolicy, type BillOcrContext, type PolicyContext } from './policy-engine';
+import { readVisionPayload } from './vision-payload';
 
 /**
  * Facts derived from a run's stored tasks. GET /runs/:id and the approve route both call
@@ -80,6 +81,40 @@ export function findConfirmedEstateEvidence(tasks: readonly Task[]): ConfirmedEs
   return null;
 }
 
+/** Transaction id of a stored RECONCILE TXN result (FOUND or NOT_FOUND_IN_LEDGER). */
+function reconciledTxnId(payload: Record<string, unknown>): string | null {
+  if (payload.reconciliationStatus === 'NOT_FOUND_IN_LEDGER') {
+    return typeof payload.txn_id === 'string' ? payload.txn_id : null;
+  }
+  const record = payload.record;
+  if (payload.reconciliationStatus === 'FOUND' && record && typeof record === 'object' && 'txn_id' in record) {
+    return typeof record.txn_id === 'string' ? record.txn_id : null;
+  }
+  return null;
+}
+
+/**
+ * PB2 (O3): the bill a staff member confirmed for `txnId`, from the latest SUCCEEDED (confirmed)
+ * VISION_FORENSICS task whose confirmed txnId matches. Unconfirmed OCR output is never used.
+ */
+export function findConfirmedBillOcr(tasks: readonly Task[], txnId: string): BillOcrContext | null {
+  const wanted = txnId.trim().toUpperCase();
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    const t = tasks[i];
+    if (t.task_type !== 'VISION_FORENSICS' || t.status !== 'SUCCEEDED') continue;
+    const payload = readVisionPayload(t.result_payload, t.task_id);
+    const confirmed = payload?.confirmedFields;
+    if (!payload || confirmed?.target !== 'PB2_BILL' || confirmed.txnId.trim().toUpperCase() !== wanted) continue;
+    return {
+      txnId: confirmed.txnId,
+      claimedAmountVnd: confirmed.claimedAmountVnd,
+      visualAnomalyScore: payload.visualAnomalyScore,
+      ocrMode: payload.ocrMode,
+    };
+  }
+  return null;
+}
+
 export type EstatePhase = 'PHASE_1' | 'PHASE_2';
 
 export interface RunPolicyView {
@@ -95,12 +130,17 @@ export function evaluateRunPolicy(run: Pick<Run, 'playbook_type'>, tasks: readon
   const evidenceTask = latestEvidenceTask(tasks, run.playbook_type);
   const isEstate = run.playbook_type === 'PLAYBOOK_4_ESTATE';
   const estateEvidence = isEstate ? findConfirmedEstateEvidence(tasks) : null;
+
+  const context: PolicyContext = {};
+  if (estateEvidence) context.estateSettlement = estateEvidence.evidence;
+  if (run.playbook_type === 'PLAYBOOK_2_RECONCILE' && evidenceTask?.result_payload) {
+    const txnId = reconciledTxnId(evidenceTask.result_payload);
+    const billOcr = txnId ? findConfirmedBillOcr(tasks, txnId) : null;
+    if (billOcr) context.billOcr = billOcr;
+  }
+
   const policy = evidenceTask?.result_payload
-    ? evaluatePolicy(
-        run.playbook_type,
-        evidenceTask.result_payload,
-        estateEvidence ? { estateSettlement: estateEvidence.evidence } : {},
-      )
+    ? evaluatePolicy(run.playbook_type, evidenceTask.result_payload, context)
     : null;
   return {
     evidenceTask,

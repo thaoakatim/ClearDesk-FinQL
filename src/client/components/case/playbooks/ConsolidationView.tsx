@@ -1,12 +1,16 @@
 import type { IdentityClusterResult, RunDetailResponse } from '@shared/types';
-import { useWorkspace } from '@client/context/workspace-context';
 import { Smartphone } from 'lucide-react';
+import { useWorkspace } from '@client/context/workspace-context';
+import { CopyButton } from '@client/components/common/CopyButton';
+import { formatVnd } from '@client/lib/format';
+import { isIdentityClusterPayload, latestFinqlPayload } from '@client/lib/run-rules';
 
 export function ConsolidationView({ detail }: { detail: RunDetailResponse }) {
-  const { setHandoffTokenOpen } = useWorkspace();
-  const finqlTask = detail.tasks.find((t) => t.task_type === 'FINQL_QUERY' && t.result_payload);
-  const cluster = (finqlTask?.result_payload ?? null) as unknown as IdentityClusterResult | null;
-  const handoffToken = detail.customerHandoff?.demo_handoff_token;
+  const { setHandoffTokenOpen, handoffTokenByRun } = useWorkspace();
+  const cluster = latestFinqlPayload(detail, isIdentityClusterPayload) as unknown as IdentityClusterResult | null;
+  const handoff = detail.customerHandoff;
+  const handoffToken = handoff?.demo_handoff_token ?? handoffTokenByRun[detail.run.run_id] ?? null;
+  const handoffLink = handoffToken ? `${window.location.origin}/handoff/${encodeURIComponent(handoffToken)}` : null;
 
   return (
     <div className="space-y-3">
@@ -22,7 +26,7 @@ export function ConsolidationView({ detail }: { detail: RunDetailResponse }) {
               <div className="text-slate-400 font-mono">CCCD/CMND: {acc.national_id}</div>
               <div className="text-slate-400 font-mono">SĐT: {acc.phone}</div>
               <div className="text-emerald-300">
-                Số dư: {acc.available_vnd.toLocaleString('vi-VN')}đ | Ví Trả Sau: {acc.paylater_active_debt_vnd.toLocaleString('vi-VN')}đ
+                Số dư: {formatVnd(acc.available_vnd)} | Ví Trả Sau: {formatVnd(acc.paylater_active_debt_vnd)}
               </div>
               <div className="text-amber-300">ATO Risk: {acc.ato_risk_score}/100</div>
             </div>
@@ -30,15 +34,25 @@ export function ConsolidationView({ detail }: { detail: RunDetailResponse }) {
         </div>
       )}
 
-      {handoffToken && detail.customerHandoff?.status === 'PENDING' && (
-        <button
-          type="button"
-          onClick={() => setHandoffTokenOpen(handoffToken)}
-          className="w-full flex items-center justify-center gap-2 rounded-lg bg-pink-600 hover:bg-pink-500 px-4 py-2.5 text-xs font-semibold text-white"
-        >
-          <Smartphone className="h-4 w-4" />
-          Mở màn hình Khách hàng (Customer Handoff Portal)
-        </button>
+      {handoffToken && handoffLink && handoff?.status === 'PENDING' && (
+        <div className="rounded-lg border border-pink-700/50 bg-pink-950/20 p-3 space-y-2 text-xs">
+          <div className="font-semibold text-pink-200">Pha 2: khách hàng tự xác thực SĐT chính chủ (TTL 30 phút)</div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => setHandoffTokenOpen(handoffToken)}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-pink-600 hover:bg-pink-500 px-4 py-2.5 font-semibold text-white"
+            >
+              <Smartphone className="h-4 w-4" />
+              Mở màn hình Khách hàng (Customer Handoff Portal)
+            </button>
+            <CopyButton text={handoffLink} label="Sao chép link" copiedLabel="Đã sao chép link" className="py-2.5" />
+          </div>
+          <div className="break-all font-mono text-[10px] text-slate-400">{handoffLink}</div>
+          <div className="text-[10px] text-slate-500">
+            Dán link vào một tab ẩn danh khác để đóng vai khách hàng — trang khách không cần X-Demo-Session.
+          </div>
+        </div>
       )}
     </div>
   );

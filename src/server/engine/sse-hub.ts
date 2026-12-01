@@ -5,6 +5,9 @@ import { applyRbacPiiMask } from '@server/finql/pii-masker';
 /** Streams one demo session may hold open; a 6th connection closes the oldest (H8-d). */
 export const MAX_STREAMS_PER_SESSION = 5;
 
+/** Shutdown waits at most this long for the final frames to reach the OS; a stuck client never blocks it. */
+const SHUTDOWN_FLUSH_TIMEOUT_MS = 1_000;
+
 interface Subscriber {
   res: Response;
   sessionId: string;
@@ -49,6 +52,43 @@ class SseHub {
     let count = 0;
     for (const sub of this.subscribers) if (sub.sessionId === sessionId) count++;
     return count;
+  }
+
+  /**
+   * Graceful shutdown (H7): sends `server.shutdown` to every open stream, ends it and forgets it.
+   * Resolves with the number of streams once their last frame was handed to the OS (or after
+   * `flushTimeoutMs`), so destroying the sockets afterwards cannot drop the event.
+   */
+  async closeAll(reason: string, flushTimeoutMs = SHUTDOWN_FLUSH_TIMEOUT_MS): Promise<number> {
+    const subs = [...this.subscribers];
+    this.subscribers.clear();
+    const event: SseEvent = { type: 'server.shutdown', payload: { reason } };
+    const frame = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, flushTimeoutMs);
+    });
+    await Promise.race([Promise.all(subs.map((sub) => this.endWithFrame(sub, frame))), timeout]);
+    clearTimeout(timer);
+    return subs.length;
+  }
+
+  private endWithFrame(sub: Subscriber, frame: string): Promise<void> {
+    return new Promise((resolve) => {
+      if (sub.res.writableEnded || sub.res.destroyed) {
+        resolve();
+        return;
+      }
+      try {
+        sub.res.once('close', () => resolve());
+        sub.res.write(frame);
+        sub.res.end(() => resolve());
+      } catch (err) {
+        console.warn(`[SSE] Could not send server.shutdown to a stream of run ${sub.runId}:`, err);
+        resolve();
+      }
+    });
   }
 
   /** A dead connection is removed instead of throwing into the publisher (e.g. a Saga step). */

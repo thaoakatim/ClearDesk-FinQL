@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useWorkspace } from '@client/context/workspace-context';
+import { ErrorBoundary } from '@client/components/layout/ErrorBoundary';
 import { CopilotChatTab } from './CopilotChatTab';
 import { FinqlConsoleTab } from './FinqlConsoleTab';
 import { TasksAuditTab } from './TasksAuditTab';
@@ -6,7 +8,9 @@ import { TasksAuditTab } from './TasksAuditTab';
 type TabId = 'chat' | 'finql' | 'trace';
 
 export function CopilotFinqlPane() {
+  const { activeRunId, activeRunDetail } = useWorkspace();
   const [tab, setTab] = useState<TabId>('chat');
+  const loading = activeRunId !== null && activeRunDetail === null;
 
   return (
     <aside className="border-l border-slate-800 bg-slate-900/30 flex flex-col">
@@ -33,10 +37,18 @@ export function CopilotFinqlPane() {
         ))}
       </div>
 
+      {loading && <div className="h-0.5 w-full animate-pulse bg-pink-600/60" aria-hidden="true" />}
       <div className="p-3 flex-1 overflow-hidden flex flex-col">
-        {tab === 'chat' && <CopilotChatTab />}
-        {tab === 'finql' && <FinqlConsoleTab />}
-        {tab === 'trace' && <TasksAuditTab />}
+        {/* Remount per loaded run: the FinQL console starts from that run's compiled query. */}
+        <ErrorBoundary
+          key={`${tab}:${activeRunDetail ? activeRunDetail.run.run_id : 'loading'}`}
+          scope="pane"
+          label="Cột Copilot / FinQL / Audit"
+        >
+          {tab === 'chat' && <CopilotChatTab />}
+          {tab === 'finql' && <FinqlConsoleTab />}
+          {tab === 'trace' && <TasksAuditTab />}
+        </ErrorBoundary>
       </div>
     </aside>
   );

@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { useWorkspace } from '@client/context/workspace-context';
-import { Play } from 'lucide-react';
+import { Loader2, Lock, Play } from 'lucide-react';
+import { useWorkspace, type FinqlConsoleOutcome } from '@client/context/workspace-context';
+import { permissionLock } from '@client/lib/run-rules';
 
 export function FinqlConsoleTab() {
-  const { activeRunDetail, executeFinqlConsole } = useWorkspace();
+  const { activeRunId, activeRunDetail, actorRole, executeFinqlConsole } = useWorkspace();
   const latestCompiled =
     activeRunDetail?.tasks.find((t) => t.compiled_finql)?.compiled_finql ??
     'FIND IDENTITY_CLUSTER MATCHING (cif_id = "CIF-1001") INCLUDE (WALLET.balance, PAYLATER.active_debt) CHECK POLICY "SAFE_CONSOLIDATION_V1"';
 
   const [query, setQuery] = useState(latestCompiled);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [outcome, setOutcome] = useState<FinqlConsoleOutcome | null>(null);
+  const lock = permissionLock(actorRole, 'RUN_FINQL_CONSOLE');
 
   const handleRun = async () => {
-    const res = await executeFinqlConsole(query);
-    setFeedback(res.ok ? 'Thực thi FinQL thành công.' : (res.error ?? 'Lỗi thực thi.'));
+    if (running || lock || !activeRunId) return;
+    setRunning(true);
+    try {
+      setOutcome(await executeFinqlConsole(query));
+    } finally {
+      setRunning(false);
+    }
   };
 
   return (
@@ -30,11 +38,13 @@ export function FinqlConsoleTab() {
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
+          disabled={running || lock !== null || !activeRunId}
+          title={lock ?? (!activeRunId ? 'Chọn một run trước khi chạy FinQL' : undefined)}
           onClick={() => void handleRun()}
-          className="flex items-center gap-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 px-3 py-1.5 font-semibold text-white"
+          className="flex items-center gap-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 px-3 py-1.5 font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
         >
-          <Play className="h-3.5 w-3.5" />
-          Chạy FinQL
+          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : lock ? <Lock className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          {running ? 'Đang chạy…' : 'Chạy FinQL'}
         </button>
         <button
           type="button"
@@ -44,9 +54,25 @@ export function FinqlConsoleTab() {
           Test Injection DELETE
         </button>
       </div>
-      {feedback && (
-        <div className="p-2 rounded bg-slate-900 border border-slate-700 font-mono text-[11px] text-amber-200">
-          {feedback}
+      {!activeRunId && <div className="text-[11px] text-slate-500">Chọn một run để chạy FinQL trong phạm vi ticket đó.</div>}
+      {lock && <div className="text-[11px] text-amber-200/90">🔒 {lock}</div>}
+      {outcome && (
+        <div
+          role="status"
+          className={`p-2 rounded border font-mono text-[11px] ${
+            outcome.ok ? 'border-emerald-700/50 bg-emerald-950/30 text-emerald-200' : 'border-rose-700/50 bg-rose-950/40 text-rose-200'
+          }`}
+        >
+          {outcome.ok ? (
+            <>
+              Thực thi FinQL thành công{outcome.taskId ? ` · ${outcome.taskId}` : ''}
+              {outcome.status ? ` · ${outcome.status}` : ''}
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">{outcome.code}</span>: {outcome.message}
+            </>
+          )}
         </div>
       )}
     </div>

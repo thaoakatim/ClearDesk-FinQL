@@ -170,7 +170,13 @@ export class FallbackAiProvider implements IAiProvider {
     } as T;
   }
 
-  async synthesizeText(prompt: string): Promise<string> {
-    return `[Fallback Grounded Summary] Đã phân tích dữ liệu từ ngữ cảnh FinQL đã che PII (${prompt.slice(0, 80)}...). Vui lòng xem chi tiết bảng Policy và Task Trace bên dưới.`;
+  /**
+   * Neutral sentence that never repeats any part of the prompt. Callers that need content (Decision
+   * Brief, Copilot answer, family draft) build their own deterministic Vietnamese text when aiMode is
+   * "fallback", so this string is only a last-resort placeholder.
+   */
+  async synthesizeText(_prompt: string): Promise<string> {
+    void _prompt;
+    return 'Chế độ dự phòng: chưa có mô hình AI khả dụng, nội dung được tổng hợp theo quy tắc xác định từ kết quả FinQL đã che PII. Vui lòng xem Policy Card và Task Trace để biết chi tiết.';
   }
 }

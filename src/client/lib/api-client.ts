@@ -1,123 +1,245 @@
 import type {
+  ActorSwitchResponse,
   ApproveRunRequest,
+  ApproveRunResponse,
   CopilotChatAcceptedResponse,
+  CustomerHandoff,
+  EscalateScamRequest,
+  EscalateScamResponse,
   HandoffCheckPhoneResponse,
+  HandoffVerifyRequest,
+  ListTicketsResponse,
   RunDetailResponse,
   ScenarioId,
-  StaffRole,
   Task,
-  Ticket,
+  TicketListItem,
+  VisionAnalyzeRequest,
+  VisionAnalyzeResponse,
+  VisionConfirmRequest,
+  VisionConfirmResponse,
 } from '@shared/types';
 import { MOCK_RUN_DETAILS, MOCK_TICKETS } from '@shared/mocks/ui-fixtures';
+import { ApiError, NETWORK_ERROR_CODE, SERVER_UNREACHABLE_CODE, parseErrorEnvelope } from './api-error';
+import { reportNetworkFailure, reportNetworkSuccess } from './connectivity';
+import { USE_MOCK } from './env';
 import { getOrCreateDemoSessionId } from './session';
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+/** POST /api/sandbox/inject/:scenarioId (201). */
+export interface InjectScenarioResponse {
+  scenarioId: ScenarioId;
+  ticketId: string;
+  runId: string;
+  taskId: string;
+}
 
-async function requestJson<T>(
-  path: string,
-  role: StaffRole,
-  init?: RequestInit,
-): Promise<T> {
-  const sessionId = getOrCreateDemoSessionId();
-  const res = await fetch(`/api${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Demo-Session': sessionId,
-      'X-Actor-Role': role,
-      ...(init?.headers ?? {}),
-    },
-  });
+export interface ResetSandboxResponse {
+  reset: boolean;
+  sessionId: string;
+}
 
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    throw new Error(errBody?.error?.message ?? `HTTP ${res.status}`);
+export interface FinqlExecuteResponse {
+  task: Task | null;
+}
+
+/** GET /api/handoff/:token: the handoff row without token hash, demo token or staff session id. */
+export type HandoffPublicView = Omit<CustomerHandoff, 'token_hash' | 'demo_handoff_token' | 'session_id'>;
+
+export interface HandoffDetailResponse {
+  handoff: HandoffPublicView;
+}
+
+export interface HandoffVerifyResponse {
+  status: 'VERIFIED';
+  runId: string;
+}
+
+export interface HandoffExpireResponse {
+  expired: boolean;
+  runId: string;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  /** Sent as X-Actor-Persona; the server derives the role from the persona (H14). */
+  personaId?: string;
+  /** Workspace routes are scoped by X-Demo-Session; the public Handoff routes must not send it. */
+  withSession?: boolean;
+}
+
+type JsonBody = { ok: true; value: unknown } | { ok: false };
+
+async function readJsonBody(res: Response): Promise<JsonBody> {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('json')) return { ok: false };
+  try {
+    return { ok: true, value: (await res.json()) as unknown };
+  } catch (err) {
+    console.warn(`[API] JSON không hợp lệ (HTTP ${res.status}):`, err);
+    return { ok: false };
   }
-  return (await res.json()) as T;
+}
+
+function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.withSession !== false) headers['X-Demo-Session'] = getOrCreateDemoSessionId();
+  if (options.personaId) headers['X-Actor-Persona'] = options.personaId;
+
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      cache: 'no-store',
+    });
+  } catch (err) {
+    reportNetworkFailure();
+    throw new ApiError({
+      status: 0,
+      code: NETWORK_ERROR_CODE,
+      message: 'Không kết nối được máy chủ.',
+      details: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const body = await readJsonBody(res);
+  if (res.ok) {
+    reportNetworkSuccess();
+    if (!body.ok) {
+      throw new ApiError({ status: res.status, code: 'ERR_BAD_RESPONSE', message: 'Phản hồi không phải JSON.' });
+    }
+    return body.value as T;
+  }
+
+  const envelope = body.ok ? parseErrorEnvelope(body.value) : null;
+  if (!envelope && res.status >= 500) {
+    // The Vite proxy / Caddy answers 500/502/504 itself when the API process is down.
+    reportNetworkFailure();
+    throw new ApiError({ status: res.status, code: SERVER_UNREACHABLE_CODE, message: `Máy chủ không phản hồi (HTTP ${res.status}).` });
+  }
+  // The API itself answered, so it is reachable even though it refused the request.
+  reportNetworkSuccess();
+  throw new ApiError({
+    status: res.status,
+    code: envelope?.code ?? `HTTP_${res.status}`,
+    message: envelope?.message ?? `HTTP ${res.status}`,
+    details: envelope?.details,
+    requestId: envelope?.requestId ?? res.headers.get('X-Request-Id'),
+    retryAfterSeconds: parseRetryAfter(res.headers.get('Retry-After')),
+  });
+}
+
+const seg = encodeURIComponent;
+
+function mockRunDetail(runId: string): RunDetailResponse {
+  const detail = Object.values(MOCK_RUN_DETAILS).find((d) => d.run.run_id === runId);
+  if (!detail) throw new ApiError({ status: 404, code: 'ERR_RUN_NOT_FOUND', message: 'Run not found in mock fixtures' });
+  return detail;
+}
+
+function isHealthBody(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const status = (value as { status?: unknown }).status;
+  return status === 'ok' || status === 'degraded';
 }
 
 export const apiClient = {
-  async listTickets(role: StaffRole): Promise<Ticket[]> {
+  async listTickets(personaId: string): Promise<TicketListItem[]> {
     if (USE_MOCK) return MOCK_TICKETS;
-    const data = await requestJson<{ tickets: Ticket[] }>('/tickets', role);
+    const data = await request<ListTicketsResponse>('/tickets', { personaId });
     return data.tickets;
   },
 
-  async injectScenario(scenarioId: ScenarioId, role: StaffRole): Promise<{ ticketId: string; runId: string }> {
-    return requestJson<{ ticketId: string; runId: string }>(`/sandbox/inject/${scenarioId}`, role, {
+  injectScenario(scenarioId: ScenarioId, personaId: string): Promise<InjectScenarioResponse> {
+    return request(`/sandbox/inject/${seg(scenarioId)}`, { method: 'POST', personaId });
+  },
+
+  async getRunDetail(runId: string, personaId: string): Promise<RunDetailResponse> {
+    if (USE_MOCK) return mockRunDetail(runId);
+    return request<RunDetailResponse>(`/runs/${seg(runId)}`, { personaId });
+  },
+
+  approveRun(runId: string, payload: ApproveRunRequest, personaId: string): Promise<ApproveRunResponse> {
+    return request(`/runs/${seg(runId)}/approve`, { method: 'POST', body: payload, personaId });
+  },
+
+  escalateScam(runId: string, payload: Partial<EscalateScamRequest>, personaId: string): Promise<EscalateScamResponse> {
+    return request(`/runs/${seg(runId)}/escalate-scam`, { method: 'POST', body: payload, personaId });
+  },
+
+  /** H14-e: must carry the OUTGOING persona; the body names the incoming one. */
+  actorSwitch(runId: string, toPersonaId: string, fromPersonaId: string): Promise<ActorSwitchResponse> {
+    return request(`/runs/${seg(runId)}/actor-switch`, {
       method: 'POST',
+      body: { toPersonaId },
+      personaId: fromPersonaId,
     });
   },
 
-  async getRunDetail(runId: string, role: StaffRole): Promise<RunDetailResponse> {
-    if (USE_MOCK) {
-      return MOCK_RUN_DETAILS['TKT-PB1-001'];
-    }
-    return requestJson<RunDetailResponse>(`/runs/${runId}`, role);
+  analyzeVision(runId: string, payload: VisionAnalyzeRequest, personaId: string): Promise<VisionAnalyzeResponse> {
+    return request(`/runs/${seg(runId)}/vision`, { method: 'POST', body: payload, personaId });
   },
 
-  async approveRun(
+  confirmVision(
     runId: string,
-    payload: ApproveRunRequest,
-    role: StaffRole,
-  ): Promise<{ approvalId: string; demoHandoffToken?: string }> {
-    return requestJson(`/runs/${runId}/approve`, role, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    taskId: string,
+    payload: VisionConfirmRequest,
+    personaId: string,
+  ): Promise<VisionConfirmResponse> {
+    return request(`/runs/${seg(runId)}/vision/${seg(taskId)}/confirm`, { method: 'POST', body: payload, personaId });
   },
 
-  async escalateScam(runId: string, role: StaffRole): Promise<{ escalatedRunId: string }> {
-    return requestJson(`/runs/${runId}/escalate-scam`, role, {
-      method: 'POST',
-      body: JSON.stringify({ reason: 'ATO risk > 80%', idempotencyKey: `esc:${runId}` }),
-    });
+  sendCopilotChat(runId: string, message: string, personaId: string): Promise<CopilotChatAcceptedResponse> {
+    return request('/copilot/chat', { method: 'POST', body: { runId, message }, personaId });
   },
 
-  async sendCopilotChat(runId: string, message: string, role: StaffRole): Promise<CopilotChatAcceptedResponse> {
-    return requestJson<CopilotChatAcceptedResponse>('/copilot/chat', role, {
-      method: 'POST',
-      body: JSON.stringify({ runId, message }),
-    });
+  executeFinql(runId: string, query: string, personaId: string): Promise<FinqlExecuteResponse> {
+    return request('/finql/execute', { method: 'POST', body: { runId, query }, personaId });
   },
 
-  async executeFinql(runId: string, query: string, role: StaffRole): Promise<{ task: Task | null }> {
-    return requestJson('/finql/execute', role, {
-      method: 'POST',
-      body: JSON.stringify({ runId, query }),
-    });
+  resetSandbox(personaId: string): Promise<ResetSandboxResponse> {
+    return request('/sandbox/reset', { method: 'POST', personaId });
   },
 
-  async resetSandbox(role: StaffRole): Promise<void> {
-    await requestJson('/sandbox/reset', role, { method: 'POST' });
+  // --- Public Customer Handoff portal: resolved by token only, never sends X-Demo-Session (F8) ---
+
+  getHandoff(token: string): Promise<HandoffDetailResponse> {
+    return request(`/handoff/${seg(token)}`, { withSession: false });
   },
 
-  async checkHandoffPhone(token: string, phone: string): Promise<HandoffCheckPhoneResponse> {
-    const res = await fetch(`/api/handoff/${token}/check-phone`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone }),
-    });
-    return (await res.json()) as HandoffCheckPhoneResponse;
+  checkHandoffPhone(token: string, phone: string): Promise<HandoffCheckPhoneResponse> {
+    return request(`/handoff/${seg(token)}/check-phone`, { method: 'POST', body: { phone }, withSession: false });
   },
 
-  async verifyHandoff(
-    token: string,
-    payload: { phone: string; otpCode: string; biometricMatch: boolean },
-  ): Promise<{ status: string; runId: string }> {
-    const res = await fetch(`/api/handoff/${token}/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-      throw new Error(err?.error?.message ?? 'Xác thực thất bại');
+  verifyHandoff(token: string, payload: HandoffVerifyRequest): Promise<HandoffVerifyResponse> {
+    return request(`/handoff/${seg(token)}/verify`, { method: 'POST', body: payload, withSession: false });
+  },
+
+  expireHandoffNow(token: string): Promise<HandoffExpireResponse> {
+    return request(`/handoff/${seg(token)}/expire-now`, { method: 'POST', withSession: false });
+  },
+
+  /** True when the API answers /api/health (200 ok or 503 degraded both mean "reachable"). */
+  async checkHealth(): Promise<boolean> {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store', headers: { Accept: 'application/json' } });
+      const body = await readJsonBody(res);
+      const reachable = body.ok && isHealthBody(body.value);
+      if (reachable) reportNetworkSuccess();
+      return reachable;
+    } catch (err) {
+      console.debug('[Health] Máy chủ chưa phản hồi:', err);
+      return false;
     }
-    return (await res.json()) as { status: string; runId: string };
-  },
-
-  async simulateTtlExpiry(token: string): Promise<void> {
-    await fetch(`/api/handoff/${token}/expire-now`, { method: 'POST' });
   },
 };

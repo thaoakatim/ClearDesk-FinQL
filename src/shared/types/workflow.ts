@@ -248,8 +248,11 @@ export type EstatePolicyCode =
   | 'ERR_LEGAL_SHARE_MISMATCH' // Điều 650–651 BLDS 2015
   | 'ERR_PENDING_DISPUTE_HOLD'; // Group 4 dispute still open
 
+/** Non-blocking policy findings: PB4 dispute hold, PB2 bill amount that differs from the ledger (O3). */
+export type PolicyWarningCode = EstatePolicyCode | 'AMOUNT_MISMATCH';
+
 export interface PolicyWarning {
-  code: EstatePolicyCode;
+  code: PolicyWarningCode;
   message: string;
 }
 

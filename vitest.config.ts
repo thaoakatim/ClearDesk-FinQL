@@ -14,5 +14,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // Hermetic AI: a BEDROCK_PROXY_* or GEMINI_API_KEY exported in the shell must never make the
+    // suite call a real (billed) model. Tests that need a model mock IAiProvider / aiRouter.
+    env: { AI_PROVIDER: 'fallback' },
   },
 });

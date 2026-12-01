@@ -3,12 +3,15 @@ import { createApp } from './app';
 import { aiConfigWarnings, loadEnv } from './config/env';
 import { closeDb, initDb } from './db/client';
 import { startBackgroundWorker, stopBackgroundWorker } from './engine/worker';
+import { createGracefulShutdown } from './shutdown';
 
 const env = loadEnv();
 for (const warning of aiConfigWarnings(env)) {
   console.warn(`[Config] ${warning}`);
 }
-console.log(`[AI] provider=${aiRouter.activeProviderName} configured=${aiRouter.isConfigured}`);
+console.log(
+  `[AI] provider=${aiRouter.activeProviderName} configured=${aiRouter.isConfigured} chain=${aiRouter.providerChain.join('>')}`,
+);
 
 const db = initDb(env.SQLITE_DB_PATH);
 startBackgroundWorker(db, env.SESSION_TTL_HOURS);
@@ -18,20 +21,16 @@ const server = app.listen(env.PORT, () => {
   console.log(`[ClearDesk FinQL] Listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
 });
 
-const shutdown = (signal: string) => {
-  console.log(`[Server] Received ${signal}. Stopping worker & checkpointing SQLite WAL...`);
-  stopBackgroundWorker();
-  server.close(() => {
-    try {
-      closeDb();
-      console.log('[Server] SQLite WAL closed cleanly.');
-    } catch (err) {
-      console.error('[Server] Error closing SQLite:', err);
-    }
-    process.exit(0);
-  });
-  setTimeout(() => process.exit(1), 8000).unref();
-};
+const shutdown = createGracefulShutdown({
+  server,
+  stopWorker: stopBackgroundWorker,
+  closeDb,
+  exit: (code) => process.exit(code),
+});
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});

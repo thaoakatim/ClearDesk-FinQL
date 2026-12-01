@@ -2,11 +2,20 @@ import type Database from 'better-sqlite3';
 import type { Task, TaskStatus } from '@shared/types';
 import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { purgeExpiredSessions } from '@server/db/repositories/session.repo';
-import { getTask } from '@server/db/repositories/workflow.repo';
+import { getRun, getTask, listTasks, updateTicketDecisionBrief } from '@server/db/repositories/workflow.repo';
 import { FinQLError } from '@server/finql/lexer';
 import { executeFinQL } from '@server/finql/executor';
 import { maskFinqlLiterals } from '@server/finql/scope-guard';
-import { onFinqlTaskSucceeded } from './run-lifecycle';
+import {
+  isLatestEvidence,
+  SYNTHESIS_ACTOR_ID,
+  synthesisResultPayload,
+  synthesizeRunDecision,
+  type RunDecisionSynthesis,
+} from './decision-brief';
+import { latestEvidenceTask } from './run-context';
+import { enqueueDecisionSynthesis, onFinqlTaskSucceeded, type FinqlLifecycleResult } from './run-lifecycle';
+import { publishAudit, publishRunUpdated } from './run-events';
 import { compensateSagaFromStep } from './saga-orchestrator';
 import { sseHub } from './sse-hub';
 
@@ -17,6 +26,11 @@ type TaskRow = Omit<Task, 'ai_spec_json' | 'input_payload' | 'result_payload'> &
 };
 
 const LEASE_MS = 30_000;
+/**
+ * A synthesis makes up to 2 AI calls (brief + PB4 family draft), each walking the provider chain
+ * sequentially (≤ 15s per provider), so it keeps a longer lease than a FinQL query.
+ */
+const SYNTHESIS_LEASE_MS = 120_000;
 /** How long a route waits for its own task before answering with the current status (H6). */
 export const ROUTE_TASK_WAIT_MS = 3_000;
 const TERMINAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set(['SUCCEEDED', 'FAILED_VALIDATION', 'DEAD_LETTERED']);
@@ -35,19 +49,24 @@ export function getWorkerHeartbeatStatus(): { running: boolean; workerHeartbeatA
   };
 }
 
-/** Staff actor id recorded by the route in `tasks.input_payload`; `'system'` when absent. */
-function readActorId(rawInputPayload: string | null, taskId: string): string {
-  if (!rawInputPayload) return 'system';
+/** One string field of `tasks.input_payload`, or null when absent or blank. */
+function readInputString(rawInputPayload: string | null, field: string, taskId: string): string | null {
+  if (!rawInputPayload) return null;
   try {
     const parsed: unknown = JSON.parse(rawInputPayload);
-    if (parsed && typeof parsed === 'object' && 'actorId' in parsed) {
-      const actorId = (parsed as { actorId: unknown }).actorId;
-      if (typeof actorId === 'string' && actorId.trim() !== '') return actorId;
+    if (parsed && typeof parsed === 'object' && field in parsed) {
+      const value = (parsed as Record<string, unknown>)[field];
+      if (typeof value === 'string' && value.trim() !== '') return value;
     }
   } catch (err) {
     console.warn(`[Worker] Unreadable input_payload on task ${taskId}:`, err);
   }
-  return 'system';
+  return null;
+}
+
+/** Staff actor id recorded by the route in `tasks.input_payload`; `'system'` when absent. */
+function readActorId(rawInputPayload: string | null, taskId: string): string {
+  return readInputString(rawInputPayload, 'actorId', taskId) ?? 'system';
 }
 
 /**
@@ -178,103 +197,252 @@ export async function runTaskNow(
   return getTask(db, sessionId, taskId);
 }
 
+/**
+ * The worker executes FINQL_QUERY and COPILOT_SYNTHESIS only. Any other type that reaches QUEUED is
+ * rejected (never marked SUCCEEDED without doing anything). VISION_FORENSICS rows are written by the
+ * OCR route itself and are never QUEUED, so claimTask never hands them to this function.
+ */
 async function executeClaimedTask(db: Database.Database, candidate: TaskRow, workerId: string): Promise<void> {
-  const startMs = Date.now();
-  let succeededFinql = false;
-  try {
-    if (candidate.task_type === 'FINQL_QUERY' && candidate.compiled_finql) {
-      db.prepare("UPDATE tasks SET status = 'RUNNING' WHERE task_id = ?").run(candidate.task_id);
-      const output = await executeFinQL(
-        db,
-        {
-          sessionId: candidate.session_id,
-          ticketId: candidate.ticket_id,
-          runId: candidate.run_id,
-          taskId: candidate.task_id,
-          actorRole: candidate.requested_by_role,
-          actorId: readActorId(candidate.input_payload, candidate.task_id),
-        },
-        candidate.compiled_finql,
-      );
-      const completedAt = new Date().toISOString();
-      const latencyMs = Date.now() - startMs;
+  switch (candidate.task_type) {
+    case 'FINQL_QUERY':
+      return executeFinqlTask(db, candidate, workerId);
+    case 'COPILOT_SYNTHESIS':
+      return executeSynthesisTask(db, candidate, workerId);
+    default:
+      rejectTask(db, candidate, 'ERR_TASK_TYPE_UNSUPPORTED', `Task type ${candidate.task_type} is not executed by the worker.`);
+  }
+}
 
-      db.prepare(
-        `UPDATE tasks
-         SET status = 'SUCCEEDED',
-             sensitivity_level = ?,
-             result_payload = ?,
-             lease_owner = NULL,
-             lease_expires_at = NULL,
-             latency_ms = ?,
-             completed_at = ?
-         WHERE task_id = ?`,
-      ).run(
-        output.sensitivityLevel,
-        JSON.stringify(output.rawResult),
-        latencyMs,
-        completedAt,
-        candidate.task_id,
-      );
+/** Terminal FAILED_VALIDATION: retrying cannot help. */
+function rejectTask(db: Database.Database, task: TaskRow, errorCode: string, errorMessage: string): void {
+  console.warn(`[Worker] Task ${task.task_id} (${task.task_type}) rejected: ${errorCode}`);
+  db.prepare(
+    `UPDATE tasks
+     SET status = 'FAILED_VALIDATION',
+         error_code = ?,
+         error_message = ?,
+         lease_owner = NULL,
+         lease_expires_at = NULL,
+         completed_at = ?
+     WHERE task_id = ?`,
+  ).run(errorCode, errorMessage, new Date().toISOString(), task.task_id);
+}
 
-      appendAuditLog(db, {
-        sessionId: candidate.session_id,
-        runId: candidate.run_id,
-        taskId: candidate.task_id,
-        actorType: 'WORKER_FINQL',
-        actorId: workerId,
-        action: 'FINQL_EXECUTED',
-        // audit_logs is readable by CSKH_TIER1: raw phone/CCCD literals must never land here.
-        detail: { compiled_finql: maskFinqlLiterals(candidate.compiled_finql), latency_ms: latencyMs },
-      });
-      succeededFinql = true;
-    } else {
-      db.prepare(
-        `UPDATE tasks
-         SET status = 'SUCCEEDED',
-             lease_owner = NULL,
-             lease_expires_at = NULL,
-             completed_at = ?
-         WHERE task_id = ?`,
-      ).run(new Date().toISOString(), candidate.task_id);
-    }
-  } catch (err) {
-    const isValidationError = err instanceof FinQLError;
-    const errorCode = isValidationError ? err.code : 'ERR_WORKER_EXECUTION';
-    const errorMessage = err instanceof Error ? err.message : 'Unknown worker error';
-    const nextStatus = isValidationError
-      ? 'FAILED_VALIDATION'
-      : candidate.attempt_count + 1 < candidate.max_retries
-        ? 'RETRYING'
-        : 'DEAD_LETTERED';
+/** FinQL validation errors are terminal; anything else is retried, then dead-lettered. */
+function failTask(db: Database.Database, task: TaskRow, err: unknown): void {
+  const isValidationError = err instanceof FinQLError;
+  const errorCode = isValidationError ? err.code : 'ERR_WORKER_EXECUTION';
+  const errorMessage = err instanceof Error ? err.message : 'Unknown worker error';
+  const nextStatus = isValidationError
+    ? 'FAILED_VALIDATION'
+    : task.attempt_count + 1 < task.max_retries
+      ? 'RETRYING'
+      : 'DEAD_LETTERED';
+  if (!isValidationError) {
+    console.error(`[Worker] Task ${task.task_id} (${task.task_type}) failed, next status ${nextStatus}:`, err);
+  }
 
-    db.prepare(
-      `UPDATE tasks
-       SET status = ?,
-           error_code = ?,
-           error_message = ?,
-           lease_owner = NULL,
-           lease_expires_at = NULL,
-           completed_at = ?
-       WHERE task_id = ?`,
-    ).run(nextStatus, errorCode, errorMessage, new Date().toISOString(), candidate.task_id);
+  db.prepare(
+    `UPDATE tasks
+     SET status = ?,
+         error_code = ?,
+         error_message = ?,
+         lease_owner = NULL,
+         lease_expires_at = NULL,
+         completed_at = ?
+     WHERE task_id = ?`,
+  ).run(nextStatus, errorCode, errorMessage, new Date().toISOString(), task.task_id);
 
-    if (nextStatus === 'RETRYING') {
-      db.prepare("UPDATE tasks SET status = 'QUEUED' WHERE task_id = ?").run(candidate.task_id);
-    }
+  if (nextStatus === 'RETRYING') {
+    db.prepare("UPDATE tasks SET status = 'QUEUED' WHERE task_id = ?").run(task.task_id);
+  }
+}
+
+async function executeFinqlTask(db: Database.Database, candidate: TaskRow, workerId: string): Promise<void> {
+  const compiledFinql = candidate.compiled_finql;
+  if (!compiledFinql || compiledFinql.trim() === '') {
+    rejectTask(db, candidate, 'ERR_FINQL_EMPTY_QUERY', 'FINQL_QUERY task has no compiled FinQL to execute.');
     return;
   }
 
-  if (!succeededFinql) return;
-  // Kept outside the try above: a lifecycle error must never flip a SUCCEEDED task to RETRYING.
-  let followUps: string[] = [];
+  const startMs = Date.now();
   try {
-    followUps = onFinqlTaskSucceeded(db, candidate);
+    db.prepare("UPDATE tasks SET status = 'RUNNING' WHERE task_id = ?").run(candidate.task_id);
+    const output = await executeFinQL(
+      db,
+      {
+        sessionId: candidate.session_id,
+        ticketId: candidate.ticket_id,
+        runId: candidate.run_id,
+        taskId: candidate.task_id,
+        actorRole: candidate.requested_by_role,
+        actorId: readActorId(candidate.input_payload, candidate.task_id),
+      },
+      compiledFinql,
+    );
+    const completedAt = new Date().toISOString();
+    const latencyMs = Date.now() - startMs;
+
+    db.prepare(
+      `UPDATE tasks
+       SET status = 'SUCCEEDED',
+           sensitivity_level = ?,
+           result_payload = ?,
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           latency_ms = ?,
+           completed_at = ?
+       WHERE task_id = ?`,
+    ).run(output.sensitivityLevel, JSON.stringify(output.rawResult), latencyMs, completedAt, candidate.task_id);
+
+    appendAuditLog(db, {
+      sessionId: candidate.session_id,
+      runId: candidate.run_id,
+      taskId: candidate.task_id,
+      actorType: 'WORKER_FINQL',
+      actorId: workerId,
+      action: 'FINQL_EXECUTED',
+      // audit_logs is readable by CSKH_TIER1: raw phone/CCCD literals must never land here.
+      detail: { compiled_finql: maskFinqlLiterals(compiledFinql), latency_ms: latencyMs },
+    });
+  } catch (err) {
+    failTask(db, candidate, err);
+    return;
+  }
+
+  // Kept outside the try above: a lifecycle error must never flip a SUCCEEDED task to RETRYING.
+  let lifecycle: FinqlLifecycleResult = { followUpTaskIds: [], synthesisTaskId: null };
+  try {
+    lifecycle = onFinqlTaskSucceeded(db, candidate);
   } catch (err) {
     console.error(`[Worker] Post-FinQL lifecycle failed for task ${candidate.task_id}:`, err);
   }
-  for (const taskId of followUps) {
+  if (lifecycle.synthesisTaskId) {
+    startSynthesisInBackground(db, candidate.session_id, lifecycle.synthesisTaskId, workerId);
+  }
+  for (const taskId of lifecycle.followUpTaskIds) {
     await processTaskById(db, candidate.session_id, taskId, workerId);
+  }
+}
+
+/**
+ * Re-writes the Decision Brief when a run's policy changed but its FinQL evidence did not (PB4 Phase 2
+ * evidence confirmed after OCR). Queued once per `reason` and started in the background like the
+ * first synthesis. Returns the synthesis task id, or null for a child run / a run without evidence.
+ */
+export function requestDecisionResynthesis(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+  reason: string,
+): string | null {
+  const run = getRun(db, sessionId, runId);
+  if (!run) return null;
+  const tasks = listTasks(db, sessionId, { runId });
+  const evidence = latestEvidenceTask(tasks, run.playbook_type);
+  if (!evidence) return null;
+  const taskId = enqueueDecisionSynthesis(db, run, tasks, evidence, reason);
+  if (taskId) startSynthesisInBackground(db, sessionId, taskId, 'route-inline');
+  return taskId;
+}
+
+/**
+ * Starts a COPILOT_SYNTHESIS without making the caller wait for the model: routes answer within
+ * ROUTE_TASK_WAIT_MS no matter how slow the provider chain is. claimTask is an atomic
+ * `UPDATE ... WHERE status = 'QUEUED'`, so the 300ms poller can never run the same task twice.
+ */
+function startSynthesisInBackground(db: Database.Database, sessionId: string, taskId: string, workerId: string): void {
+  setImmediate(() => {
+    // Closed by a graceful shutdown (or a test) in the meantime: the task stays QUEUED for the poller.
+    if (!db.open) return;
+    processTaskById(db, sessionId, taskId, workerId).catch((err: unknown) => {
+      console.error(`[Worker] Background synthesis failed for task ${taskId}:`, err);
+    });
+  });
+}
+
+async function executeSynthesisTask(db: Database.Database, candidate: TaskRow, workerId: string): Promise<void> {
+  const evidenceTaskId =
+    readInputString(candidate.input_payload, 'evidenceTaskId', candidate.task_id) ?? candidate.depends_on_task_id;
+  if (!evidenceTaskId) {
+    rejectTask(db, candidate, 'ERR_SYNTHESIS_EVIDENCE_MISSING', 'COPILOT_SYNTHESIS task names no evidence task.');
+    return;
+  }
+
+  const startMs = Date.now();
+  let synthesis: RunDecisionSynthesis;
+  let committed: { briefWritten: boolean } | null;
+  try {
+    db.prepare("UPDATE tasks SET status = 'RUNNING', lease_expires_at = ? WHERE task_id = ?").run(
+      new Date(Date.now() + SYNTHESIS_LEASE_MS).toISOString(),
+      candidate.task_id,
+    );
+    synthesis = await synthesizeRunDecision(db, {
+      sessionId: candidate.session_id,
+      runId: candidate.run_id,
+      evidenceTaskId,
+    });
+
+    committed = db.transaction((): { briefWritten: boolean } | null => {
+      // Checked again after the model answered: a newer FinQL result may have replaced the evidence.
+      const current =
+        synthesis.decisionBrief !== null &&
+        isLatestEvidence(db, candidate.session_id, candidate.run_id, evidenceTaskId);
+      const changes = db
+        .prepare(
+          `UPDATE tasks
+           SET status = 'SUCCEEDED',
+               result_payload = ?,
+               lease_owner = NULL,
+               lease_expires_at = NULL,
+               latency_ms = ?,
+               completed_at = ?
+           WHERE session_id = ? AND task_id = ? AND status = 'RUNNING' AND lease_owner = ?`,
+        )
+        .run(
+          JSON.stringify(synthesisResultPayload(synthesis, current)),
+          Date.now() - startMs,
+          new Date().toISOString(),
+          candidate.session_id,
+          candidate.task_id,
+          workerId,
+        ).changes;
+      if (changes === 0) return null;
+      if (current && synthesis.decisionBrief) {
+        updateTicketDecisionBrief(db, candidate.session_id, candidate.ticket_id, synthesis.decisionBrief);
+      }
+      return { briefWritten: current };
+    })();
+  } catch (err) {
+    failTask(db, candidate, err);
+    return;
+  }
+
+  if (!committed) {
+    console.warn(
+      `[Worker] Synthesis task ${candidate.task_id} is no longer RUNNING under ${workerId} (lease reclaimed or session reset); result dropped.`,
+    );
+    return;
+  }
+
+  // After the commit: an audit/SSE error must never flip a SUCCEEDED task back to RETRYING.
+  try {
+    if (committed.briefWritten && synthesis.decisionBrief) {
+      const audit = appendAuditLog(db, {
+        sessionId: candidate.session_id,
+        runId: candidate.run_id,
+        taskId: candidate.task_id,
+        actorType: 'AGENT_1',
+        actorId: SYNTHESIS_ACTOR_ID,
+        action: 'DECISION_BRIEF_READY',
+        // Metadata only: the brief text lives on the ticket, never in the audit chain.
+        detail: { ai_mode: synthesis.decisionBrief.aiMode, evidence_task_id: evidenceTaskId },
+      });
+      publishAudit(candidate.session_id, candidate.run_id, audit);
+    }
+    publishRunUpdated(db, candidate.session_id, candidate.run_id);
+  } catch (err) {
+    console.error(`[Worker] Post-synthesis audit/SSE failed for task ${candidate.task_id}:`, err);
   }
 }
 
