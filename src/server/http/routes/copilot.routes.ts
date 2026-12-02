@@ -21,6 +21,20 @@ const ChatSchema = z.object({
   message: z.string().min(1).max(1000),
 });
 
+/** Vietnamese, user-facing reason for a Copilot query that did not run. No query text or PII. */
+function copilotFailureMessage(errorCode: string): string {
+  switch (errorCode) {
+    case 'ERR_FINQL_OUT_OF_TICKET_SCOPE':
+      return 'Truy vấn nằm ngoài phạm vi ticket (Nghị định 13/2023/NĐ-CP) nên đã bị chặn trước khi đọc dữ liệu. Cảnh báo SOC đã được ghi nhận.';
+    case 'ERR_FINQL_MUTATION_FORBIDDEN':
+      return 'FinQL chỉ cho phép đọc dữ liệu; câu lệnh ghi/xóa đã bị chặn.';
+    case 'ERR_TASK_NOT_FINISHED':
+      return 'Truy vấn chưa hoàn tất trong thời gian chờ. Vui lòng thử lại sau ít giây.';
+    default:
+      return `Không thể thực thi truy vấn (${errorCode}). Vui lòng kiểm tra lại câu hỏi hoặc thử lại.`;
+  }
+}
+
 const FinqlExecuteSchema = z.object({
   runId: z.string().min(1),
   query: z.string().min(1).max(2000),
@@ -93,6 +107,23 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
 
         // H6: only this request's own task, never the oldest task of another session.
         const targetTask = await runTaskNow(db, sReq.demoSessionId, taskId);
+
+        // A query that did not succeed has no data to ground an answer on. Say so, with the reason,
+        // instead of answering from `{}` and reporting COMPLETED.
+        if (!targetTask || targetTask.status !== 'SUCCEEDED') {
+          const errorCode = targetTask?.error_code ?? 'ERR_TASK_NOT_FINISHED';
+          sseHub.publish(sReq.demoSessionId, body.runId, {
+            type: 'copilot.progress',
+            payload: {
+              runId: body.runId,
+              taskId,
+              stage: 'FAILED',
+              message: copilotFailureMessage(errorCode),
+              errorCode,
+            },
+          });
+          return;
+        }
 
         sseHub.publish(sReq.demoSessionId, body.runId, {
           type: 'copilot.progress',

@@ -69,7 +69,7 @@ const TARGETS_BY_PLAYBOOK: Readonly<Record<PlaybookType, readonly VisionTarget[]
   PLAYBOOK_4_ESTATE: ['PB4_DEATH_CERT', 'PB4_NOTARIZED'],
 };
 
-const ESTATE_INCLUDE_FIELDS = [
+export const ESTATE_INCLUDE_FIELDS = [
   'WALLET.balance',
   'SAVINGS.balance',
   'PARTNER_LOANS.debt',

@@ -289,8 +289,15 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
       return t && t.status === 'QUEUED' && t.attempt_count === 1 ? t : null;
     });
     expect(retried).toMatchObject({ error_code: 'ERR_WORKER_EXECUTION', error_message: 'SYNTH_TEST_FAILURE' });
+    // max_retries = 3 means 3 attempts in total: attempts 2 and 3 follow the first failure.
     expect(await processTaskById(db(), sid, retried!.task_id)).toBe(true);
-    expect(getTask(db(), sid, retried!.task_id)).toMatchObject({ status: 'DEAD_LETTERED', error_code: 'ERR_WORKER_EXECUTION' });
+    expect(getTask(db(), sid, retried!.task_id)).toMatchObject({ status: 'QUEUED', attempt_count: 2 });
+    expect(await processTaskById(db(), sid, retried!.task_id)).toBe(true);
+    expect(getTask(db(), sid, retried!.task_id)).toMatchObject({
+      status: 'DEAD_LETTERED',
+      attempt_count: 3,
+      error_code: 'ERR_WORKER_EXECUTION',
+    });
     expect(getTask(db(), sid, taskId)?.status).toBe('SUCCEEDED');
     expect(getTicket(db(), sid, ticketId)?.decision_brief_json).toBeNull();
   });

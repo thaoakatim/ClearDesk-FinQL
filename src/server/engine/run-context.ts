@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ESTATE_PHASE2_TRIGGER } from '@shared/types';
 import type { EstateSettlementEvidence, PlaybookType, PolicyEvaluationResult, Run, Task } from '@shared/types';
 import { evaluatePolicy, type BillOcrContext, type PolicyContext } from './policy-engine';
 import { readVisionPayload } from './vision-payload';
@@ -126,9 +127,35 @@ export interface RunPolicyView {
   estateEvidence: ConfirmedEstateEvidence | null;
 }
 
-export function evaluateRunPolicy(run: Pick<Run, 'playbook_type'>, tasks: readonly Task[]): RunPolicyView {
+/**
+ * Whether a run drives its ticket's status. Root runs do; PB3 child runs share the parent's ticket and
+ * never move it. The PB4 Phase 2 run is the exception: it finishes the estate case, so it settles the ticket.
+ */
+export function runOwnsTicket(run: Pick<Run, 'parent_run_id' | 'trigger_source'>): boolean {
+  return run.parent_run_id === null || run.trigger_source === ESTATE_PHASE2_TRIGGER;
+}
+
+/** Policy shown on a Phase 2 run until staff have confirmed the notarized agreement after OCR. */
+const PHASE2_AWAITING_EVIDENCE: PolicyEvaluationResult = {
+  tier: 'HARD_BLOCKER',
+  allowedToExecute: false,
+  blockers: [
+    'Chưa có Văn bản công chứng đã được nhân viên xác nhận sau OCR — chưa thể trình Hội sở hoặc ký giải ngân Pha 2.',
+  ],
+  deterministicRules: [
+    'Pha 2 không đảo ngược: cần Văn bản thỏa thuận phân chia di sản đã công chứng (niêm yết ≥ 15 ngày), được HTKH xác nhận sau OCR, rồi Tier 1 trình và Tier 2 ký duyệt.',
+  ],
+  recommendedAction: 'Tải Văn bản công chứng lên, kiểm tra các trường OCR và bấm Xác nhận.',
+  errorCodes: ['ERR_OCR_NOT_CONFIRMED'],
+};
+
+export function evaluateRunPolicy(
+  run: Pick<Run, 'playbook_type' | 'trigger_source'>,
+  tasks: readonly Task[],
+): RunPolicyView {
   const evidenceTask = latestEvidenceTask(tasks, run.playbook_type);
   const isEstate = run.playbook_type === 'PLAYBOOK_4_ESTATE';
+  const isPhase2Run = isEstate && run.trigger_source === ESTATE_PHASE2_TRIGGER;
   const estateEvidence = isEstate ? findConfirmedEstateEvidence(tasks) : null;
 
   const context: PolicyContext = {};
@@ -139,13 +166,17 @@ export function evaluateRunPolicy(run: Pick<Run, 'playbook_type'>, tasks: readon
     if (billOcr) context.billOcr = billOcr;
   }
 
-  const policy = evidenceTask?.result_payload
-    ? evaluatePolicy(run.playbook_type, evidenceTask.result_payload, context)
-    : null;
+  // A Phase 2 run must never fall back to the Phase 1 policy: approving it would hold the estate again.
+  const awaitingEvidence = isPhase2Run && !estateEvidence;
+  const policy = !evidenceTask?.result_payload
+    ? null
+    : awaitingEvidence
+      ? PHASE2_AWAITING_EVIDENCE
+      : evaluatePolicy(run.playbook_type, evidenceTask.result_payload, context);
   return {
     evidenceTask,
     policy,
-    estatePhase: isEstate ? (estateEvidence ? 'PHASE_2' : 'PHASE_1') : null,
+    estatePhase: isEstate ? (estateEvidence || isPhase2Run ? 'PHASE_2' : 'PHASE_1') : null,
     estateEvidence,
   };
 }

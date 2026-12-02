@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { EscalateScamResponse, ListTicketsResponse, RunDetailResponse } from '@shared/types';
+import type {
+  EscalateScamResponse,
+  ListTicketsResponse,
+  OpenEstatePhase2Response,
+  RunDetailResponse,
+} from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
 import { can, PERMISSION_MATRIX } from '@shared/permissions';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
@@ -23,6 +28,7 @@ import {
 } from '@server/db/repositories/workflow.repo';
 import { approveRun } from '@server/engine/approval-service';
 import { latestEstateAdvisory } from '@server/engine/decision-brief';
+import { ensureEstatePhase2Run } from '@server/engine/estate-phase2-service';
 import { ensureScamEscalation } from '@server/engine/escalation-service';
 import { evaluateRunPolicy } from '@server/engine/run-context';
 import { listVisionResults } from '@server/engine/vision-results';
@@ -30,7 +36,7 @@ import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
 import { WorkflowError } from '@server/engine/workflow-error';
 import { applyRbacPiiMask } from '@server/finql/pii-masker';
-import { serializeTaskForActor } from '../middleware/mask-serializer';
+import { auditUnmaskedRunView, serializeTaskForActor } from '../middleware/mask-serializer';
 import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
@@ -148,6 +154,11 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
 
   const maskedTasks = rawTasks.map((t) => serializeTaskForActor(db, t, sReq.actorRole, sReq.actorId));
   const handoff = getHandoffByRun(db, sReq.demoSessionId, run.run_id);
+  const outbox = listOutboxByRun(db, sReq.demoSessionId, run.run_id);
+  // Tier 2 sees unmasked run-level data too (Handoff phone, Outbox documents): audit it like task reads.
+  const audited = { sessionId: sReq.demoSessionId, runId: run.run_id, actorRole: sReq.actorRole, actorId: sReq.actorId };
+  auditUnmaskedRunView(db, { ...audited, source: 'CUSTOMER_HANDOFF', raw: handoff });
+  auditUnmaskedRunView(db, { ...audited, source: 'OUTBOX', raw: outbox });
 
   const payload: RunDetailResponse = {
     ticket,
@@ -161,7 +172,7 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
     policyEvaluation: policy,
     viewerRole: sReq.actorRole,
     childRuns: listChildRuns(db, sReq.demoSessionId, run.run_id),
-    outbox: applyRbacPiiMask(listOutboxByRun(db, sReq.demoSessionId, run.run_id), sReq.actorRole),
+    outbox: applyRbacPiiMask(outbox, sReq.actorRole),
     // Stored results only (H5 / O2): GET never calls a model.
     estateAdvisory:
       run.playbook_type === 'PLAYBOOK_4_ESTATE' ? applyRbacPiiMask(latestEstateAdvisory(rawTasks), sReq.actorRole) : null,
@@ -198,6 +209,40 @@ ticketsRoutes.post('/runs/:runId/approve', async (req, res, next) => {
       body,
     );
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** PB4: opens the linked Phase 2 run (notarized agreement → Tier 1 submit → Tier 2 sign) after Phase 1 completed. */
+ticketsRoutes.post('/runs/:runId/estate-phase2', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    if (!can(sReq.actorRole, 'UPLOAD_CONFIRM_OCR')) {
+      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.UPLOAD_CONFIRM_OCR.deniedReason, {
+        action: 'UPLOAD_CONFIRM_OCR',
+        role: sReq.actorRole,
+      });
+    }
+
+    const db = getDb();
+    const phase2 = ensureEstatePhase2Run(db, {
+      sessionId: sReq.demoSessionId,
+      parentRunId: req.params.runId,
+      initiatedRole: sReq.actorRole,
+      actorId: sReq.actorId,
+    });
+    if (phase2.created && phase2.auditTaskId) {
+      await runTaskNow(db, sReq.demoSessionId, phase2.auditTaskId);
+    }
+
+    const body: OpenEstatePhase2Response = {
+      parentRunId: phase2.parentRunId,
+      childRunId: phase2.childRunId,
+      auditTaskId: phase2.auditTaskId,
+      deduplicated: !phase2.created,
+    };
+    res.status(phase2.created ? 201 : 200).json(body);
   } catch (err) {
     next(err);
   }

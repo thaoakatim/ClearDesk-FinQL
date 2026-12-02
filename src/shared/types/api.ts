@@ -85,6 +85,16 @@ export interface EscalateScamRequest {
   idempotencyKey: string;
 }
 
+/** POST /api/runs/:runId/estate-phase2 (no body). 201 when created, 200 when the parent already had its Phase 2 run. */
+export interface OpenEstatePhase2Response {
+  parentRunId: string;
+  /** PB4 child run (`trigger_source = ESTATE_PHASE2`, `parent_run_id = parentRunId`). */
+  childRunId: string;
+  /** AUDIT ESTATE_CLAIM task queued on the child run (evidence for the Phase 2 policy). */
+  auditTaskId: string | null;
+  deduplicated: boolean;
+}
+
 export interface EscalateScamResponse {
   parentRunId: string;
   escalatedRunId: string;
@@ -309,6 +319,11 @@ export type SseEvent =
         answer?: string;
         citedTaskIds?: string[];
         aiMode?: AiMode;
+        /**
+         * Set on `FAILED` when the cause is known (e.g. `ERR_FINQL_OUT_OF_TICKET_SCOPE`,
+         * `ERR_FINQL_MUTATION_FORBIDDEN`, `ERR_TASK_NOT_FINISHED`). Optional: older clients ignore it.
+         */
+        errorCode?: string;
       };
     }
   | { type: 'run.updated'; payload: Run }

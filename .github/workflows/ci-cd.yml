@@ -91,12 +91,13 @@ jobs:
         env:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
         run: |
-          if [ -n "$LIGHTSAIL_HOST" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "LIGHTSAIL_HOST secret not set; skipping SSH deploy."
+          # A green deploy job must mean the new image is running. Without a target the image is
+          # only pushed to GHCR, so fail loudly instead of reporting a deploy that never happened.
+          if [ -z "$LIGHTSAIL_HOST" ]; then
+            echo "::error title=Deploy target missing::LIGHTSAIL_HOST secret is not set; refusing to report a successful deploy. Set LIGHTSAIL_HOST, LIGHTSAIL_USER and LIGHTSAIL_SSH_KEY, or set the FREEZE_DEPLOY variable to true to block deploys on purpose."
+            exit 1
           fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: SSH Deploy to AWS Lightsail with Auto-Rollback
         if: steps.target.outputs.enabled == 'true'
@@ -149,3 +150,19 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           IMAGE_REF: ${{ steps.img.outputs.name }}
           LIVE_URL: ${{ vars.LIVE_URL }}
+
+      - name: Live Health Smoke (public URL)
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: |
+          if [ -z "$LIVE_URL" ]; then
+            echo "::error title=LIVE_URL missing::Set the LIVE_URL repository variable (https://cleardesk-finql.duckdns.org) so the deploy can be verified from outside."
+            exit 1
+          fi
+          RESP=$(curl -fsS --retry 6 --retry-delay 5 --retry-all-errors -m 10 "${LIVE_URL%/}/api/health")
+          echo "Live health -> $RESP"
+          echo "$RESP" | grep -q '"status":"ok"' || { echo "::error title=Live health failed::/api/health did not report status ok"; exit 1; }
+          echo "$RESP" | grep -q '"backgroundWorker":"running"' || { echo "::error title=Live health failed::background worker is not running"; exit 1; }
+          if ! echo "$RESP" | grep -q '"aiProviderConfigured":true'; then
+            echo "::warning title=AI not configured::aiProviderConfigured is not true; the app is running in deterministic fallback mode."
+          fi

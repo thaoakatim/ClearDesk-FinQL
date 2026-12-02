@@ -14,18 +14,43 @@ function hasPayload(payload: Record<string, unknown> | null): payload is Record<
   return payload !== null && Object.keys(payload).length > 0;
 }
 
-function recordUnmaskedView(db: Database.Database, task: Task, actorRole: ActorRole, actorId: string): void {
-  const key = `${task.session_id}|${task.task_id}|${actorId}`;
-  // The audit log itself is the source of truth for the window, so a restart cannot double-log.
-  const last = db
-    .prepare(
-      `SELECT created_at FROM audit_logs
-       WHERE session_id = ? AND task_id = ? AND action = 'PII_UNMASKED_VIEW' AND actor_id = ?
-       ORDER BY rowid DESC LIMIT 1`,
-    )
-    .get(task.session_id, task.task_id, actorId) as { created_at: string } | undefined;
+interface UnmaskedViewTarget {
+  sessionId: string;
+  runId: string;
+  /** Task reads are keyed by task; run-level reads (outbox, handoff) by `source`. */
+  taskId: string | null;
+  source: string | null;
+  actorId: string;
+  actorRole: ActorRole;
+  detail: Record<string, unknown>;
+}
 
-  if (last && Date.now() - Date.parse(last.created_at) < UNMASKED_VIEW_WINDOW_MS) {
+function lastUnmaskedViewAt(db: Database.Database, t: UnmaskedViewTarget): string | undefined {
+  // The audit log itself is the source of truth for the window, so a restart cannot double-log.
+  const row = t.taskId
+    ? db
+        .prepare(
+          `SELECT created_at FROM audit_logs
+           WHERE session_id = ? AND task_id = ? AND action = 'PII_UNMASKED_VIEW' AND actor_id = ?
+           ORDER BY rowid DESC LIMIT 1`,
+        )
+        .get(t.sessionId, t.taskId, t.actorId)
+    : db
+        .prepare(
+          `SELECT created_at FROM audit_logs
+           WHERE session_id = ? AND run_id = ? AND task_id IS NULL AND action = 'PII_UNMASKED_VIEW'
+             AND actor_id = ? AND json_extract(detail_json, '$.source') = ?
+           ORDER BY rowid DESC LIMIT 1`,
+        )
+        .get(t.sessionId, t.runId, t.actorId, t.source);
+  return (row as { created_at: string } | undefined)?.created_at;
+}
+
+function recordUnmaskedView(db: Database.Database, t: UnmaskedViewTarget): void {
+  const key = `${t.sessionId}|${t.taskId ?? `${t.runId}:${t.source}`}|${t.actorId}`;
+  const last = lastUnmaskedViewAt(db, t);
+
+  if (last && Date.now() - Date.parse(last) < UNMASKED_VIEW_WINDOW_MS) {
     if (suppressedViews.size >= MAX_TRACKED_VIEWERS && !suppressedViews.has(key)) suppressedViews.clear();
     suppressedViews.set(key, (suppressedViews.get(key) ?? 0) + 1);
     return;
@@ -34,16 +59,17 @@ function recordUnmaskedView(db: Database.Database, task: Task, actorRole: ActorR
   const viewCount = 1 + (suppressedViews.get(key) ?? 0);
   suppressedViews.delete(key);
   appendAuditLog(db, {
-    sessionId: task.session_id,
-    runId: task.run_id,
-    taskId: task.task_id,
+    sessionId: t.sessionId,
+    runId: t.runId,
+    ...(t.taskId ? { taskId: t.taskId } : {}),
     actorType: 'SERIALIZER_RBAC',
-    actorId,
+    actorId: t.actorId,
     action: 'PII_UNMASKED_VIEW',
     detail: {
-      sensitivity_level: task.sensitivity_level,
-      viewed_by_role: actorRole,
-      // This view plus the views skipped since the previous row for the same task and viewer.
+      ...(t.source ? { source: t.source } : {}),
+      ...t.detail,
+      viewed_by_role: t.actorRole,
+      // This view plus the views skipped since the previous row for the same target and viewer.
       view_count: viewCount,
       window_minutes: UNMASKED_VIEW_WINDOW_MS / 60_000,
     },
@@ -61,7 +87,15 @@ export function serializeTaskForActor(
     hasPayload(task.result_payload) &&
     (task.sensitivity_level === 'PII_SENSITIVE' || task.sensitivity_level === 'HIGH_RISK_ATO')
   ) {
-    recordUnmaskedView(db, task, actorRole, actorId);
+    recordUnmaskedView(db, {
+      sessionId: task.session_id,
+      runId: task.run_id,
+      taskId: task.task_id,
+      source: null,
+      actorId,
+      actorRole,
+      detail: { sensitivity_level: task.sensitivity_level },
+    });
   }
 
   return {
@@ -70,6 +104,33 @@ export function serializeTaskForActor(
       ? applyRbacPiiMask(task.result_payload, actorRole)
       : null,
   };
+}
+
+/** Run-level data that is not a task row but can carry PII (Handoff phone, Outbox documents). */
+export type RunViewSource = 'OUTBOX' | 'CUSTOMER_HANDOFF';
+
+/**
+ * Audits a Tier 2 read of run-level data (Mask-on-Read, Zero-Trust). A row is written only when the
+ * unmasked data really differs from what Tier 1 would see, so reads without PII leave no trace.
+ * Same window and `view_count` rules as task reads, keyed by (run, viewer, source).
+ */
+export function auditUnmaskedRunView(
+  db: Database.Database,
+  view: { sessionId: string; runId: string; actorRole: ActorRole; actorId: string; source: RunViewSource; raw: unknown },
+): void {
+  if (view.actorRole !== 'RISK_OPS_TIER2' || view.raw === null || view.raw === undefined) return;
+  const unmasked = JSON.stringify(applyRbacPiiMask(view.raw, 'RISK_OPS_TIER2'));
+  const asTier1 = JSON.stringify(applyRbacPiiMask(view.raw, 'CSKH_TIER1'));
+  if (unmasked === asTier1) return;
+  recordUnmaskedView(db, {
+    sessionId: view.sessionId,
+    runId: view.runId,
+    taskId: null,
+    source: view.source,
+    actorId: view.actorId,
+    actorRole: view.actorRole,
+    detail: {},
+  });
 }
 
 export function maskGenericPayload<T>(payload: T, actorRole: ActorRole): T {
