@@ -256,6 +256,12 @@ export type EstatePolicyCode =
   | 'ERR_PENDING_DISPUTE_HOLD' // Group 4 dispute still open
   | 'ERR_OCR_NOT_CONFIRMED'; // Phase 2 run opened, notarized agreement not yet confirmed by staff
 
+/** PB1 Policy-as-Code codes. */
+export type Pb1PolicyCode = 'ERR_IDENTITY_MATCH_BELOW_75'; // personal-identity match must be > 75%
+
+/** PB1 consolidation needs a personal-identity match strictly above this percentage. */
+export const IDENTITY_MATCH_MIN_EXCLUSIVE = 75;
+
 /** Non-blocking policy findings: PB4 dispute hold, PB2 bill amount that differs from the ledger (O3). */
 export type PolicyWarningCode = EstatePolicyCode | 'AMOUNT_MISMATCH';
 
@@ -293,8 +299,10 @@ export interface PolicyEvaluationResult {
   deterministicRules: string[];
   recommendedAction: string;
   atoRiskScore?: number;
-  /** PB4: machine-readable codes for `blockers` (same order). */
-  errorCodes?: EstatePolicyCode[];
+  /** PB4 / PB1: machine-readable codes for `blockers` (same order). */
+  errorCodes?: Array<EstatePolicyCode | Pb1PolicyCode>;
+  /** PB1: personal-identity match of the cluster, 0–100 (must be > 75 to consolidate). */
+  identityMatchScore?: number;
   /** PB4: non-blocking findings such as ERR_PENDING_DISPUTE_HOLD. */
   warnings?: PolicyWarning[];
   /** PB4 Phase 1: set when POST_MORTEM_DRAINING_ALERT recommends a PB3 child run. */

@@ -55,6 +55,12 @@ export function applyRbacPiiMask<T>(payload: T, actorRole: ActorRole): T {
             copy[key] = maskNationalId(value);
             continue;
           }
+          // Biometric template reference: only Tier 2 (audited full-PII view) may read it. Tier 1, the
+          // Customer Handoff and every LLM prompt (sanitized as CSKH_TIER1) get a fixed placeholder.
+          if (key === 'biometric_template_hash' && policy.maskNationalId) {
+            copy[key] = 'REDACTED';
+            continue;
+          }
           if ((key === 'phone' || key === 'new_phone_input') && policy.maskPhone) {
             copy[key] = maskPhone(value);
             continue;

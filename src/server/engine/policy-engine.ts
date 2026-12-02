@@ -16,6 +16,7 @@ import type {
   Transaction3WayRecord,
   Transaction3WayResult,
 } from '@shared/types';
+import { IDENTITY_MATCH_MIN_EXCLUSIVE } from '@shared/types';
 import { synthesizeFamilyCondolenceDraft } from '@server/ai/copilot-agent';
 
 /** PB2 bill fields a staff member confirmed after OCR, for the reconciled transaction (O3). */
@@ -182,6 +183,128 @@ export function decideReconcileAction(record: Transaction3WayRecord): ReconcileA
   return null;
 }
 
+// =============================================================================
+// PB1 identity-match guardrail: consolidation needs a personal-identity match > 75%.
+// =============================================================================
+
+/** Points of the 100-point identity score. */
+export const IDENTITY_SCORE_POINTS = { LEGAL_ID: 45, LEGAL_ID_LAST4: 15, BIOMETRIC: 30, NAME_MAX: 25 } as const;
+
+/** What the score compares for one person (one Master CIF) in the cluster. */
+interface IdentityRecord {
+  fullName: string;
+  /** CCCD (12) and CMND (9) numbers, digits only. */
+  idNumbers: Set<string>;
+  biometric: string;
+}
+
+/** Diacritics stripped, `đ` → `d`, lower case, single spaces: "Nguyễn  Minh Anh" ≈ "nguyen minh anh". */
+function normalizeVietnameseName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** 0..1: the mean of word-set overlap (Jaccard) and character similarity (1 − edit distance / length). */
+function nameSimilarity(left: string, right: string): number {
+  const a = normalizeVietnameseName(left);
+  const b = normalizeVietnameseName(right);
+  if (a === '' || b === '') return 0;
+  const tokensA = new Set(a.split(' '));
+  const tokensB = new Set(b.split(' '));
+  const shared = [...tokensA].filter((t) => tokensB.has(t)).length;
+  const jaccard = shared / (tokensA.size + tokensB.size - shared);
+  const charSimilarity = 1 - levenshtein(a, b) / Math.max(a.length, b.length);
+  return (jaccard + charSimilarity) / 2;
+}
+
+function digitsOnly(value: string | null | undefined): string {
+  return (value ?? '').replace(/\D/g, '');
+}
+
+/** Legal ID linkage: an identical CCCD/CMND number = 45 points, only the last 4 digits equal = 15, else 0. */
+function legalLinkPoints(a: IdentityRecord, b: IdentityRecord): number {
+  for (const id of a.idNumbers) {
+    if (id.length >= 9 && b.idNumbers.has(id)) return IDENTITY_SCORE_POINTS.LEGAL_ID;
+  }
+  for (const id of a.idNumbers) {
+    for (const other of b.idNumbers) {
+      if (id.length >= 4 && other.length >= 4 && id.slice(-4) === other.slice(-4)) return IDENTITY_SCORE_POINTS.LEGAL_ID_LAST4;
+    }
+  }
+  return 0;
+}
+
+/** Equal, non-empty biometric templates. The masking placeholder is never evidence of a match. */
+function biometricPoints(a: IdentityRecord, b: IdentityRecord): number {
+  const usable = (v: string) => v !== '' && v !== 'REDACTED';
+  return usable(a.biometric) && a.biometric === b.biometric ? IDENTITY_SCORE_POINTS.BIOMETRIC : 0;
+}
+
+function pairScore(a: IdentityRecord, b: IdentityRecord): number {
+  const name = Math.round(IDENTITY_SCORE_POINTS.NAME_MAX * nameSimilarity(a.fullName, b.fullName));
+  return Math.min(100, legalLinkPoints(a, b) + biometricPoints(a, b) + name);
+}
+
+/**
+ * Personal-identity match of a cluster, an integer 0–100.
+ *
+ * - An explicit `identityMatchScore` on the cluster wins (clamped to 0–100) so tests can pin a value.
+ * - Wallets of one Master CIF (or a single wallet) are the same person: 100.
+ * - Otherwise each Master CIF is one person, and every pair is scored: legal ID linkage (45, or 15 for
+ *   the last 4 digits only) + biometric template (30) + Vietnamese name similarity (up to 25). The
+ *   cluster gets its weakest pair. An account without a `cif_id` is its own person (fail closed).
+ */
+export function computeIdentityMatchScore(cluster: IdentityClusterResult): number {
+  const override = cluster.identityMatchScore;
+  if (typeof override === 'number' && Number.isFinite(override)) {
+    return Math.min(100, Math.max(0, Math.round(override)));
+  }
+
+  const people = new Map<string, IdentityRecord>();
+  (cluster.accounts ?? []).forEach((account, index) => {
+    const cifId = (account.cif_id ?? '').trim();
+    const key = cifId !== '' ? cifId : `\u0000unlinked:${index}`;
+    const person = people.get(key) ?? { fullName: account.full_name ?? '', idNumbers: new Set<string>(), biometric: '' };
+    for (const id of [digitsOnly(account.national_id), digitsOnly(account.legacy_cmnd_9)]) {
+      if (id !== '') person.idNumbers.add(id);
+    }
+    if (person.fullName === '') person.fullName = account.full_name ?? '';
+    if (person.biometric === '') person.biometric = (account.biometric_template_hash ?? '').trim();
+    people.set(key, person);
+  });
+
+  const records = [...people.values()];
+  if (records.length <= 1) return 100;
+
+  let weakest = 100;
+  for (let i = 0; i < records.length; i++) {
+    for (let j = i + 1; j < records.length; j++) {
+      weakest = Math.min(weakest, pairScore(records[i], records[j]));
+    }
+  }
+  return weakest;
+}
+
 export function evaluatePolicy(
   playbook: PlaybookType,
   rawResult: Record<string, unknown>,
@@ -200,6 +323,25 @@ export function evaluatePolicy(
         deterministicRules: ['Tự động khóa nút hợp nhất & tạo Run con chuyển cấp sang Playbook 3 (Emergency Freeze).'],
         recommendedAction: 'Chuyển cấp khẩn cấp sang Playbook 3 để phong tỏa dòng tiền ra',
         atoRiskScore: maxAto,
+      };
+    }
+
+    // Identity guardrail (after ATO): wallets are merged only when they are, with confidence, one person.
+    const identityMatchScore = computeIdentityMatchScore(cluster);
+    if (identityMatchScore <= IDENTITY_MATCH_MIN_EXCLUSIVE) {
+      return {
+        tier: 'HARD_BLOCKER',
+        allowedToExecute: false,
+        blockers: [
+          `ERR_IDENTITY_MATCH_BELOW_75: Độ khớp thông tin cá nhân giữa các tài khoản trong cụm chỉ đạt ${identityMatchScore}%, yêu cầu phải > ${IDENTITY_MATCH_MIN_EXCLUSIVE}% mới được hợp nhất.`,
+        ],
+        deterministicRules: [
+          'Chỉ hợp nhất khi chắc chắn các ví thuộc cùng một người: khớp CIF/CCCD/CMND (45 điểm), sinh trắc học (30 điểm) và họ tên (tối đa 25 điểm).',
+        ],
+        recommendedAction: 'Xác minh lại danh tính chủ ví (CCCD/CMND, sinh trắc học) trước khi trình hợp nhất',
+        atoRiskScore: maxAto,
+        errorCodes: ['ERR_IDENTITY_MATCH_BELOW_75'],
+        identityMatchScore,
       };
     }
 
@@ -225,6 +367,7 @@ export function evaluatePolicy(
         deterministicRules: ['Khóa cứng nút Duyệt hợp nhất cho tới khi khách hàng tất toán hoàn toàn dư nợ.'],
         recommendedAction: 'Hướng dẫn khách hàng tất toán Ví Trả Sau trước khi mở lại yêu cầu',
         atoRiskScore: maxAto,
+        identityMatchScore,
       };
     }
 
@@ -237,6 +380,7 @@ export function evaluatePolicy(
         deterministicRules: ['Không tự đoán ví nguồn/ví đích khi dữ liệu định danh chưa rõ ràng.'],
         recommendedAction: 'Rà soát lại cụm định danh bằng FinQL trước khi trình duyệt hợp nhất',
         atoRiskScore: maxAto,
+        identityMatchScore,
       };
     }
     const { plan } = planned;
@@ -249,9 +393,11 @@ export function evaluatePolicy(
         `Soft-Consolidation: chuyển ${plan.amountVnd.toLocaleString('vi-VN')}đ từ ví cũ ${plan.sourceAccountId} sang ví ${plan.targetAccountId} bằng bút toán nội bộ, đóng mềm ví cũ về Master CIF ${plan.masterCifId} (không DELETE).`,
         'Hủy toàn bộ Bank Token cũ để tránh rủi ro token mồ côi.',
         'Tạm dừng ở PENDING_PHONE_BINDING (TTL 30m) để Khách hàng tự gắn SĐT chính chủ mới.',
+        `Độ khớp thông tin cá nhân: ${identityMatchScore}% (đạt ngưỡng bắt buộc > ${IDENTITY_MATCH_MIN_EXCLUSIVE}%)`,
       ],
       recommendedAction: 'Duyệt chạy Saga 2 Pha (Chuyển số dư → Customer Handoff)',
       atoRiskScore: maxAto,
+      identityMatchScore,
     };
   }
 
