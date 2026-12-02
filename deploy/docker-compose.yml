@@ -3,13 +3,23 @@ services:
     image: ghcr.io/${GITHUB_REPO_LOWER}:latest
     container_name: cleardesk-app
     restart: unless-stopped
+    # tini as PID 1 forwards SIGTERM to Node and reaps zombies (WAL checkpoint on `docker stop`).
+    init: true
     stop_grace_period: 15s
+    # 1GB Lightsail VM: cap the app so the OOM killer never takes out Caddy or SSH.
+    mem_limit: 700m
     env_file:
       - .env.prod
     environment:
       - NODE_ENV=production
       - PORT=3000
       - SQLITE_DB_PATH=/app/data/cleardesk.db
+      - NODE_OPTIONS=--max-old-space-size=384
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ./data:/app/data
     networks:
@@ -19,6 +29,11 @@ services:
     image: caddy:2-alpine
     container_name: cleardesk-caddy
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "80:80"
       - "443:443"

@@ -235,7 +235,8 @@ function failTask(db: Database.Database, task: TaskRow, err: unknown): void {
   const errorMessage = err instanceof Error ? err.message : 'Unknown worker error';
   const nextStatus = isValidationError
     ? 'FAILED_VALIDATION'
-    : task.attempt_count + 1 < task.max_retries
+    : // claimTask already counted this attempt, so max_retries = 3 means 3 attempts in total.
+      task.attempt_count < task.max_retries
       ? 'RETRYING'
       : 'DEAD_LETTERED';
   if (!isValidationError) {

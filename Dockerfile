@@ -42,4 +42,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -fsS http://localhost:3000/api/health || exit 1
 
-CMD ["npm", "start"]
+# Node runs directly (compose sets init: true), so SIGTERM reaches it and the SQLite WAL is
+# checkpointed. `npm start` would put npm in between and swallow the signal.
+CMD ["node", "--import", "tsx", "src/server/index.ts"]

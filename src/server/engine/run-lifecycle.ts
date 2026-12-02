@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { ESTATE_PHASE2_TRIGGER } from '@shared/types';
 import type { Run, Task } from '@shared/types';
 import {
   getRun,
@@ -10,7 +11,7 @@ import {
 } from '@server/db/repositories/workflow.repo';
 import { SYNTHESIS_ACTOR_ID, synthesisIdempotencyKey } from './decision-brief';
 import { ensureScamEscalation } from './escalation-service';
-import { evaluateRunPolicy, latestEvidenceTask } from './run-context';
+import { evaluateRunPolicy, latestEvidenceTask, runOwnsTicket } from './run-context';
 import { publishRunUpdated } from './run-events';
 
 const AUTO_ESCALATION_ACTOR = 'agent-1-auto-escalation';
@@ -39,7 +40,7 @@ export function onFinqlTaskSucceeded(db: Database.Database, task: SucceededFinql
 
   if (run.status === 'INVESTIGATING') {
     updateRunStatus(db, sessionId, run.run_id, 'WAITING_HUMAN', new Date().toISOString());
-    if (run.parent_run_id === null) updateTicketStatusForRun(db, sessionId, run.run_id, 'WAITING_HUMAN');
+    if (runOwnsTicket(run)) updateTicketStatusForRun(db, sessionId, run.run_id, 'WAITING_HUMAN');
     publishRunUpdated(db, sessionId, run.run_id);
   }
 
@@ -74,7 +75,9 @@ export function enqueueDecisionSynthesis(
   finqlTask: SucceededFinqlTask,
   reason?: string,
 ): string | null {
-  if (run.parent_run_id !== null) return null; // PB3 child runs feed the parent's ticket, not a brief of their own
+  // PB3 child runs feed the parent's ticket, not a brief of their own. The PB4 Phase 2 run owns the
+  // ticket's next stage, so its brief replaces the Phase 1 text.
+  if (!runOwnsTicket(run)) return null;
   if (latestEvidenceTask(tasks, run.playbook_type)?.task_id !== finqlTask.task_id) return null;
 
   const baseKey = synthesisIdempotencyKey(finqlTask.task_id);
@@ -102,6 +105,9 @@ function openAutoEscalation(
   finqlTask: SucceededFinqlTask,
 ): string[] {
   if (run.playbook_type !== 'PLAYBOOK_1_CONSOLIDATION' && run.playbook_type !== 'PLAYBOOK_4_ESTATE') return [];
+  // The Phase 2 run repeats the Phase 1 audit, which still reports the draining alert; its PB3 child
+  // already exists on the Phase 1 run, so opening another would duplicate the investigation.
+  if (run.trigger_source === ESTATE_PHASE2_TRIGGER) return [];
   const { policy } = evaluateRunPolicy(run, tasks);
   if (!policy || (policy.tier !== 'AUTO_ESCALATE_ATO' && !policy.escalation)) return [];
 

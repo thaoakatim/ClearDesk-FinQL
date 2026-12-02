@@ -25,6 +25,7 @@ import {
 } from '@server/db/repositories/workflow.repo';
 import { buildBalanceConfirmation, buildFamilyNotice, buildSettlementNotice } from './estate-documents';
 import { computeEstateSettlementPlan, decideReconcileAction, freezeCandidates } from './policy-engine';
+import { runOwnsTicket } from './run-context';
 import { publishAudit, publishRunUpdated, publishSagaStep } from './run-events';
 
 const SAGA_ACTOR = 'saga-orchestrator';
@@ -210,7 +211,7 @@ async function failSaga(
   await compensateSagaFromStep(db, sessionId, runId, failedStepIndex, reason);
 }
 
-/** Final run status; only a root run moves its ticket (child runs share the parent's ticket). */
+/** Final run status; only a run that owns its ticket moves it (see `runOwnsTicket`: root runs and the PB4 Phase 2 run). */
 function finishRun(
   db: Database.Database,
   sessionId: string,
@@ -219,7 +220,8 @@ function finishRun(
   ticketStatus: TicketStatus,
 ): void {
   updateRunStatus(db, sessionId, runId, runStatus, new Date().toISOString());
-  if (getRun(db, sessionId, runId)?.parent_run_id === null) {
+  const finishedRun = getRun(db, sessionId, runId);
+  if (finishedRun && runOwnsTicket(finishedRun)) {
     updateTicketStatusForRun(db, sessionId, runId, ticketStatus);
   }
   publishRunUpdated(db, sessionId, runId);
@@ -293,7 +295,8 @@ export async function compensateSagaFromStep(
 
   updateRunStatus(db, sessionId, runId, 'ROLLED_BACK', new Date().toISOString());
   // Everything is restored, so the root ticket needs a staff decision again.
-  if (getRun(db, sessionId, runId)?.parent_run_id === null) {
+  const finishedRun = getRun(db, sessionId, runId);
+  if (finishedRun && runOwnsTicket(finishedRun)) {
     updateTicketStatusForRun(db, sessionId, runId, 'WAITING_HUMAN');
   }
   sagaAudit(db, sessionId, runId, 'SAGA_ROLLED_BACK', {

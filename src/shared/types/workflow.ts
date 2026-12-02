@@ -104,6 +104,13 @@ export interface Ticket {
   created_at: string;
 }
 
+/**
+ * `trigger_source` of the PB4 child run that carries Phase 2 (notarized agreement, Tier 1 submission,
+ * Tier 2 signature) of an estate whose Phase 1 run is already COMPLETED. Created by
+ * POST /api/runs/:parentRunId/estate-phase2.
+ */
+export const ESTATE_PHASE2_TRIGGER = 'ESTATE_PHASE2';
+
 export interface Run {
   run_id: string;
   session_id: string;
@@ -246,7 +253,8 @@ export interface AuditLog {
 export type EstatePolicyCode =
   | 'ERR_LEGAL_NOTICE_UNDER_15D' // Điều 59 Luật Công chứng 2024
   | 'ERR_LEGAL_SHARE_MISMATCH' // Điều 650–651 BLDS 2015
-  | 'ERR_PENDING_DISPUTE_HOLD'; // Group 4 dispute still open
+  | 'ERR_PENDING_DISPUTE_HOLD' // Group 4 dispute still open
+  | 'ERR_OCR_NOT_CONFIRMED'; // Phase 2 run opened, notarized agreement not yet confirmed by staff
 
 /** Non-blocking policy findings: PB4 dispute hold, PB2 bill amount that differs from the ledger (O3). */
 export type PolicyWarningCode = EstatePolicyCode | 'AMOUNT_MISMATCH';
