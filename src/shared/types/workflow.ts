@@ -285,6 +285,8 @@ export type EstatePolicyCode =
 
 /** PB1 Policy-as-Code codes. */
 export type Pb1PolicyCode = 'ERR_IDENTITY_MATCH_BELOW_75'; // personal-identity match must be > 75%
+/** Every machine code a policy result can carry in `errorCodes` (the sentences never contain them). */
+export type PolicyErrorCode = EstatePolicyCode | Pb1PolicyCode | 'ERR_CONSOLIDATION_PLAN_UNRESOLVED';
 
 /** PB1 consolidation needs a personal-identity match strictly above this percentage. */
 export const IDENTITY_MATCH_MIN_EXCLUSIVE = 75;
@@ -327,7 +329,7 @@ export interface PolicyEvaluationResult {
   recommendedAction: string;
   atoRiskScore?: number;
   /** PB4 / PB1: machine-readable codes for `blockers` (same order). */
-  errorCodes?: Array<EstatePolicyCode | Pb1PolicyCode>;
+  errorCodes?: PolicyErrorCode[];
   /** PB1: personal-identity match of the cluster, 0–100 (must be > 75 to consolidate). */
   identityMatchScore?: number;
   /** PB4: non-blocking findings such as ERR_PENDING_DISPUTE_HOLD. */

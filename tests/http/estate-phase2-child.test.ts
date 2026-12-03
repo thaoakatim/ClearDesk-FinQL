@@ -62,8 +62,8 @@ describe('PB4 Phase 2 as a linked child run (POST /api/runs/:runId/estate-phase2
     expect(detail.policyEvaluation).toMatchObject({ allowedToExecute: true, errorCodes: [] });
 
     // The ticket brief moves on to the Phase 2 text.
-    expect((await waitForDecisionBrief(sid, ticketId, (b) => b.summary.startsWith('Pha 2')))?.summary).toContain(
-      'Pha 2 Tất toán di sản đủ điều kiện',
+    expect((await waitForDecisionBrief(sid, ticketId, (b) => b.summary.startsWith('Đủ điều kiện chi trả thừa kế')))?.summary).toContain(
+      'Đủ điều kiện chi trả thừa kế',
     );
 
     // Maker-checker over HTTP: Tier 1 cannot sign, Tier 2 cannot sign before Tier 1 submits.

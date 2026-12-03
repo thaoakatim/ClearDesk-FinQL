@@ -213,6 +213,7 @@ export function makeDetail(input: DetailInput = {}): RunDetailResponse {
     initiated_role: 'CSKH_TIER1',
     status: input.status ?? 'WAITING_HUMAN',
     parent_run_id: input.parentRunId ?? null,
+    retry_of_run_id: null,
     created_at: at(input.createdAt ?? 0),
     updated_at: at(input.createdAt ?? 0),
   };

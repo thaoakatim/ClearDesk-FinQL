@@ -28,6 +28,7 @@ function makeRun(status: RunStatus): Run {
     initiated_role: 'CSKH_TIER1',
     status,
     parent_run_id: 'RUN-PB1',
+    retry_of_run_id: null,
     created_at: NOW,
     updated_at: NOW,
   };

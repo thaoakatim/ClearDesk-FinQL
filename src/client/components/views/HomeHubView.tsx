@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { PlaybookType } from '@shared/types';
-import { ProgressDrawer } fro@client/components/hub/ProgressDrawerDrawer';
+import { ProgressDrawer } from '@client/components/hub/ProgressDrawer';
 import { FeatureHubCard } from '@client/components/hub/FeatureHubCard';
 import { HandoffGuideSheet } from '@client/components/hub/HandoffGuideSheet';
 import { HubHeader } from '@client/components/hub/HubHeader';

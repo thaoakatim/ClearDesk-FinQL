@@ -348,10 +348,10 @@ export function evaluatePolicy(
         tier: 'HARD_BLOCKER',
         allowedToExecute: false,
         blockers: [
-          `ERR_IDENTITY_MATCH_BELOW_75: Độ khớp thông tin cá nhân giữa các tài khoản trong cụm chỉ đạt ${identityMatchScore}%, yêu cầu phải > ${IDENTITY_MATCH_MIN_EXCLUSIVE}% mới được hợp nhất.`,
+          `Độ khớp thông tin cá nhân giữa các ví của khách chỉ đạt ${identityMatchScore}%, cần cao hơn ${IDENTITY_MATCH_MIN_EXCLUSIVE}% mới được hợp nhất.`,
         ],
         deterministicRules: [
-          'Chỉ hợp nhất khi chắc chắn các ví thuộc cùng một người: khớp CIF/CCCD/CMND (45 điểm), sinh trắc học (30 điểm) và họ tên (tối đa 25 điểm).',
+          'Chỉ hợp nhất khi chắc chắn các ví thuộc cùng một người: khớp số giấy tờ tùy thân (45 điểm), sinh trắc học (30 điểm) và họ tên (tối đa 25 điểm).',
         ],
         recommendedAction: 'Xác minh lại danh tính chủ ví (CCCD/CMND, sinh trắc học) trước khi trình hợp nhất',
         atoRiskScore: maxAto,
@@ -416,10 +416,11 @@ export function evaluatePolicy(
       allowedToExecute: true,
       blockers: [],
       deterministicRules: [
-        `Soft-Consolidation: chuyển ${plan.amountVnd.toLocaleString('vi-VN')}đ từ ví cũ ${plan.sourceAccountId} sang ví ${plan.targetAccountId} bằng bút toán nội bộ, đóng mềm ví cũ về Master CIF ${plan.masterCifId} (không DELETE).`,
-        'Hủy toàn bộ Bank Token cũ để tránh rủi ro token mồ côi.',
-        'Tạm dừng ở PENDING_PHONE_BINDING (TTL 30m) để Khách hàng tự gắn SĐT chính chủ mới.',
-        `Độ khớp thông tin cá nhân: ${identityMatchScore}% (đạt ngưỡng bắt buộc > ${IDENTITY_MATCH_MIN_EXCLUSIVE}%)`,
+        'Không còn dư nợ Ví Trả Sau và không có lệnh rút Túi Thần Tài đang chờ nên có thể hợp nhất.',
+        `Chuyển ${plan.amountVnd.toLocaleString('vi-VN')}đ từ ví cũ ${plan.sourceAccountId} sang ví mới ${plan.targetAccountId} bằng bút toán nội bộ, rồi đóng ví cũ (không xóa dữ liệu, ví cũ vẫn gắn với khách ${plan.masterCifId}).`,
+        'Hủy các liên kết ngân hàng cũ để không còn liên kết bị bỏ sót.',
+        'Sau đó hệ thống dừng lại, chờ khách tự gắn số điện thoại chính chủ mới trong 30 phút.',
+        `Độ khớp thông tin cá nhân là ${identityMatchScore}%, đạt mức bắt buộc (cần cao hơn ${IDENTITY_MATCH_MIN_EXCLUSIVE}%).`,
       ],
       recommendedAction:
         'Ký duyệt để hệ thống chuyển số dư sang ví mới, hủy liên kết ngân hàng cũ rồi gửi khách liên kết để gắn số điện thoại mới.',

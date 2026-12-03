@@ -95,8 +95,8 @@ export const PERMISSION_MATRIX: Readonly<Record<PermissionAction, PermissionRule
   },
   OPEN_ESTATE_PHASE2: {
     roles: BOTH_TIERS,
-    label: 'Mở Run Pha 2 Tất toán di sản sau khi Pha 1 hoàn tất (Playbook 4)',
-    deniedReason: 'Chỉ nhân viên được mở Pha 2 của hồ sơ thừa kế.',
+    label: 'Mở bước chi trả thừa kế sau khi đã tạm khóa ví xong',
+    deniedReason: 'Chỉ nhân viên mới mở được bước chi trả thừa kế.',
   },
   INJECT_SCENARIO: {
     roles: BOTH_TIERS,

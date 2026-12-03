@@ -75,6 +75,7 @@ function makeDetail(playbook: PlaybookType, opts: DetailOptions = {}): RunDetail
     initiated_role: 'CSKH_TIER1',
     status: opts.status ?? 'WAITING_HUMAN',
     parent_run_id: null,
+    retry_of_run_id: null,
     created_at: '2026-11-20T00:00:00.000Z',
     updated_at: '2026-11-20T00:00:00.000Z',
   };
