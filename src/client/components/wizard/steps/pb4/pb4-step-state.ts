@@ -1,7 +1,13 @@
 import type { ActorRole, AuditLog, RunDetailResponse, StaffRole, VisionResult, VisionTarget } from '@shared/types';
 // Relative imports on purpose: this module is pure and also type-checked by the server/test project,
 // whose path map has no `@client/*` (same rule as navigation/derive-initial-step.ts).
-import { findApproval, isEstatePhase2, visionResultsFor, type ApprovalDecision } from '../../../../lib/run-rules';
+import {
+  estatePhase2Child,
+  findApproval,
+  isEstatePhase2,
+  visionResultsFor,
+  type ApprovalDecision,
+} from '../../../../lib/run-rules';
 
 /**
  * Pure state of the 4 PB4 wizard steps (docs/ui-design-system.md §4.3, requirement 4.4). The step
@@ -130,9 +136,13 @@ export function deriveIntakeState(detail: RunDetailResponse): IntakeState {
 // -----------------------------------------------------------------------------
 
 export type HoldKind =
-  /** Phase 1 Saga finished: continue to Phase 2 locally. */
+  /** The hold finished but the payout step cannot be opened yet (the run is still closing, or the role may not open it). */
   | 'PHASE1_DONE'
-  /** A notarized agreement is already confirmed: Phase 2 is open, Phase 1 is not offered any more. */
+  /** The hold finished and no payout run exists yet: `POST /runs/:id/estate-phase2` opens it. */
+  | 'OPEN_PHASE2'
+  /** The payout run already exists (`childRuns`): go to it. */
+  | 'GO_PHASE2_CHILD'
+  /** This run itself is on the payout step (the run opened for it, or a notarized agreement is confirmed): continue locally. */
   | 'PHASE2_OPEN'
   | 'REJECTED'
   | 'SAGA_RUNNING'
@@ -152,15 +162,37 @@ export interface HoldAction {
 
 const PHASE1_APPROVE_LABEL = 'Ký duyệt Phong tỏa Pha 1';
 const GO_PHASE2_LABEL = 'Tiếp tục sang Pha 2 (Công chứng & Tất toán)';
+export const OPEN_PHASE2_LABEL = 'Mở bước chi trả thừa kế';
+export const GO_PHASE2_CHILD_LABEL = 'Đi tới bước chi trả thừa kế';
 const FINISH_LABEL = 'Hoàn tất & Về Trang chủ';
 
 /**
  * Primary action of step 2. `approve` is the `APPROVED` option of `buildOptions` (Phase 1 permission
  * APPROVE_PB4_PHASE1); it is ignored once Phase 1 is done or Phase 2 is open.
  */
-export function deriveHoldAction(detail: RunDetailResponse, approve: OptionLockInfo | null): HoldAction {
+export function deriveHoldAction(
+  detail: RunDetailResponse,
+  approve: OptionLockInfo | null,
+  /** Why the viewer may not open the payout run (`permissionLock(role, 'OPEN_ESTATE_PHASE2')`); null = may. */
+  openPhase2Lock: string | null = null,
+): HoldAction {
   const status = detail.run.status;
-  if (isPhase1Done(detail)) return { kind: 'PHASE1_DONE', label: GO_PHASE2_LABEL, disabled: false, reason: null };
+  if (isPhase1Done(detail)) {
+    const child = estatePhase2Child(detail);
+    if (child) return { kind: 'GO_PHASE2_CHILD', label: GO_PHASE2_CHILD_LABEL, disabled: false, reason: null };
+    if (status !== 'COMPLETED') {
+      return {
+        kind: 'PHASE1_DONE',
+        label: OPEN_PHASE2_LABEL,
+        disabled: true,
+        reason: 'Việc tạm khóa ví đang được hoàn tất. Đợi vài giây rồi mở bước chi trả thừa kế.',
+      };
+    }
+    if (openPhase2Lock !== null) {
+      return { kind: 'PHASE1_DONE', label: OPEN_PHASE2_LABEL, disabled: true, reason: openPhase2Lock };
+    }
+    return { kind: 'OPEN_PHASE2', label: OPEN_PHASE2_LABEL, disabled: false, reason: null };
+  }
   if (isEstatePhase2(detail)) return { kind: 'PHASE2_OPEN', label: GO_PHASE2_LABEL, disabled: false, reason: null };
   if (isRejected(detail)) return { kind: 'REJECTED', label: FINISH_LABEL, disabled: false, reason: null };
   if (isSagaRunning(detail)) {
@@ -176,7 +208,8 @@ export function deriveHoldAction(detail: RunDetailResponse, approve: OptionLockI
       kind: 'ROLLED_BACK',
       label: PHASE1_APPROVE_LABEL,
       disabled: true,
-      reason: 'Saga Pha 1 đã hoàn nguyên: không còn phong tỏa và không văn bản nào được phát hành.',
+      reason:
+        'Lần xử lý này đã dừng và các bước đã được hoàn lại: ví không còn bị tạm khóa và chưa văn bản nào được gửi. Nếu ticket có lần thử mới, hãy mở lần thử mới.',
     };
   }
   if (status !== 'WAITING_HUMAN') {

@@ -2,6 +2,7 @@ import type {
   ActorRole,
   Approval,
   ApproveRunRequest,
+  ChildRunSummary,
   EstateObligationCategory,
   EstateOutboxKind,
   OcrMode,
@@ -10,6 +11,7 @@ import type {
   VisionResult,
   VisionTarget,
 } from '@shared/types';
+import { ESTATE_PHASE2_TRIGGER } from '@shared/types';
 import { can, PERMISSION_MATRIX, type PermissionAction } from '@shared/permissions';
 // Relative on purpose: this module is loaded by the unit tests (tsconfig.server.json has no `@client/*` path).
 import { PLAYBOOK_NAMES } from './copy/terms';
@@ -29,11 +31,25 @@ export function approvalIdempotencyKey(runId: string, decision: ApprovalDecision
   return `approve:${runId}:${decision}`;
 }
 
-/** Same rule as the server: Phase 2 iff the run has a CONFIRMED notarized agreement (PB4_NOTARIZED). */
+/**
+ * Same rule as the server: a PB4 run is on its second (payout) step when it is the run opened for that step
+ * (`trigger_source = ESTATE_PHASE2`), or when it has a CONFIRMED notarized agreement (PB4_NOTARIZED).
+ */
 export function isEstatePhase2(detail: RunDetailResponse): boolean {
+  if (detail.run.playbook_type !== 'PLAYBOOK_4_ESTATE') return false;
   return (
-    detail.run.playbook_type === 'PLAYBOOK_4_ESTATE' &&
+    detail.run.trigger_source === ESTATE_PHASE2_TRIGGER ||
     (detail.visionResults ?? []).some((v) => v.target === 'PB4_NOTARIZED' && v.status === 'CONFIRMED')
+  );
+}
+
+/** The run opened for the payout step of this estate run (set on the run that finished the first step), or null. */
+export function estatePhase2Child(detail: RunDetailResponse): ChildRunSummary | null {
+  if (detail.run.playbook_type !== 'PLAYBOOK_4_ESTATE') return null;
+  return (
+    (detail.childRuns ?? []).find(
+      (c) => c.playbook_type === 'PLAYBOOK_4_ESTATE' && c.trigger_source === ESTATE_PHASE2_TRIGGER,
+    ) ?? null
   );
 }
 

@@ -140,12 +140,12 @@ const PHASE2_AWAITING_EVIDENCE: PolicyEvaluationResult = {
   tier: 'HARD_BLOCKER',
   allowedToExecute: false,
   blockers: [
-    'Chưa có Văn bản công chứng đã được nhân viên xác nhận sau OCR — chưa thể trình Hội sở hoặc ký giải ngân Pha 2.',
+    'Chưa có văn bản công chứng được nhân viên xác nhận sau khi quét OCR, nên chưa thể trình Hội sở hoặc ký chi trả thừa kế.',
   ],
   deterministicRules: [
-    'Pha 2 không đảo ngược: cần Văn bản thỏa thuận phân chia di sản đã công chứng (niêm yết ≥ 15 ngày), được HTKH xác nhận sau OCR, rồi Tier 1 trình và Tier 2 ký duyệt.',
+    'Chi trả thừa kế không hoàn lại được: cần văn bản thỏa thuận phân chia di sản đã công chứng (niêm yết từ 15 ngày trở lên), được HTKH tuyến dưới xác nhận sau khi quét OCR, rồi HTKH tuyến dưới trình và Hội sở ký duyệt.',
   ],
-  recommendedAction: 'Tải Văn bản công chứng lên, kiểm tra các trường OCR và bấm Xác nhận.',
+  recommendedAction: 'Tải văn bản công chứng lên, kiểm tra các ô đã đọc rồi bấm xác nhận.',
   errorCodes: ['ERR_OCR_NOT_CONFIRMED'],
 };
 

@@ -29,6 +29,8 @@ import {
   pickSwitchPersonaId,
   type OptionLockInfo,
 } from '../src/client/components/wizard/steps/pb4/pb4-step-state';
+// eslint-disable-next-line no-restricted-imports
+import { estatePhase2Child, isEstatePhase2 } from '../src/client/lib/run-rules';
 
 interface DetailOptions {
   status?: RunStatus;
@@ -39,6 +41,8 @@ interface DetailOptions {
   auditLogs?: AuditLog[];
   policy?: Partial<PolicyEvaluationResult> | null;
   withAudit?: boolean;
+  triggerSource?: string;
+  childRuns?: RunDetailResponse['childRuns'];
 }
 
 function makeDetail(opts: DetailOptions = {}): RunDetailResponse {
@@ -60,7 +64,7 @@ function makeDetail(opts: DetailOptions = {}): RunDetailResponse {
     session_id: 'S1',
     ticket_id: 'TCK-1',
     playbook_type: 'PLAYBOOK_4_ESTATE',
-    trigger_source: 'TEST',
+    trigger_source: opts.triggerSource ?? 'TEST',
     initiated_role: 'CSKH_TIER1',
     status: opts.status ?? 'WAITING_HUMAN',
     parent_run_id: null,
@@ -100,6 +104,7 @@ function makeDetail(opts: DetailOptions = {}): RunDetailResponse {
     viewerRole: 'CSKH_TIER1',
     outbox: opts.outbox,
     visionResults: opts.visionResults,
+    childRuns: opts.childRuns,
   };
 }
 
@@ -236,7 +241,7 @@ describe('PB4 step 2 (Phase 1 hold)', () => {
       sagaSteps: [sagaStep(4, 'SUCCEEDED', 'RELEASE_ESTATE_OUTBOX')],
     });
     expect(isPhase1Done(done)).toBe(true);
-    expect(deriveHoldAction(done, ENABLED)).toMatchObject({ kind: 'PHASE1_DONE', disabled: false });
+    expect(deriveHoldAction(done, ENABLED)).toMatchObject({ kind: 'OPEN_PHASE2', label: 'Mở bước chi trả thừa kế', disabled: false });
     expect(isPhase1Done(makeDetail({ outbox: [outboxRow('FAMILY_NOTICE', 'RELEASED')] }))).toBe(true);
     expect(isPhase1Done(makeDetail({ outbox: [outboxRow('FAMILY_NOTICE', 'PENDING')] }))).toBe(false);
 
@@ -244,6 +249,39 @@ describe('PB4 step 2 (Phase 1 hold)', () => {
     expect(open).toMatchObject({ kind: 'PHASE2_OPEN', disabled: false });
   });
 
+  it('opens the payout run on the server once the hold finished, then goes to it', () => {
+    const base = { status: 'COMPLETED' as const, sagaSteps: [sagaStep(4, 'SUCCEEDED', 'RELEASE_ESTATE_OUTBOX')] };
+    expect(deriveHoldAction(makeDetail(base), ENABLED)).toMatchObject({ kind: 'OPEN_PHASE2', disabled: false, reason: null });
+    // The role may not open it: the same refusal text as the server, the button stays on screen but disabled.
+    expect(deriveHoldAction(makeDetail(base), ENABLED, 'Chỉ nhân viên mới mở được.')).toMatchObject({
+      kind: 'PHASE1_DONE',
+      disabled: true,
+      reason: 'Chỉ nhân viên mới mở được.',
+    });
+    // The run is still closing: wait, do not call the server yet (it answers ERR_ESTATE_PHASE1_NOT_COMPLETED).
+    const closing = makeDetail({ ...base, status: 'EXECUTING_SAGA' });
+    expect(deriveHoldAction(closing, ENABLED)).toMatchObject({ kind: 'PHASE1_DONE', disabled: true });
+    const outboxOnly = makeDetail({ status: 'WAITING_HUMAN', outbox: [outboxRow('FAMILY_NOTICE', 'RELEASED')] });
+    expect(deriveHoldAction(outboxOnly, ENABLED)).toMatchObject({ kind: 'PHASE1_DONE', disabled: true });
+    const child = { run_id: 'RUN-P2', playbook_type: 'PLAYBOOK_4_ESTATE', status: 'WAITING_HUMAN', trigger_source: 'ESTATE_PHASE2', created_at: 'x' } as const;
+    expect(deriveHoldAction(makeDetail({ ...base, childRuns: [child] }), ENABLED)).toMatchObject({
+      kind: 'GO_PHASE2_CHILD',
+      label: 'Đi tới bước chi trả thừa kế',
+      disabled: false,
+    });
+  });
+  it('the run opened for the payout step is on the payout step from the start (scenario 8 keeps PHASE2_OPEN)', () => {
+    const phase2Run = makeDetail({ triggerSource: 'ESTATE_PHASE2' });
+    expect(isEstatePhase2(phase2Run)).toBe(true);
+    expect(deriveHoldAction(phase2Run, ENABLED)).toMatchObject({ kind: 'PHASE2_OPEN', disabled: false });
+    // A PB3 child of the estate run is not the payout run.
+    const pb3Child = { run_id: 'RUN-P3', playbook_type: 'PLAYBOOK_3_SCAM_FREEZE', status: 'WAITING_HUMAN', trigger_source: 'ESCALATED_FROM_ATO', created_at: 'x' } as const;
+    expect(estatePhase2Child(makeDetail({ childRuns: [pb3Child] }))).toBeNull();
+  });
+  it('after a rollback the reason points to the new attempt, not to a second approval', () => {
+    const rolled = deriveHoldAction(makeDetail({ status: 'ROLLED_BACK' }), ENABLED);
+    expect(rolled.reason).toContain('lần thử mới');
+  });
   it('refuses a run that is not WAITING_HUMAN with ERR_RUN_NOT_APPROVABLE', () => {
     const action = deriveHoldAction(makeDetail({ status: 'BLOCKED_POLICY' }), ENABLED);
     expect(action.kind).toBe('NOT_APPROVABLE');

@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type {
   ApproveRunResponse,
   EscalateScamResponse,
+  OpenEstatePhase2Response,
+  RerunEvidenceResponse,
   RunDetailResponse,
   ScenarioId,
   SseEvent,
@@ -74,6 +76,10 @@ interface WorkspaceContextValue {
   resetSandbox: () => Promise<void>;
   submitDecision: (runId: string, decision: ApprovalDecision) => Promise<ApproveRunResponse>;
   escalateToPb3: (runId: string, reason: string) => Promise<EscalateScamResponse>;
+  /** Opens the payout run of an estate ticket and selects it; the wizard follows. */
+  openEstatePhase2: (runId: string) => Promise<OpenEstatePhase2Response>;
+  /** Runs the failed evidence query of a run again. */
+  rerunEvidence: (runId: string) => Promise<RerunEvidenceResponse>;
   analyzeVision: (runId: string, request: VisionAnalyzeRequest) => Promise<VisionResult>;
   confirmVision: (runId: string, taskId: string, fields: VisionOcrFields) => Promise<VisionResult>;
 
@@ -333,6 +339,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [loadTickets, selectRun],
   );
 
+  const openEstatePhase2 = useCallback(
+    async (runId: string): Promise<OpenEstatePhase2Response> => {
+      if (!runId) throw noRunSelected();
+      const response = await apiClient.openEstatePhase2(runId, personaRef.current.id);
+      void loadTickets(true);
+      selectRun(response.childRunId);
+      return response;
+    },
+    [loadTickets, selectRun],
+  );
+  const rerunEvidence = useCallback(
+    async (runId: string): Promise<RerunEvidenceResponse> => {
+      if (!runId) throw noRunSelected();
+      const response = await apiClient.rerunEvidence(runId, personaRef.current.id);
+      if (activeRunIdRef.current === runId) void refreshRun(true);
+      void loadTickets(true);
+      return response;
+    },
+    [refreshRun, loadTickets],
+  );
   // ---------------------------------------------------------------- OCR (O8)
   const analyzeVision = useCallback(
     async (runId: string, request: VisionAnalyzeRequest): Promise<VisionResult> => {
@@ -378,6 +404,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       resetSandbox,
       submitDecision,
       escalateToPb3,
+      openEstatePhase2,
+      rerunEvidence,
       analyzeVision,
       confirmVision,
       handoffTokenByRun,
@@ -407,6 +435,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       resetSandbox,
       submitDecision,
       escalateToPb3,
+      openEstatePhase2,
+      rerunEvidence,
       analyzeVision,
       confirmVision,
       handoffTokenByRun,

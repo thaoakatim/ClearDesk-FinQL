@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { RunDetailResponse } from '@shared/types';
 import { ShieldCheck } from 'lucide-react';
 import { buildOptions } from '@client/components/case/ApprovalBar';
@@ -7,6 +8,8 @@ import { PolicyCard } from '@client/components/case/PolicyCard';
 import { SagaProgressCard } from '@client/components/case/SagaProgressCard';
 import { Card } from '@client/components/ui';
 import { useWorkspace } from '@client/context/workspace-context';
+import { estatePhase2Child, permissionLock } from '@client/lib/run-rules';
+import { notifyApiError, toApiError } from '@client/lib/api-error';
 import { useNavigation } from '@client/navigation/navigation-context';
 import { useWizardAction, useWizardGuard } from '../../wizard-controls';
 import { DecisionFeedback } from './DecisionFeedback';
@@ -21,20 +24,21 @@ const SYNC_REASON = 'Đang đồng bộ trạng thái Saga Pha 1 từ máy chủ
  * released the documents (or Phase 2 is already open) the primary action moves to step 3 locally; there is no endpoint.
  */
 export function HoldStep({ detail }: { detail: RunDetailResponse }) {
-  const { actorRole } = useWorkspace();
-  const { goNext, closeWizard } = useNavigation();
+  const { actorRole, openEstatePhase2 } = useWorkspace();
+  const { goNext, closeWizard, openRun } = useNavigation();
   const decision = useDecision(detail.run.run_id);
 
   const options = buildOptions(detail, actorRole);
   const approve = options.find((o) => o.decision === 'APPROVED') ?? null;
   const reject = options.find((o) => o.decision === 'REJECTED') ?? null;
-  const state = deriveHoldAction(detail, approve);
+  const state = deriveHoldAction(detail, approve, permissionLock(actorRole, 'OPEN_ESTATE_PHASE2'));
 
   const sagaRunning = isSagaRunning(detail);
   const sending = decision.sending !== null;
   // The response arrived but the run detail has not caught up yet: do not offer the approval a second time.
   const awaitingSync = state.kind === 'APPROVE' && decision.result !== null;
-  const loading = decision.sending === 'APPROVED' || sagaRunning || awaitingSync;
+  const [openingPhase2, setOpeningPhase2] = useState(false);
+  const loading = decision.sending === 'APPROVED' || sagaRunning || awaitingSync || openingPhase2;
   const disabled = state.disabled || awaitingSync;
   const reason = awaitingSync ? SYNC_REASON : state.reason;
 
@@ -47,9 +51,21 @@ export function HoldStep({ detail }: { detail: RunDetailResponse }) {
     canGoBack: !sending && !sagaRunning,
     onClick: () => {
       switch (state.kind) {
-        case 'PHASE1_DONE':
         case 'PHASE2_OPEN':
           goNext();
+          return;
+        case 'GO_PHASE2_CHILD': {
+          const child = estatePhase2Child(detail);
+          if (child) openRun(child.run_id, 'estate-notary');
+          return;
+        }
+        case 'OPEN_PHASE2':
+          // The server opens one payout run per ticket (a second click returns the same one) and the workspace
+          // selects it; the wizard follows the selected run and lands on the notarized-agreement step.
+          setOpeningPhase2(true);
+          void openEstatePhase2(detail.run.run_id)
+            .catch((err: unknown) => notifyApiError(toApiError(err), 'Không mở được bước chi trả thừa kế'))
+            .finally(() => setOpeningPhase2(false));
           return;
         case 'REJECTED':
           closeWizard();
@@ -83,6 +99,12 @@ export function HoldStep({ detail }: { detail: RunDetailResponse }) {
           Saga Step 4, sau khi Step 1–3 SUCCEEDED. Nếu một bước lỗi, hệ thống hoàn nguyên theo thứ tự ngược và không phát
           hành văn bản nào.
         </p>
+        {(state.kind === 'OPEN_PHASE2' || state.kind === 'GO_PHASE2_CHILD') && (
+          <p role="note" className="rounded-xl border border-info-border bg-info-bg px-3 py-2 text-info-text">
+            Việc tạm khóa ví đã xong. Bước chi trả thừa kế được xử lý trong một ticket riêng, liên kết với ticket này: cần
+            văn bản công chứng, HTKH tuyến dưới trình và Hội sở ký duyệt.
+          </p>
+        )}
         {state.kind === 'PHASE2_OPEN' && !phase1Done && (
           <p role="note" className="rounded-xl border border-info-border bg-info-bg px-3 py-2 text-info-text">
             Văn bản công chứng đã được xác nhận nên hồ sơ đang ở Pha 2. Pha 1 chưa chạy trên run này; bạn có thể tiếp tục

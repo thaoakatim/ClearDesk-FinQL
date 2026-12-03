@@ -50,6 +50,7 @@ interface DetailOptions {
   outbox?: EstateOutboxEntry[];
   auditLogs?: AuditLog[];
   withHandoff?: boolean;
+  triggerSource?: string;
 }
 
 function makeDetail(playbook: PlaybookType, opts: DetailOptions = {}): RunDetailResponse {
@@ -71,7 +72,7 @@ function makeDetail(playbook: PlaybookType, opts: DetailOptions = {}): RunDetail
     session_id: 'S1',
     ticket_id: 'TCK-1',
     playbook_type: playbook,
-    trigger_source: 'TEST',
+    trigger_source: opts.triggerSource ?? 'TEST',
     initiated_role: 'CSKH_TIER1',
     status: opts.status ?? 'WAITING_HUMAN',
     parent_run_id: null,
@@ -395,6 +396,11 @@ describe('deriveInitialStep', () => {
 
   describe('PB4', () => {
     const deathConfirmed = vision('PB4_DEATH_CERT', 'CONFIRMED');
+    it('the run opened for the payout step starts at the notarized agreement, before any OCR', () => {
+      expect(deriveInitialStep(PB4, makeDetail(PB4, { triggerSource: 'ESTATE_PHASE2' }))).toBe(2);
+      const submitted = makeDetail(PB4, { triggerSource: 'ESTATE_PHASE2', approvals: [approval('SUBMIT_TO_HQ_LEGAL')] });
+      expect(deriveInitialStep(PB4, submitted)).toBe(3);
+    });
     const phase1Saga = [
       sagaStep(1, 'SUCCEEDED', 'FREEZE_ESTATE_HOLD'),
       sagaStep(2, 'SUCCEEDED', 'SUSPEND_AUTO_DEBITS_GROUP_2_3'),
