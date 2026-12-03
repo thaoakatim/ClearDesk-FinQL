@@ -3,6 +3,8 @@ import type {
   ApproveRunRequest,
   AuditVerifyResponse,
   ApproveRunResponse,
+  CloseRunRequest,
+  CloseRunResponse,
   ConfirmTraceTargetResponse,
   CopilotChatAcceptedResponse,
   CreateTicketRequest,
@@ -193,6 +195,10 @@ export const apiClient = {
 
   approveRun(runId: string, payload: ApproveRunRequest, personaId: string): Promise<ApproveRunResponse> {
     return request(`/runs/${seg(runId)}/approve`, { method: 'POST', body: payload, personaId });
+  },
+
+  closeRun(runId: string, payload: CloseRunRequest, personaId: string): Promise<CloseRunResponse> {
+    return request(`/runs/${seg(runId)}/close`, { method: 'POST', body: payload, personaId });
   },
 
   escalateScam(runId: string, payload: Partial<EscalateScamRequest>, personaId: string): Promise<EscalateScamResponse> {

@@ -7,6 +7,7 @@ import { severityBadge, ticketStatusMeta } from './hub-logic';
 
 export interface TicketRowProps {
   ticket: TicketListItem;
+  isDraft?: boolean;
   onOpen: () => void;
 }
 
@@ -14,7 +15,7 @@ export interface TicketRowProps {
  * One ticket in a list (RecentTicketsPanel and matching search results): title on top across the full row width so
  * narrow 3:7 columns on 1024px stay readable, with severity, status, workflow name and ticket code underneath.
  */
-export function TicketRow({ ticket, onOpen }: TicketRowProps) {
+export function TicketRow({ ticket, isDraft = false, onOpen }: TicketRowProps) {
   const severity = severityBadge(ticket.severity);
   const status = ticketStatusMeta(ticket.status);
   return (
@@ -37,6 +38,11 @@ export function TicketRow({ ticket, onOpen }: TicketRowProps) {
         <Pill tone={status.tone} className="shrink-0">
           {status.label}
         </Pill>
+        {isDraft && ticket.status !== 'RESOLVED' && (
+          <Pill tone="brand" className="shrink-0">
+            Bản nháp
+          </Pill>
+        )}
         <span className="min-w-0 truncate text-xs text-ink-muted">{PLAYBOOK_NAMES[ticket.playbook_type]}</span>
         <span className="ml-auto shrink-0 font-mono text-[11px] text-ink-disabled">{ticket.ticket_id}</span>
       </div>

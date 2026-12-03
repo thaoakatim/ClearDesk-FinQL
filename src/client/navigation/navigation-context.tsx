@@ -1,7 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PlaybookType, RunDetailResponse, ScenarioId } from '@shared/types';
 import { useWorkspace } from '@client/context/workspace-context';
+import { apiClient } from '@client/lib/api-client';
+import { notifyApiError, toApiError } from '@client/lib/api-error';
+import { getOrCreateDemoSessionId } from '@client/lib/session';
 import { deriveInitialStep } from './derive-initial-step';
+import { removeDraftByRunId, savePlaybookDraft } from './draft-store';
 import { clampStepIndex, getSteps, indexOfStep, type PlaybookStep } from './playbook-steps';
 
 export { deriveInitialStep } from './derive-initial-step';
@@ -59,6 +63,10 @@ interface NavigationContextValue {
   /** Leaves the wizard now when nothing is unsaved, else opens the exit modal. */
   requestExit: () => void;
   confirmExit: () => void;
+  /** Saves at most 1 draft for the active playbook and exits to Hub. */
+  saveDraftAndExit: () => void;
+  /** Cancels/closes the active session on the server and exits to Hub. */
+  cancelSessionAndExit: () => Promise<void>;
   cancelExit: () => void;
   /** Leaves the wizard without asking (for a finished workflow, e.g. "Hoàn tất & Về Trang chủ"). */
   closeWizard: () => void;
@@ -82,7 +90,9 @@ interface PendingOpen {
 }
 
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const { tickets, activeRunId, activeRunDetail, runError, selectRun, clearActiveRun, injectScenario } = useWorkspace();
+  const { persona, tickets, activeRunId, activeRunDetail, runError, selectRun, clearActiveRun, injectScenario, reloadTickets } =
+    useWorkspace();
+  const sessionId = getOrCreateDemoSessionId();
 
   const [hubTab, setHubTabState] = useState<HubTab>('HOME');
   const [wizard, setWizard] = useState<WizardState | null>(null);
@@ -129,6 +139,41 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     setExitModalOpen(false);
     setHubTabState('HOME');
   }, []);
+
+  const closeWizard = useCallback(() => {
+    if (wizard?.runId) {
+      removeDraftByRunId(sessionId, wizard.runId);
+      void reloadTickets();
+    }
+    leave();
+  }, [wizard, sessionId, reloadTickets, leave]);
+
+  const saveDraftAndExit = useCallback(() => {
+    if (wizard?.runId) {
+      savePlaybookDraft(sessionId, wizard.playbook, {
+        runId: wizard.runId,
+        stepIndex: wizard.stepIndex,
+        savedAt: new Date().toISOString(),
+      });
+      void reloadTickets();
+    }
+    leave();
+  }, [wizard, sessionId, reloadTickets, leave]);
+
+  const cancelSessionAndExit = useCallback(async () => {
+    if (wizard?.runId) {
+      try {
+        await apiClient.closeRun(wizard.runId, { outcome: 'CANCELLED_DRAFT' }, persona.id);
+      } catch (err) {
+        notifyApiError(toApiError(err), 'Không hủy được phiên làm việc');
+        return;
+      }
+      removeDraftByRunId(sessionId, wizard.runId);
+      clearActiveRun();
+      void reloadTickets();
+    }
+    leave();
+  }, [wizard, persona.id, sessionId, clearActiveRun, reloadTickets, leave]);
 
   const setHubTab = useCallback((tab: HubTab) => setHubTabState(tab), []);
   const openTraceScreen = useCallback(() => setTraceScreenOpen(true), []);
@@ -208,9 +253,15 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
   const requestExit = useCallback(() => {
     if (!wizard) return;
-    if (guardRef.current()) setExitModalOpen(true);
+    const runOpen =
+      activeRunDetail !== null &&
+      activeRunDetail.run.run_id === wizard.runId &&
+      activeRunDetail.run.status !== 'COMPLETED' &&
+      activeRunDetail.run.status !== 'ROLLED_BACK' &&
+      activeRunDetail.run.status !== 'EXECUTING_SAGA';
+    if (guardRef.current() || runOpen) setExitModalOpen(true);
     else leave();
-  }, [wizard, leave]);
+  }, [wizard, activeRunDetail, leave]);
 
   const goBack = useCallback(() => {
     if (!wizard) return;
@@ -255,8 +306,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setStepIndex,
       requestExit,
       confirmExit: leave,
+      saveDraftAndExit,
+      cancelSessionAndExit,
       cancelExit,
-      closeWizard: leave,
+      closeWizard,
       registerExitGuard,
     }),
     [
@@ -280,7 +333,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setStepIndex,
       requestExit,
       leave,
+      saveDraftAndExit,
+      cancelSessionAndExit,
       cancelExit,
+      closeWizard,
       registerExitGuard,
     ],
   );

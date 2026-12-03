@@ -16,6 +16,7 @@ import type {
   Ticket,
   TicketChannel,
   TicketSeverity,
+  TicketStatus,
 } from './workflow';
 
 /**
@@ -399,6 +400,21 @@ export type SseEvent =
   | { type: 'audit.appended'; payload: AuditLog }
   /** Sent to every open stream right before a graceful shutdown closes it (H7). */
   | { type: 'server.shutdown'; payload: { reason: string } };
+
+export type CloseRunOutcome = 'RESOLVED_NO_ISSUE' | 'CANNOT_COMPLETE' | 'CANCELLED_DRAFT';
+
+export interface CloseRunRequest {
+  outcome: CloseRunOutcome;
+  note?: string;
+}
+
+export interface CloseRunResponse {
+  runId: string;
+  status: RunStatus;
+  ticketStatus: TicketStatus;
+  outcome: CloseRunOutcome;
+  deduplicated: boolean;
+}
 
 export interface ApiErrorResponse {
   error: {

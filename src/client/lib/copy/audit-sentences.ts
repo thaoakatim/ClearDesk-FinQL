@@ -238,6 +238,22 @@ const BUILDERS: Readonly<Record<string, Builder>> = {
     );
   },
 
+  CASE_CLOSED: (log, d) => {
+    const outcome = str(d, 'outcome');
+    const note = str(d, 'note');
+    const reason =
+      outcome === 'RESOLVED_NO_ISSUE'
+        ? 'đánh dấu hoàn thành do không phát hiện vấn đề hoặc không cần tra soát thêm'
+        : outcome === 'CANCELLED_DRAFT'
+          ? 'hủy phiên làm việc chưa hoàn tất'
+          : 'đánh dấu hoàn thành do không thể tiếp tục tra soát';
+    return sentence(
+      'Đóng phiên làm việc',
+      `${auditActorName(log)} đã ${reason}${note ? `: ${note}` : '.'}`,
+      outcome === 'CANCELLED_DRAFT' ? 'warning' : 'success',
+    );
+  },
+
   /* ---- trace target confirmation */
   TRACE_TARGET_CONFIRMED: (_log, d) => {
     const who = str(d, 'actor_id');
