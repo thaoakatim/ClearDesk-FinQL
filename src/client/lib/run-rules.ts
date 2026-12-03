@@ -2,6 +2,7 @@ import type {
   ActorRole,
   Approval,
   ApproveRunRequest,
+  ChildRunSummary,
   EstateObligationCategory,
   EstateOutboxKind,
   OcrMode,
@@ -11,6 +12,7 @@ import type {
   VisionResult,
   VisionTarget,
 } from '@shared/types';
+import { ESTATE_PHASE2_TRIGGER } from '@shared/types';
 import { can, PERMISSION_MATRIX, type PermissionAction } from '@shared/permissions';
 
 /**
@@ -25,12 +27,32 @@ export function approvalIdempotencyKey(runId: string, decision: ApprovalDecision
   return `approve:${runId}:${decision}`;
 }
 
-/** Same rule as the server: Phase 2 iff the run has a CONFIRMED notarized agreement (PB4_NOTARIZED). */
+/**
+ * Same rule as the server (`evaluateRunPolicy`): Phase 2 iff the run is the Phase 2 child run
+ * (`trigger_source = ESTATE_PHASE2`) or has a CONFIRMED notarized agreement (PB4_NOTARIZED).
+ */
 export function isEstatePhase2(detail: RunDetailResponse): boolean {
+  if (detail.run.playbook_type !== 'PLAYBOOK_4_ESTATE') return false;
   return (
-    detail.run.playbook_type === 'PLAYBOOK_4_ESTATE' &&
+    detail.run.trigger_source === ESTATE_PHASE2_TRIGGER ||
     (detail.visionResults ?? []).some((v) => v.target === 'PB4_NOTARIZED' && v.status === 'CONFIRMED')
   );
+}
+
+/** A PB4 Phase 1 run that executed the hold and finished: the next step is opening its Phase 2 run. */
+export function canOpenEstatePhase2(detail: RunDetailResponse): boolean {
+  return (
+    detail.run.playbook_type === 'PLAYBOOK_4_ESTATE' &&
+    detail.run.status === 'COMPLETED' &&
+    detail.run.parent_run_id === null &&
+    !isEstatePhase2(detail) &&
+    detail.sagaSteps.some((s) => s.step_index === 1 && s.action_name === 'FREEZE_ESTATE_HOLD' && s.status === 'SUCCEEDED')
+  );
+}
+
+/** The Phase 2 child run already opened from this run, if any. */
+export function estatePhase2Child(detail: RunDetailResponse): ChildRunSummary | null {
+  return (detail.childRuns ?? []).find((c) => c.trigger_source === ESTATE_PHASE2_TRIGGER) ?? null;
 }
 
 export function approveActionFor(playbook: PlaybookType, estatePhase2: boolean): PermissionAction {

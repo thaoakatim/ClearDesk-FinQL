@@ -1,5 +1,6 @@
 import type {
   ActorSwitchResponse,
+  AuditVerifyResponse,
   ApproveRunRequest,
   ApproveRunResponse,
   CopilotChatAcceptedResponse,
@@ -9,6 +10,8 @@ import type {
   HandoffCheckPhoneResponse,
   HandoffVerifyRequest,
   ListTicketsResponse,
+  OpenEstatePhase2Response,
+  RerunEvidenceResponse,
   RunDetailResponse,
   ScenarioId,
   Task,
@@ -175,6 +178,18 @@ export const apiClient = {
 
   escalateScam(runId: string, payload: Partial<EscalateScamRequest>, personaId: string): Promise<EscalateScamResponse> {
     return request(`/runs/${seg(runId)}/escalate-scam`, { method: 'POST', body: payload, personaId });
+  },
+
+  openEstatePhase2(runId: string, personaId: string): Promise<OpenEstatePhase2Response> {
+    return request(`/runs/${seg(runId)}/estate-phase2`, { method: 'POST', personaId });
+  },
+
+  rerunEvidence(runId: string, personaId: string): Promise<RerunEvidenceResponse> {
+    return request(`/runs/${seg(runId)}/rerun-evidence`, { method: 'POST', personaId });
+  },
+
+  verifyAudit(personaId: string): Promise<AuditVerifyResponse> {
+    return request('/audit/verify', { personaId });
   },
 
   /** H14-e: must carry the OUTGOING persona; the body names the incoming one. */

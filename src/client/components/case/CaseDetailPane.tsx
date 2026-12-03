@@ -8,6 +8,7 @@ import { describeApiError } from '@client/lib/api-error';
 import { ApprovalBar } from './ApprovalBar';
 import { DecisionBriefCard } from './DecisionBriefCard';
 import { EscalationCard } from './EscalationCard';
+import { EvidenceRerunCard } from './EvidenceRerunCard';
 import { PolicyCard } from './PolicyCard';
 import { RunHeaderCard } from './RunHeaderCard';
 import { SagaProgressCard } from './SagaProgressCard';
@@ -38,6 +39,7 @@ function CaseDetailContent({ detail }: { detail: RunDetailResponse }) {
       <RunHeaderCard detail={detail} />
       <DecisionBriefCard ticket={detail.ticket} />
       {detail.policyEvaluation && <PolicyCard policy={detail.policyEvaluation} />}
+      <EvidenceRerunCard detail={detail} />
       <EscalationCard detail={detail} />
 
       {run.playbook_type === 'PLAYBOOK_1_CONSOLIDATION' && <ConsolidationView detail={detail} />}

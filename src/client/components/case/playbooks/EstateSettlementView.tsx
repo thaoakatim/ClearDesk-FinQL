@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { RunDetailResponse, VisionTarget } from '@shared/types';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { EstateAdvisoryCard } from '@client/components/case/estate/EstateAdvisoryCard';
+import { EstatePhase2Card } from '@client/components/case/estate/EstatePhase2Card';
 import { EstateSettlementTable } from '@client/components/case/estate/EstateSettlementTable';
 import { OutboxList } from '@client/components/case/estate/OutboxList';
 import { VisionOcrPanel } from '@client/components/case/ocr/VisionOcrPanel';
@@ -26,10 +27,11 @@ const DOCUMENTS: Array<{ target: VisionTarget; tab: string; title: string; descr
 
 /** PB4 Thừa kế Tài sản Ví (F7 + O8): phase, OCR of both documents, settlement table, advisory, Outbox. */
 export function EstateSettlementView({ detail }: { detail: RunDetailResponse }) {
-  const [activeTarget, setActiveTarget] = useState<VisionTarget>(() =>
-    visionResultsFor(detail, 'PB4_DEATH_CERT').some((v) => v.status === 'CONFIRMED') ? 'PB4_NOTARIZED' : 'PB4_DEATH_CERT',
-  );
   const phase2 = isEstatePhase2(detail);
+  const [activeTarget, setActiveTarget] = useState<VisionTarget>(() =>
+    phase2 || visionResultsFor(detail, 'PB4_DEATH_CERT').some((v) => v.status === 'CONFIRMED') ? 'PB4_NOTARIZED' : 'PB4_DEATH_CERT',
+  );
+  const notarizedConfirmed = visionResultsFor(detail, 'PB4_NOTARIZED').some((v) => v.status === 'CONFIRMED');
   const plan = detail.policyEvaluation?.estateSettlement;
   const outbox = detail.outbox ?? [];
 
@@ -45,10 +47,14 @@ export function EstateSettlementView({ detail }: { detail: RunDetailResponse }) 
         </div>
         <p className="text-slate-300">
           {phase2
-            ? 'Đã có văn bản công chứng được nhân viên xác nhận. Quy trình maker-checker: HTKH Tier 1 trình Hội sở → Pháp chế Tier 2 ký duyệt giải ngân (không thể hoàn tác).'
+            ? notarizedConfirmed
+              ? 'Đã có văn bản công chứng được nhân viên xác nhận. Quy trình maker-checker: HTKH Tier 1 trình Hội sở → Pháp chế Tier 2 ký duyệt giải ngân (không thể hoàn tác).'
+              : 'Run Pha 2: tải Văn bản thỏa thuận phân chia di sản đã công chứng, kiểm tra các trường OCR và bấm Xác nhận trước khi trình Hội sở.'
             : 'Phong tỏa có thể hoàn nguyên (SUSPENDED_ESTATE); văn bản chính thức chỉ phát hành ở Saga Step 4 sau khi Step 1–3 thành công.'}
         </p>
       </div>
+
+      <EstatePhase2Card detail={detail} />
 
       <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-1">
         <div role="tablist" aria-label="Giấy tờ thừa kế" className="grid grid-cols-2 gap-1">

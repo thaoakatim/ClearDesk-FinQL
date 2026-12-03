@@ -1,5 +1,5 @@
 import type { RunDetailResponse } from '@shared/types';
-import { CornerUpLeft, GitBranch, Radio } from 'lucide-react';
+import { ArrowUpRight, CornerUpLeft, GitBranch, History, Radio, RotateCcw } from 'lucide-react';
 import { useWorkspace } from '@client/context/workspace-context';
 import { formatDateTime } from '@client/lib/format';
 import { PLAYBOOK_LABELS, RUN_STATUS_LABELS } from '@client/lib/run-rules';
@@ -51,6 +51,39 @@ export function RunHeaderCard({ detail }: { detail: RunDetailResponse }) {
       <div className="font-mono text-[10px] text-slate-500">
         {ticket.ticket_id} · trigger {run.trigger_source} · {formatDateTime(run.created_at)}
       </div>
+
+      {run.status === 'ROLLED_BACK' && (
+        <div className="rounded border border-amber-700/60 bg-amber-950/30 px-2.5 py-2 text-xs text-amber-100 space-y-1.5">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <RotateCcw className="h-3.5 w-3.5 text-amber-300" />
+            Saga đã hoàn nguyên — mọi thay đổi trên ví đã được trả về như cũ.
+          </div>
+          {detail.retryRun ? (
+            <button
+              type="button"
+              onClick={() => selectRun(detail.retryRun!.run_id)}
+              className="flex w-full items-center gap-1.5 rounded border border-amber-600/60 bg-slate-950/60 px-2.5 py-1.5 text-left hover:border-amber-400"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5 text-amber-300" />
+              Lượt chạy lại: <span className="font-mono text-amber-200">{detail.retryRun.run_id}</span>
+              <span className="text-slate-400">({detail.retryRun.status}) — bấm để mở và duyệt lại</span>
+            </button>
+          ) : (
+            <div className="text-amber-200/80">Đang mở lượt chạy lại cho ticket…</div>
+          )}
+        </div>
+      )}
+
+      {run.retry_of_run_id && (
+        <button
+          type="button"
+          onClick={() => selectRun(run.retry_of_run_id!)}
+          className="flex w-full items-center gap-1.5 rounded border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-left text-xs text-slate-200 hover:border-amber-500"
+        >
+          <History className="h-3.5 w-3.5 text-amber-300" />
+          Lượt trước (đã hoàn nguyên): <span className="font-mono text-amber-200">{run.retry_of_run_id}</span>
+        </button>
+      )}
 
       {parentRunId && (
         <button

@@ -3,6 +3,7 @@ import { personaDisplayName } from '@shared/personas';
 import { useWorkspace } from '@client/context/workspace-context';
 import { SkeletonCard } from '@client/components/common/Skeleton';
 import { formatTime } from '@client/lib/format';
+import { AuditChainBadge } from './AuditChainBadge';
 import { auditActionLabel, auditDetailLine, auditTone, type AuditTone } from './audit-format';
 
 const AUDIT_TONE_STYLES: Record<AuditTone, string> = {
@@ -31,7 +32,7 @@ function taskStatusClass(status: TaskStatus): string {
 }
 
 export function TasksAuditTab() {
-  const { activeRunId, activeRunDetail } = useWorkspace();
+  const { activeRunId, activeRunDetail, persona } = useWorkspace();
   if (!activeRunId) {
     return <div className="text-xs text-slate-400">Chọn một run để xem Tasks và Audit Hash-Chain.</div>;
   }
@@ -66,7 +67,10 @@ export function TasksAuditTab() {
       </div>
 
       <div>
-        <div className="font-semibold text-slate-200 mb-1.5">Audit Hash-Chain ({activeRunDetail.auditLogs.length})</div>
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold text-slate-200">Audit Hash-Chain ({activeRunDetail.auditLogs.length})</span>
+          <AuditChainBadge personaId={persona.id} auditCount={activeRunDetail.auditLogs.length} />
+        </div>
         <div className="space-y-1.5">
           {activeRunDetail.auditLogs.map((log) => {
             const tone = auditTone(log.action);
