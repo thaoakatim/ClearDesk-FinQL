@@ -9,6 +9,7 @@ import { PLAYBOOK_LABELS, useNavigation } from '@client/navigation/navigation-co
 import { resolveActionBar, type WizardRunState } from './action-bar-state';
 import { CaseBriefDock } from './CaseBriefDock';
 import { CopilotDrawer } from './CopilotDrawer';
+import { RunNotices } from './RunNotices';
 import { renderStepBody } from './step-registry';
 import { UnsavedExitModal } from './UnsavedExitModal';
 import { WizardActionBar } from './WizardActionBar';
@@ -141,6 +142,7 @@ export function StepWizardShell() {
         </div>
       </main>
 
+      <RunNotices detail={wizardDetail} />
       <WizardActionBar model={bar} onBack={goBack} onPrimary={handlePrimary} />
 
       <CaseBriefDock runId={wizard.runId} playbook={wizard.playbook} detail={wizardDetail} />
