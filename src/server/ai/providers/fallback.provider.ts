@@ -141,7 +141,7 @@ export class FallbackAiProvider implements IAiProvider {
           { fullName: 'Võ Minh Khôi', nationalId: '079192001202', sharePercent: 40 },
         ],
         visualAnomalyScore: 6,
-        notes: 'Văn bản thỏa thuận phân chia di sản đã công chứng, đọc đủ ngày niêm yết, ngày công chứng và tỷ lệ hưởng (Fallback pre-computed OCR).',
+        notes: 'Văn bản thỏa thuận phân chia di sản đã công chứng, đọc đủ ngày niêm yết, ngày công chứng và tỷ lệ hưởng (đọc ở chế độ dự phòng).',
       } as T;
     }
     if (
@@ -156,7 +156,7 @@ export class FallbackAiProvider implements IAiProvider {
         subjectRef: 'CIF-ESTATE-001',
         deathDate: '2026-11-18',
         visualAnomalyScore: 8,
-        notes: 'Giấy chứng tử mẫu đọc được đầy đủ trường bắt buộc (Fallback pre-computed OCR).',
+        notes: 'Giấy chứng tử mẫu đọc được đầy đủ trường bắt buộc (đọc ở chế độ dự phòng).',
       } as T;
     }
     const isNapasTimeout = lowerPrompt.includes('napas');
@@ -165,8 +165,8 @@ export class FallbackAiProvider implements IAiProvider {
       claimedAmountVnd: isNapasTimeout ? 320000 : 500000,
       visualAnomalyScore: isNapasTimeout ? 12 : 84,
       notes: isNapasTimeout
-        ? 'Biên lai hợp lệ cần đối chiếu cổng NAPAS (Fallback OCR).'
-        : 'Nghi vấn chỉnh sửa font số tiền & mã giao dịch (Fallback OCR) — tiếp tục kiểm chứng Sổ cái FinQL.',
+        ? 'Biên lai hợp lệ cần đối chiếu cổng NAPAS (đọc ở chế độ dự phòng).'
+        : 'Nghi vấn chỉnh sửa phông chữ ở số tiền & mã giao dịch (đọc ở chế độ dự phòng) — tiếp tục đối chiếu sổ cái.',
     } as T;
   }
 

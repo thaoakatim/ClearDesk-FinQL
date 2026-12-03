@@ -92,7 +92,7 @@ function parseShare(value: string): number {
   return normalized === '' ? Number.NaN : Number(normalized);
 }
 
-const MASKED_MESSAGE = 'Giá trị đang bị che (Mask-on-Read) — hãy nhập lại giá trị đầy đủ từ giấy tờ gốc.';
+const MASKED_MESSAGE = 'Giá trị đang bị che — hãy nhập lại giá trị đầy đủ từ giấy tờ gốc.';
 const EDITED_MASK_MESSAGE =
   'CCCD đang bị che đã bị sửa dở — giữ nguyên giá trị che hoặc nhập lại đầy đủ 9 / 12 chữ số từ giấy tờ gốc.';
 
@@ -140,7 +140,7 @@ export function checkDraft(draft: OcrDraft, ticketSubjectRef: string, original?:
       errors.subjectRef = 'Nhập mã hồ sơ người mất (ví dụ mã CIF trên giấy tờ).';
     } else if (trimmed !== ticketSubjectRef) {
       warnings.push(
-        `Mã hồ sơ "${trimmed}" khác mã của ticket (${ticketSubjectRef}); máy chủ sẽ từ chối với ERR_OCR_SUBJECT_MISMATCH.`,
+        `Mã hồ sơ "${trimmed}" khác mã của ticket (${ticketSubjectRef}); hệ thống sẽ từ chối khi xác nhận.`,
       );
     }
   };
@@ -178,7 +178,7 @@ export function checkDraft(draft: OcrDraft, ticketSubjectRef: string, original?:
       });
       if (draft.heirs.length > 0 && Math.abs(total - 100) > 0.001) {
         warnings.push(
-          `Tổng tỷ lệ hưởng là ${total.toLocaleString('vi-VN')}% (khác 100%): Policy Pha 2 sẽ chặn với ERR_LEGAL_SHARE_MISMATCH.`,
+          `Tổng tỷ lệ hưởng là ${total.toLocaleString('vi-VN')}% (khác 100%): quy định chia thừa kế sẽ chặn khi xét duyệt.`,
         );
       }
       break;

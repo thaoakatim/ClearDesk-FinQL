@@ -182,7 +182,7 @@ describe('PB2 step 2: case and approval action', () => {
 
   it('labels the primary action per case and submits only when everything allows it', () => {
     const ok = resolveApprovalAction(detail(), [approveOption()], 'FAKE_BILL');
-    expect(ok).toMatchObject({ mode: 'APPROVE', label: 'Gửi cảnh báo Fake Bill cho Chủ quán', disabled: false });
+    expect(ok).toMatchObject({ mode: 'APPROVE', label: 'Xác nhận giả mạo & gửi cảnh báo', disabled: false });
     expect(resolveApprovalAction(detail(), [approveOption()], 'RETRY_SETTLEMENT').label).toBe('Duyệt gạch nợ bù cho Chủ quán');
     expect(resolveApprovalAction(detail(), [approveOption()], 'REFUND').label).toBe('Duyệt hoàn tiền cho khách');
   });

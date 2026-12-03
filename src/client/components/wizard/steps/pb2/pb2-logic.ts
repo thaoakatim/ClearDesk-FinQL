@@ -1,7 +1,7 @@
 import type { AuditLog, PolicyEvaluationResult, RunDetailResponse, RunStatus, Transaction3WayResult } from '@shared/types';
 // Relative import on purpose: this module is pure and is also loaded by `tests/client-pb2-steps.test.ts`
 // (server/test tsconfig, which has no `@client/*` path).
-import { findApproval, isReconcilePayload, latestFinqlPayload, visionResultsFor } from '../../../../lib/run-rules';
+import { findApproval, isReconcilePayload, latestFinqlPayload, RUN_STATUS_LABELS, visionResultsFor } from '../../../../lib/run-rules';
 
 /**
  * Pure rules of the three PB2 wizard steps (no React, no DOM). The step components only render what
@@ -75,7 +75,7 @@ export function reconcileCaseOf(recon: Transaction3WayResult | null, policy: Pol
 }
 
 export const APPROVE_LABELS: Readonly<Record<ReconcileCase, string>> = {
-  FAKE_BILL: 'Gửi cảnh báo Fake Bill cho Chủ quán',
+  FAKE_BILL: 'Xác nhận giả mạo & gửi cảnh báo',
   RETRY_SETTLEMENT: 'Duyệt gạch nợ bù cho Chủ quán',
   REFUND: 'Duyệt hoàn tiền cho khách',
   ALREADY_RECONCILED: 'Ký duyệt đối soát',
@@ -83,23 +83,23 @@ export const APPROVE_LABELS: Readonly<Record<ReconcileCase, string>> = {
 };
 
 export const CASE_TITLES: Readonly<Record<ReconcileCase, string>> = {
-  FAKE_BILL: 'Fake Bill · NOT_FOUND_IN_LEDGER',
-  RETRY_SETTLEMENT: 'Kẹt NAPAS · TIMEOUT_68',
-  REFUND: 'NAPAS từ chối · FAILED',
+  FAKE_BILL: 'Giao dịch không có thật',
+  RETRY_SETTLEMENT: 'Ngân hàng (NAPAS) chưa phản hồi',
+  REFUND: 'Ngân hàng từ chối giao dịch',
   ALREADY_RECONCILED: 'Đã đối soát xong',
   UNKNOWN: 'Chưa có kết quả đối soát',
 };
 
 export const CASE_EFFECTS: Readonly<Record<ReconcileCase, string>> = {
   FAKE_BILL:
-    'Không ghi bút toán nào vào Core. Hệ thống chỉ lưu Audit FAKE_BILL_CONFIRMED và gửi cảnh báo kèm bằng chứng Sổ cái cho Chủ quán.',
+    'Không ghi bút toán kế toán. Hệ thống lưu nhật ký xác nhận giao dịch giả mạo và gửi cảnh báo kèm bằng chứng sổ cái cho Chủ quán.',
   RETRY_SETTLEMENT:
-    'Gạch nợ bù cho Chủ quán bằng bút toán RETRY_SETTLEMENT. Bút toán có Idempotency-Key nên không chi trả hai lần.',
+    'Gạch nợ bù cho Chủ quán một lần duy nhất (hệ thống tự chặn chi trả trùng).',
   REFUND:
-    'Hoàn tiền về ví khách hàng bằng bút toán REFUND. Bút toán có Idempotency-Key nên không hoàn tiền hai lần.',
+    'Hoàn tiền về ví khách hàng một lần duy nhất (hệ thống tự chặn hoàn tiền trùng).',
   ALREADY_RECONCILED:
-    'Giao dịch đã được đối soát xong, không còn hành động Core nào để duyệt. Bạn vẫn có thể từ chối để đóng hồ sơ.',
-  UNKNOWN: 'Chưa có kết quả RECONCILE TXN để duyệt. Hãy xác nhận mã giao dịch ở bước trước.',
+    'Giao dịch đã được đối soát xong, không còn bút toán cần xử lý. Bạn vẫn có thể từ chối để đóng hồ sơ.',
+  UNKNOWN: 'Chưa có kết quả đối soát trên sổ cái. Hãy xác nhận mã giao dịch ở bước trước.',
 };
 
 /** Structural subset of `DecisionOption` (ApprovalBar.tsx), so this module stays free of React imports. */
@@ -149,8 +149,8 @@ export function resolveApprovalAction<T extends ApprovalOptionLike>(
   if (status !== 'WAITING_HUMAN') {
     const reason =
       status === 'INVESTIGATING'
-        ? 'Run đang điều tra: chờ kết quả đối soát FinQL và Policy-as-Code'
-        : `Run đang ở trạng thái ${status}; chỉ run WAITING_HUMAN mới nhận quyết định`;
+        ? 'Hồ sơ đang được kiểm tra: chờ kết quả đối soát và rà soát quy định'
+        : `Hồ sơ đang ở trạng thái "${RUN_STATUS_LABELS[status]}" — chỉ hồ sơ đang chờ xử lý mới nhận quyết định`;
     return { mode: 'BLOCKED', label, disabled: true, disabledReason: reason, option: approve };
   }
   if (!approve) {

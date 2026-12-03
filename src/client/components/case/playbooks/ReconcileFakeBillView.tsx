@@ -1,9 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { RunDetailResponse, Transaction3WayRecord, Transaction3WayResult, VisionResult } from '@shared/types';
-import { samplesForTarget } from '@shared/vision-samples';
-import { ArrowRight, Ban, Landmark, ScanSearch, Store, TriangleAlert, Wallet, ZoomIn } from 'lucide-react';
+import { ArrowRight, Ban, Landmark, ScanSearch, Store, TriangleAlert, Wallet } from 'lucide-react';
 import { VisionOcrPanel } from '@client/components/case/ocr/VisionOcrPanel';
-import { Lightbox } from '@client/components/common/Lightbox';
 import { Card, Pill, type PillTone } from '@client/components/ui';
 import { cx } from '@client/lib/cx';
 import { formatVnd } from '@client/lib/format';
@@ -13,42 +11,26 @@ import { isReconcilePayload, latestFinqlPayload, visionResultsFor } from '@clien
 const ANOMALY_HINT_FROM = 70;
 
 /**
- * PB2 step 1: bill OCR. The 1-click samples (`fake-bill-edited`, `napas-timeout-bill`), upload, OCR result
- * and the human confirmation all live in `VisionOcrPanel`; this panel adds a zoomable preview of the samples.
+ * PB2 step 1: bill OCR. Supports stacked card mode or `split` (6:4) one-screen layout.
  */
-export function BillVisionPanel({ detail }: { detail: RunDetailResponse }) {
-  const samples = samplesForTarget('PB2_BILL');
-  const [zoomed, setZoomed] = useState<{ src: string; caption: string } | null>(null);
-
+export function BillVisionPanel({
+  detail,
+  layout = 'card',
+  extraRight,
+}: {
+  detail: RunDetailResponse;
+  layout?: 'card' | 'split';
+  extraRight?: ReactNode;
+}) {
   return (
-    <div className="space-y-3">
-      <VisionOcrPanel
-        detail={detail}
-        target="PB2_BILL"
-        title="Lớp 1 · Đọc ảnh Bill chuyển khoản (OCR)"
-        description="Mã giao dịch đã xác nhận sẽ được đối soát với Sổ cái 3 bên (RECONCILE TXN). Điểm bất thường hình ảnh chỉ là tín hiệu phụ."
-      />
-      {samples.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2" aria-label="Xem trước ảnh mẫu">
-          <span className="type-caption text-ink-muted">Xem cỡ lớn ảnh mẫu:</span>
-          {samples.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              onClick={() => setZoomed({ src: sample.publicPath, caption: sample.label })}
-              aria-label={`Xem ảnh ${sample.label} cỡ lớn`}
-              className="group relative size-12 overflow-hidden rounded-[10px] border border-line bg-subtle transition-momo hover:border-momo-pink-minus1 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-momo-pink-minus1"
-            >
-              <img src={sample.publicPath} alt="" className="h-full w-full object-cover" />
-              <span className="absolute inset-0 hidden items-center justify-center bg-surface/80 group-hover:flex">
-                <ZoomIn className="h-4 w-4 text-momo-pink-plus2" aria-hidden="true" />
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {zoomed && <Lightbox src={zoomed.src} alt={zoomed.caption} onClose={() => setZoomed(null)} />}
-    </div>
+    <VisionOcrPanel
+      detail={detail}
+      target="PB2_BILL"
+      title="Đọc ảnh bill chuyển khoản (OCR)"
+      description="Mã giao dịch đã xác nhận sẽ dùng để đối chiếu sổ cái 3 bên."
+      layout={layout}
+      extraRight={extraRight}
+    />
   );
 }
 
@@ -58,21 +40,21 @@ export function BillVisionPanel({ detail }: { detail: RunDetailResponse }) {
 
 type LedgerTone = Extract<PillTone, 'success' | 'warning' | 'danger' | 'info' | 'neutral'>;
 
-const WALLET_META: Record<Transaction3WayRecord['wallet_ledger_status'], { tone: LedgerTone; note: string }> = {
-  DEBITED: { tone: 'success', note: 'Ví đã trừ tiền khách hàng.' },
-  REFUNDED: { tone: 'info', note: 'Ví đã hoàn tiền cho khách hàng.' },
-  NOT_CHARGED: { tone: 'neutral', note: 'Ví chưa trừ tiền.' },
+const WALLET_META: Record<Transaction3WayRecord['wallet_ledger_status'], { label: string; tone: LedgerTone; note: string }> = {
+  DEBITED: { label: 'Đã trừ tiền ví', tone: 'success', note: 'Ví đã trừ tiền khách hàng.' },
+  REFUNDED: { label: 'Đã hoàn tiền', tone: 'info', note: 'Ví đã hoàn tiền cho khách hàng.' },
+  NOT_CHARGED: { label: 'Chưa trừ tiền', tone: 'neutral', note: 'Ví chưa trừ tiền.' },
 };
 
-const NAPAS_META: Record<Transaction3WayRecord['bank_switch_status'], { tone: LedgerTone; note: string }> = {
-  SETTLED: { tone: 'success', note: 'NAPAS đã quyết toán cho đối tác.' },
-  TIMEOUT_68: { tone: 'warning', note: 'Mã 68: NAPAS chưa phản hồi, tiền có thể vẫn đang chờ quyết toán.' },
-  FAILED: { tone: 'danger', note: 'NAPAS từ chối, tiền sẽ không tới Merchant.' },
+const NAPAS_META: Record<Transaction3WayRecord['bank_switch_status'], { label: string; tone: LedgerTone; note: string }> = {
+  SETTLED: { label: 'Đã quyết toán', tone: 'success', note: 'Ngân hàng đã quyết toán cho đối tác.' },
+  TIMEOUT_68: { label: 'Chưa phản hồi', tone: 'warning', note: 'Ngân hàng chưa phản hồi, tiền có thể đang chờ quyết toán.' },
+  FAILED: { label: 'Từ chối', tone: 'danger', note: 'Ngân hàng từ chối, tiền sẽ không tới cửa hàng.' },
 };
 
-const MERCHANT_META: Record<Transaction3WayRecord['merchant_ack_status'], { tone: LedgerTone; note: string }> = {
-  CONFIRMED: { tone: 'success', note: 'Merchant đã xác nhận nhận tiền.' },
-  UNNOTIFIED: { tone: 'warning', note: 'Merchant chưa nhận được thông báo.' },
+const MERCHANT_META: Record<Transaction3WayRecord['merchant_ack_status'], { label: string; tone: LedgerTone; note: string }> = {
+  CONFIRMED: { label: 'Đã xác nhận', tone: 'success', note: 'Cửa hàng đã xác nhận nhận tiền.' },
+  UNNOTIFIED: { label: 'Chưa nhận thông báo', tone: 'warning', note: 'Cửa hàng chưa nhận được thông báo.' },
 };
 
 const TILE_FRAME: Record<LedgerTone, string> = {
@@ -102,9 +84,7 @@ function LedgerTile({
         <span className="text-momo-pink-plus2">{icon}</span>
         {title}
       </div>
-      <Pill tone={tone} className="font-mono">
-        {status}
-      </Pill>
+      <Pill tone={tone}>{status}</Pill>
       <p className="type-caption text-ink-secondary">{note}</p>
     </Card>
   );
@@ -145,19 +125,18 @@ function AnomalyHint({ result }: { result: VisionResult }) {
         score >= ANOMALY_HINT_FROM ? 'border-warning-border bg-warning-bg text-warning-text' : 'border-line bg-subtle text-ink-secondary',
       )}
     >
-      <Pill tone="neutral">Tín hiệu phụ</Pill>
+      <Pill tone="neutral">Điểm tham khảo</Pill>
       <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
       <span>
-        Điểm bất thường hình ảnh <span className="font-mono font-semibold tabular-nums">{score}/100</span>. Chỉ để tham
-        khảo: kết luận Fake Bill luôn dựa trên Sổ cái, không dựa trên ảnh.
+        Chỉ số bất thường hình ảnh <span className="font-mono font-semibold tabular-nums">{score}/100</span> — chỉ để tham
+        khảo, kết luận luôn dựa trên sổ cái.
       </span>
     </div>
   );
 }
 
 /**
- * PB2 step 2: the 3-way matrix Wallet ledger / NAPAS switch / Merchant ack. The verdict comes only from the ledger
- * (`RECONCILE TXN`); the OCR image score is shown last, as a hint.
+ * PB2 step 2: the 3-way matrix Wallet / NAPAS / Merchant.
  */
 export function ReconcileMatrixPanel({ detail }: { detail: RunDetailResponse }) {
   const recon = latestFinqlPayload(detail, isReconcilePayload) as unknown as Transaction3WayResult | null;
@@ -166,27 +145,26 @@ export function ReconcileMatrixPanel({ detail }: { detail: RunDetailResponse }) 
   const mismatch = (policy?.warnings ?? []).filter((w) => w.code === 'AMOUNT_MISMATCH');
 
   return (
-    <Card className="space-y-3 text-sm" aria-label="Đối chiếu Sổ cái 3 bên">
-      <div className="type-card-label text-ink">Lớp 2 · Đối chiếu Sổ cái 3 bên (Ground Truth)</div>
+    <Card className="space-y-3 text-sm" aria-label="Đối chiếu sổ cái 3 bên">
+      <div className="type-card-label text-ink">Đối chiếu sổ cái 3 bên</div>
 
       {!recon ? (
         <p className="type-caption text-ink-muted">
-          Chưa có kết quả RECONCILE TXN. Hãy xác nhận mã giao dịch ở Lớp 1 để đối soát.
+          Chưa có kết quả đối chiếu. Hãy xác nhận mã giao dịch ở bước trước để kiểm tra.
         </p>
       ) : recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER' ? (
         <>
           <Banner tone="danger" icon={<Ban className="h-4 w-4" aria-hidden="true" />}>
-            <div className="text-[15px] font-bold">100% Fake Bill</div>
+            <div className="text-[15px] font-bold">Giao dịch không có thật</div>
             <div>
               Mã giao dịch <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[12px] font-semibold">{recon.txn_id}</code>{' '}
-              không tồn tại trên Core Ledger.
+              không tồn tại trên sổ cái kế toán.
             </div>
-            <div className="font-mono text-[11px]">NOT_FOUND_IN_LEDGER</div>
           </Banner>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <LedgerTile icon={<Wallet className="h-4 w-4" />} title="Sổ cái Ví" status="NOT_FOUND" tone="danger" note="Không có bút toán cho mã này." />
-            <LedgerTile icon={<Landmark className="h-4 w-4" />} title="Cổng NAPAS" status="NOT_FOUND" tone="danger" note="Không có lệnh chuyển qua cổng thanh toán." />
-            <LedgerTile icon={<Store className="h-4 w-4" />} title="Merchant" status="NOT_FOUND" tone="danger" note="Merchant không ghi nhận khoản thu." />
+            <LedgerTile icon={<Wallet className="h-4 w-4" />} title="Sổ cái Ví" status="Không có dữ liệu" tone="danger" note="Không có bút toán cho mã này." />
+            <LedgerTile icon={<Landmark className="h-4 w-4" />} title="Ngân hàng NAPAS" status="Không có dữ liệu" tone="danger" note="Không có lệnh chuyển qua cổng thanh toán." />
+            <LedgerTile icon={<Store className="h-4 w-4" />} title="Cửa hàng" status="Không có dữ liệu" tone="danger" note="Cửa hàng không ghi nhận khoản thu." />
           </div>
         </>
       ) : (
@@ -195,42 +173,41 @@ export function ReconcileMatrixPanel({ detail }: { detail: RunDetailResponse }) 
             <code className="font-mono font-semibold text-ink">{recon.record.txn_id}</code>
             <span className="font-semibold tabular-nums text-ink">{formatVnd(recon.record.amount_vnd)}</span>
             <span>
-              Merchant <code className="font-mono">{recon.record.merchant_id}</code>
+              Cửa hàng <code className="font-mono">{recon.record.merchant_id}</code>
             </span>
-            {recon.record.error_code && <Pill tone="warning" className="font-mono">{recon.record.error_code}</Pill>}
           </div>
           <div className="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr]">
             <LedgerTile
               icon={<Wallet className="h-4 w-4" />}
               title="Sổ cái Ví"
-              status={recon.record.wallet_ledger_status}
+              status={WALLET_META[recon.record.wallet_ledger_status].label}
               tone={WALLET_META[recon.record.wallet_ledger_status].tone}
               note={WALLET_META[recon.record.wallet_ledger_status].note}
             />
             <ArrowRight className="hidden self-center text-ink-disabled sm:block" size={16} aria-hidden="true" />
             <LedgerTile
               icon={<Landmark className="h-4 w-4" />}
-              title="Cổng NAPAS"
-              status={recon.record.bank_switch_status}
+              title="Ngân hàng NAPAS"
+              status={NAPAS_META[recon.record.bank_switch_status].label}
               tone={NAPAS_META[recon.record.bank_switch_status].tone}
               note={NAPAS_META[recon.record.bank_switch_status].note}
             />
             <ArrowRight className="hidden self-center text-ink-disabled sm:block" size={16} aria-hidden="true" />
             <LedgerTile
               icon={<Store className="h-4 w-4" />}
-              title="Merchant"
-              status={recon.record.merchant_ack_status}
+              title="Cửa hàng"
+              status={MERCHANT_META[recon.record.merchant_ack_status].label}
               tone={MERCHANT_META[recon.record.merchant_ack_status].tone}
               note={MERCHANT_META[recon.record.merchant_ack_status].note}
             />
           </div>
           {recon.record.bank_switch_status === 'TIMEOUT_68' && (
             <Banner tone="warning" icon={<TriangleAlert className="h-4 w-4" aria-hidden="true" />}>
-              <div className="font-semibold">TIMEOUT_68: tiền đã trừ ví nhưng NAPAS chưa phản hồi</div>
+              <div className="font-semibold">Tiền đã trừ ví nhưng ngân hàng (NAPAS) chưa phản hồi</div>
               <div>
-                Hành động đề xuất:{' '}
+                Đề xuất xử lý:{' '}
                 <span className="font-semibold">
-                  {policy?.recommendedAction ?? 'Duyệt gạch nợ bù 1 chạm cho Chủ quán (Idempotent)'}
+                  {policy?.recommendedAction ?? 'Duyệt gạch nợ bù một chạm cho Chủ quán'}
                 </span>
               </div>
             </Banner>
@@ -240,14 +217,14 @@ export function ReconcileMatrixPanel({ detail }: { detail: RunDetailResponse }) 
 
       {mismatch.map((warning) => (
         <Banner key={`${warning.code}:${warning.message}`} tone="warning" icon={<TriangleAlert className="h-4 w-4" aria-hidden="true" />}>
-          <div className="font-mono text-[11px] font-semibold">AMOUNT_MISMATCH</div>
+          <div className="text-[11px] font-semibold">Chênh lệch số tiền</div>
           <div>{warning.message}</div>
         </Banner>
       ))}
 
       {recon?.reconciliationStatus === 'NOT_FOUND_IN_LEDGER' && policy && (
         <p className="type-caption text-ink-secondary">
-          <span className="font-semibold text-ink">Đề xuất của Policy: </span>
+          <span className="font-semibold text-ink">Đề xuất xử lý: </span>
           {policy.recommendedAction}
         </p>
       )}
@@ -257,7 +234,7 @@ export function ReconcileMatrixPanel({ detail }: { detail: RunDetailResponse }) 
   );
 }
 
-/** PB2 Hybrid Forensics: layer 1 OCR of the bill (O8), layer 2 the 3-way ledger reconciliation. */
+/** PB2 Hybrid Forensics: layer 1 OCR of the bill, layer 2 the 3-way ledger reconciliation. */
 export function ReconcileFakeBillView({ detail }: { detail: RunDetailResponse }) {
   return (
     <div className="space-y-3">

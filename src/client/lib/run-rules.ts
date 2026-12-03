@@ -148,9 +148,9 @@ export const VISION_TARGET_LABELS: Readonly<Record<VisionTarget, string>> = {
 };
 
 export const OCR_MODE_LABELS: Readonly<Record<OcrMode, string>> = {
-  SAMPLE_CANNED: 'Ảnh mẫu, kết quả có sẵn',
+  SAMPLE_CANNED: 'Ảnh mẫu có sẵn',
   MODEL: 'AI đọc ảnh',
-  MANUAL_ENTRY: 'Không đọc tự động được, nhập tay',
+  MANUAL_ENTRY: 'Nhập tay thủ công',
 };
 
 export const OBLIGATION_CATEGORY_LABELS: Readonly<Record<EstateObligationCategory, string>> = {
