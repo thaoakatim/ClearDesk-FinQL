@@ -40,6 +40,8 @@ interface NavigationContextValue {
   closeTraceScreen: () => void;
   /** Opens the wizard on the active run of that playbook, else its newest ticket, else without a run. */
   openPlaybook: (playbook: PlaybookType) => void;
+  /** Starts a fresh intake flow on the given playbook without attaching to the active run. */
+  startNewCase: (playbook: PlaybookType) => void;
   /**
    * Opens the wizard on a run once its detail has loaded, at the step derived from its state, or at `stepId` when that screen is given and
    * the playbook has it (the trace's `Mở bước liên quan`).
@@ -80,7 +82,7 @@ interface PendingOpen {
 }
 
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const { tickets, activeRunId, activeRunDetail, runError, selectRun, injectScenario } = useWorkspace();
+  const { tickets, activeRunId, activeRunDetail, runError, selectRun, clearActiveRun, injectScenario } = useWorkspace();
 
   const [hubTab, setHubTabState] = useState<HubTab>('HOME');
   const [wizard, setWizard] = useState<WizardState | null>(null);
@@ -173,6 +175,16 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     [activeRunId, activeRunDetail, tickets, openRun],
   );
 
+  const startNewCase = useCallback(
+    (playbook: PlaybookType) => {
+      clearActiveRun();
+      setPending(null);
+      setExitModalOpen(false);
+      setWizard({ playbook, runId: null, stepIndex: 0 });
+    },
+    [clearActiveRun],
+  );
+
   const startScenario = useCallback(
     async (scenarioId: ScenarioId): Promise<void> => {
       setPending({ runId: null, exceptRunId: activeRunId, stepId: null });
@@ -234,6 +246,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       openTraceScreen,
       closeTraceScreen,
       openPlaybook,
+      startNewCase,
       openRun,
       openTicket,
       startScenario,
@@ -258,6 +271,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       openTraceScreen,
       closeTraceScreen,
       openPlaybook,
+      startNewCase,
       openRun,
       openTicket,
       startScenario,

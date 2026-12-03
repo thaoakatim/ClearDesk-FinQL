@@ -22,7 +22,7 @@ export function RejectControl({ lock, busy, consequence, onConfirm }: RejectCont
     <Card className="type-caption flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="type-card-label text-ink">Không đủ điều kiện xử lý hồ sơ này?</div>
-        <p className="text-ink-muted">{lock ?? 'Từ chối sẽ kết thúc run, không chạy Saga và không thay đổi số dư.'}</p>
+        <p className="text-ink-muted">{lock ?? 'Từ chối sẽ đóng hồ sơ và không thay đổi số dư ví.'}</p>
       </div>
       <Button
         variant="exit"

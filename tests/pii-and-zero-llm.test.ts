@@ -113,4 +113,26 @@ describe('Mask-on-Read & Zero-PII-to-LLM Guards', () => {
     expect(prompt).toContain('REDACTED');
     synthesize.mockRestore();
   });
+
+  it('masks wallet holder_name for Tier 1 while keeping full name for Tier 2', () => {
+    const trail = {
+      rootAccountId: 'ACC-VICTIM-301',
+      depthHops: 2,
+      withinMinutes: 30,
+      edges: [],
+      flaggedAccountIds: ['ACC-MULE-F1'],
+      wallets: [
+        { account_id: 'ACC-VICTIM-301', holder_name: 'Trần Thị Bình', phone: '0901234789' },
+        { account_id: 'ACC-MULE-F1', holder_name: 'Nguyễn An', phone: '0912345678' },
+      ],
+    };
+    const tier1 = applyRbacPiiMask(trail, 'CSKH_TIER1');
+    expect(tier1.wallets[0].holder_name).toBe('Trần T** B**');
+    expect(tier1.wallets[0].phone).toBe('090****789');
+    expect(tier1.wallets[1].holder_name).toBe('Nguyễn A**');
+
+    const tier2 = applyRbacPiiMask(trail, 'RISK_OPS_TIER2');
+    expect(tier2.wallets[0].holder_name).toBe('Trần Thị Bình');
+    expect(tier2.wallets[0].phone).toBe('0901234789');
+  });
 });

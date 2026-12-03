@@ -19,6 +19,7 @@ import type {
 import { compileSpecToFinQL } from '@shared/finql/compiler';
 import type { FinQLQuerySpec } from '@shared/finql/spec';
 import { can, PERMISSION_MATRIX } from '@shared/permissions';
+import { createFintechAdapter } from '@server/adapter/sandbox/sandbox-adapter';
 import { sampleFilePath, type VisionSampleEntry } from '@server/ai/sample-registry';
 import { analyzeBillForensics, analyzeEstateDocuments } from '@server/ai/vision-analyzer';
 import { appendAuditLog } from '@server/db/repositories/audit.repo';
@@ -509,16 +510,51 @@ export async function confirmVisionTask(
       received: envelope.data.fields.target,
     });
   }
+  const ticket = getTicket(db, actor.sessionId, run.ticket_id);
+  if (!ticket) throw new VisionError(404, 'ERR_RUN_NOT_FOUND', 'Run not found in session');
+
+  const estateSubject =
+    payload.target === 'PB4_DEATH_CERT'
+      ? await createFintechAdapter(db, actor.sessionId).getEstateSubject(ticket.subject_ref_id)
+      : null;
+
   const knownHeirs = [payload.confirmedFields, payload.fields].flatMap((f) => (f?.target === 'PB4_NOTARIZED' ? [f.heirs] : []));
-  const parsed = ConfirmedOcrFieldsSchema.safeParse(restoreMaskedNationalIds(envelope.data.fields, knownHeirs));
+  const knownDeathCertIds = [
+    payload.confirmedFields?.target === 'PB4_DEATH_CERT' ? payload.confirmedFields.nationalId : undefined,
+    payload.fields.target === 'PB4_DEATH_CERT' ? payload.fields.nationalId : undefined,
+    estateSubject?.nationalId,
+  ].filter((id): id is string => typeof id === 'string' && id !== '');
+
+  const parsed = ConfirmedOcrFieldsSchema.safeParse(
+    restoreMaskedNationalIds(envelope.data.fields, knownHeirs, knownDeathCertIds),
+  );
   if (!parsed.success) throw invalidFields(parsed.error);
   const fields: VisionOcrFields = parsed.data;
 
   if (task.status === 'SUCCEEDED') return { task: replayOrConflict(task, payload, fields), replayed: true };
 
-  const ticket = getTicket(db, actor.sessionId, run.ticket_id);
-  if (!ticket) throw new VisionError(404, 'ERR_RUN_NOT_FOUND', 'Run not found in session');
   if (fields.target !== 'PB2_BILL') assertSubjectMatchesTicket(ticket, fields.subjectRef);
+  if (fields.target === 'PB4_DEATH_CERT' && estateSubject) {
+    const normName = (v: string) =>
+      v
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+    if (fields.fullName && normName(fields.fullName) !== normName(estateSubject.fullName)) {
+      throw new VisionError(409, 'ERR_OCR_IDENTITY_MISMATCH', 'Họ tên trên giấy chứng tử không khớp với hồ sơ khách hàng.', {
+        field: 'fullName',
+      });
+    }
+    if (fields.nationalId && fields.nationalId.trim() !== estateSubject.nationalId.trim()) {
+      throw new VisionError(409, 'ERR_OCR_IDENTITY_MISMATCH', 'Số CCCD trên giấy chứng tử không khớp với hồ sơ khách hàng.', {
+        field: 'nationalId',
+      });
+    }
+  }
 
   const commit = db.transaction(() => commitConfirmation(db, actor, run, ticket, taskId, fields)).immediate();
   if (commit.kind === 'replay') return { task: commit.task, replayed: true };

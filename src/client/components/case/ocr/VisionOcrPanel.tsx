@@ -27,6 +27,12 @@ interface VisionOcrPanelProps {
   description?: string;
   layout?: 'card' | 'split';
   extraRight?: ReactNode;
+  renderConfirmForm?: (props: {
+    result: VisionResult;
+    lock: string | null;
+    submitting: boolean;
+    onConfirm: (fields: VisionOcrFields) => void;
+  }) => ReactNode;
 }
 
 /** The run's copy wins unless the local one (just returned by analyze/confirm) is further along. */
@@ -43,7 +49,15 @@ function fresher(server: VisionResult | undefined, local: VisionResult | null): 
  * the result is shown with its ocrMode, and a human confirms (or corrects) the fields before
  * anything reaches FinQL or the policy engine.
  */
-export function VisionOcrPanel({ detail, target, title, description, layout = 'card', extraRight }: VisionOcrPanelProps) {
+export function VisionOcrPanel({
+  detail,
+  target,
+  title,
+  description,
+  layout = 'card',
+  extraRight,
+  renderConfirmForm,
+}: VisionOcrPanelProps) {
   const { actorRole, analyzeVision, confirmVision } = useWorkspace();
   const runId = detail.run.run_id;
   const samples = samplesForTarget(target);
@@ -293,14 +307,23 @@ export function VisionOcrPanel({ detail, target, title, description, layout = 'c
         onOpenImage={(src, caption) => setLightbox({ src, caption })}
       />
       {selected.status === 'PENDING_CONFIRMATION' ? (
-        <OcrConfirmForm
-          key={formKey}
-          result={selected}
-          ticketSubjectRef={detail.ticket.subject_ref_id}
-          lock={lock}
-          submitting={busy?.kind === 'confirm'}
-          onConfirm={(fields) => void handleConfirm(fields)}
-        />
+        renderConfirmForm ? (
+          renderConfirmForm({
+            result: selected,
+            lock,
+            submitting: busy?.kind === 'confirm',
+            onConfirm: (fields) => void handleConfirm(fields),
+          })
+        ) : (
+          <OcrConfirmForm
+            key={formKey}
+            result={selected}
+            ticketSubjectRef={detail.ticket.subject_ref_id}
+            lock={lock}
+            submitting={busy?.kind === 'confirm'}
+            onConfirm={(fields) => void handleConfirm(fields)}
+          />
+        )
       ) : (
         <div className="rounded-[10px] border border-success-border bg-success-bg px-3 py-2 text-xs text-success-text">
           Dữ liệu này đã được xác nhận cho bước tiếp theo. Muốn sửa, hãy đọc lại ảnh mới để tạo một lần xác nhận mới.

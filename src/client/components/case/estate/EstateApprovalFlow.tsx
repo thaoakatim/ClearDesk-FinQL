@@ -32,9 +32,9 @@ export interface ApprovalFlowStep {
 }
 
 const TITLES: Record<ApprovalFlowStep['id'], { title: string; code: string }> = {
-  SUBMIT: { title: 'HTKH Tier 1 trình', code: 'SUBMIT_TO_HQ_LEGAL' },
-  SIGN: { title: 'Hội sở Tier 2 ký duyệt', code: 'APPROVED' },
-  SETTLE: { title: 'Tất toán', code: 'CLOSED_ESTATE_SETTLED' },
+  SUBMIT: { title: 'HTKH tuyến dưới trình', code: '' },
+  SIGN: { title: 'Hội sở ký duyệt', code: '' },
+  SETTLE: { title: 'Tất toán & đóng ví', code: '' },
 };
 
 function roleTitle(role: ActorRole): string {
@@ -98,12 +98,12 @@ export function deriveApprovalFlow(detail: RunDetailResponse, role: ActorRole): 
       allowedRoles: PERMISSION_MATRIX.SUBMIT_TO_HQ_LEGAL.roles,
       reason:
         submitState === 'locked'
-          ? 'Cần xác nhận Văn bản công chứng (Pha 2) trước khi HTKH Tier 1 trình Hội sở.'
+          ? 'Cần xác nhận Văn bản công chứng trước khi HTKH tuyến dưới trình Hội sở.'
           : submitState === 'active'
             ? (submitDenied ?? policyLockOf('SUBMIT_TO_HQ_LEGAL'))
             : null,
       roleDenied: submitDenied !== null,
-      note: 'Maker: HTKH Tier 1 xác nhận đủ chứng từ rồi trình Hội sở. Hội sở không tự trình hồ sơ cho chính mình ký.',
+      note: 'HTKH tuyến dưới xác nhận đủ chứng từ rồi trình Hội sở. Hội sở không tự trình hồ sơ cho chính mình ký.',
     },
     {
       id: 'SIGN',
@@ -114,12 +114,12 @@ export function deriveApprovalFlow(detail: RunDetailResponse, role: ActorRole): 
       allowedRoles: PERMISSION_MATRIX.SIGN_PB4_PHASE2_PAYOUT.roles,
       reason:
         signState === 'locked'
-          ? 'Cần HTKH Tier 1 trình trước (ERR_MAKER_CHECKER).'
+          ? 'Cần HTKH tuyến dưới trình trước.'
           : signState === 'active'
             ? (signDenied ?? policyLockOf('APPROVED'))
             : null,
       roleDenied: signDenied !== null,
-      note: 'Checker: người ký duyệt phải khác người trình hồ sơ (maker-checker). Ký duyệt kích hoạt Saga giải ngân, không thể hoàn tác.',
+      note: 'Người ký duyệt phải khác người trình hồ sơ. Ký duyệt kích hoạt giải ngân và không thể hoàn tác.',
     },
     {
       id: 'SETTLE',
@@ -130,12 +130,12 @@ export function deriveApprovalFlow(detail: RunDetailResponse, role: ActorRole): 
       allowedRoles: [],
       reason:
         settleState === 'locked'
-          ? 'Cần Hội sở Tier 2 ký duyệt giải ngân trước.'
+          ? 'Cần Hội sở ký duyệt giải ngân trước.'
           : settleState === 'active'
-            ? 'Saga đang tất toán: khấu trừ nợ trong phạm vi di sản, chi trả người thừa kế, đóng ví.'
+            ? 'Hệ thống đang tất toán: khấu trừ nợ trong phạm vi di sản, chi trả người thừa kế, đóng ví.'
             : null,
       roleDenied: false,
-      note: 'Tự động sau khi ký duyệt: ví chuyển CLOSED_ESTATE_SETTLED và thông báo tất toán được phát hành ở Saga Step 4.',
+      note: 'Tự động sau khi ký duyệt: ví đóng vĩnh viễn và thông báo tất toán được gửi gia đình.',
     },
   ];
 }
@@ -181,12 +181,12 @@ export function EstateApprovalFlow({ detail, role }: { detail: RunDetailResponse
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="type-card-label flex items-center gap-2 text-ink">
           <ShieldCheck className="h-4 w-4 text-momo-pink-plus2" aria-hidden="true" />
-          Duyệt dọc Pha 2: Tier 1 trình → Tier 2 ký → Tất toán
+          Quy trình duyệt chi trả: HTKH trình → Hội sở ký → Tất toán
         </div>
         <RoleBadge role={role} />
       </div>
 
-      <ol aria-label="Quy trình duyệt Pha 2 Thừa kế Tài sản Ví" className="space-y-0">
+      <ol aria-label="Quy trình duyệt chi trả thừa kế ví" className="space-y-0">
         {steps.map((step, index) => {
           const last = index === steps.length - 1;
           const pill = STATE_PILL[step.state];
@@ -232,7 +232,7 @@ export function EstateApprovalFlow({ detail, role }: { detail: RunDetailResponse
                 )}
                 {step.state === 'done' && !step.approval && (
                   <div className="type-caption text-ink-secondary">
-                    Hệ thống (Agent 2 Saga) · <span className="tabular-nums text-ink-muted">{formatDateTime(step.at)}</span>
+                    Hệ thống thực hiện · <span className="tabular-nums text-ink-muted">{formatDateTime(step.at)}</span>
                   </div>
                 )}
 

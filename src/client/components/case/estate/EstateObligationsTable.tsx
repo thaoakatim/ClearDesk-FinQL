@@ -9,19 +9,15 @@ import { OBLIGATION_CATEGORY_LABELS } from '@client/lib/run-rules';
 const CATEGORY_HANDLING: Record<EstateObligationCategory, { group: string; handling: string }> = {
   PARTNER_LOAN: {
     group: 'Nhóm 1',
-    handling: 'Pha 1 tạm giữ. Pha 2 khấu trừ trong phạm vi di sản có ủy quyền trích nợ (Điều 615).',
+    handling: 'Tạm giữ khi khóa ví; khấu trừ trong phạm vi di sản khi tất toán (Điều 615).',
   },
-  AUTO_DEBIT_BANK: { group: 'Nhóm 2', handling: 'Pha 1 tạm dừng (SUSPENDED_ESTATE). Pha 2 hủy vĩnh viễn (CANCELLED).' },
-  RECURRING_SUBSCRIPTION: { group: 'Nhóm 3', handling: 'Pha 1 tạm dừng (SUSPENDED_ESTATE). Pha 2 hủy vĩnh viễn (CANCELLED).' },
-  PENDING_DISPUTE_FEE: { group: 'Nhóm 4', handling: 'Giữ riêng phần tranh chấp trong hold_vnd; không chặn chi trả phần còn lại.' },
+  AUTO_DEBIT_BANK: { group: 'Nhóm 2', handling: 'Tạm dừng khi khóa ví; hủy vĩnh viễn khi tất toán.' },
+  RECURRING_SUBSCRIPTION: { group: 'Nhóm 3', handling: 'Tạm dừng khi khóa ví; hủy vĩnh viễn khi tất toán.' },
+  PENDING_DISPUTE_FEE: { group: 'Nhóm 4', handling: 'Giữ riêng phần tranh chấp; không chặn chi trả phần còn lại.' },
 };
 
 const CATEGORY_ORDER = Object.keys(CATEGORY_HANDLING) as EstateObligationCategory[];
 
-/**
- * Scan result of the 4 MoMo obligation groups with the way each group is handled per phase. Reads the group
- * totals from the HTKH advisory (an omitted group shows as 0 khoản). Static card, never lifts.
- */
 export function EstateObligationsTable({ advisory }: { advisory: HtkhEstateAdvisory | null | undefined }) {
   if (!advisory) {
     return (
@@ -30,7 +26,7 @@ export function EstateObligationsTable({ advisory }: { advisory: HtkhEstateAdvis
           <ListChecks className="h-4 w-4 text-momo-pink-plus2" aria-hidden="true" />
           Quét 4 nhóm nghĩa vụ MoMo
         </div>
-        <LoadingLabel text="Đang quét… (sau khi AUDIT ESTATE_CLAIM hoàn tất, bảng nghĩa vụ sẽ tự hiện)" />
+        <LoadingLabel text="Đang kiểm kê… (bảng nghĩa vụ sẽ tự hiện khi hoàn tất)" />
       </Card>
     );
   }

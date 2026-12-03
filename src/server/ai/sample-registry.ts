@@ -33,7 +33,16 @@ const GROUND_TRUTH: Readonly<Record<VisionSampleId, Omit<VisionSampleEntry, keyo
     notes: 'Ảnh mẫu: biên lai hợp lệ, cần đối chiếu cổng NAPAS.',
   },
   'death-certificate-sample': {
-    groundTruth: { target: 'PB4_DEATH_CERT', subjectRef: 'CIF-ESTATE-001', deathDate: '2026-11-18' },
+    groundTruth: {
+      target: 'PB4_DEATH_CERT',
+      subjectRef: 'CIF-ESTATE-001',
+      deathDate: '2026-11-18',
+      fullName: 'Võ Văn Thịnh',
+      dateOfBirth: '1960-05-14',
+      nationalId: '079160009001',
+      hometown: 'Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh',
+      placeOfDeath: 'Thành phố Hồ Chí Minh',
+    },
     visualAnomalyScore: 8,
     notes: 'Ảnh mẫu: Giấy chứng tử đọc đủ trường bắt buộc.',
   },

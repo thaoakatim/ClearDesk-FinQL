@@ -202,3 +202,15 @@ export function verifyAuditChain(db: Database.Database, sessionId: string): { va
   }
   return { valid: true, count: rows.length };
 }
+
+export function hasAuditActionForRun(
+  db: Database.Database,
+  sessionId: string,
+  runId: string,
+  action: string,
+): boolean {
+  const row = db
+    .prepare('SELECT 1 FROM audit_logs WHERE session_id = ? AND run_id = ? AND action = ? LIMIT 1')
+    .get(sessionId, runId, action);
+  return row !== undefined;
+}

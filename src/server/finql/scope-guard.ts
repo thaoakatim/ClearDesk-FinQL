@@ -313,6 +313,9 @@ export function checkPostRead(read: FinQLReadResult, scope: TicketScope): ScopeC
         requireAccount(edge.from_account_id);
         requireAccount(edge.to_account_id);
       }
+      for (const w of read.result.wallets ?? []) {
+        requireAccount(w.account_id);
+      }
       break;
 
     case 'AUDIT_ESTATE_CLAIM':

@@ -2,6 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type {
   AiMode,
   ApproveRunResponse,
+  ConfirmTraceTargetResponse,
+  CreateTicketRequest,
+  CreateTicketResponse,
   EscalateScamResponse,
   OpenEstatePhase2Response,
   RerunEvidenceResponse,
@@ -13,6 +16,7 @@ import type {
   VisionAnalyzeRequest,
   VisionOcrFields,
   VisionResult,
+  WalletDirectoryItem,
 } from '@shared/types';
 import { findPersona, type StaffPersona } from '@shared/personas';
 import { apiClient } from '@client/lib/api-client';
@@ -71,6 +75,7 @@ interface WorkspaceContextValue {
   runError: ApiError | null;
   streamStatus: StreamStatus;
   selectRun: (runId: string) => void;
+  clearActiveRun: () => void;
   refreshActiveRun: () => Promise<void>;
 
   copilotMessages: CopilotFeedItem[];
@@ -81,6 +86,9 @@ interface WorkspaceContextValue {
 
   /** Throw ApiError; the caller shows it. */
   injectScenario: (scenarioId: ScenarioId) => Promise<void>;
+  createCase: (request: CreateTicketRequest) => Promise<CreateTicketResponse>;
+  listWallets: () => Promise<WalletDirectoryItem[]>;
+  confirmTraceTarget: (runId: string) => Promise<ConfirmTraceTargetResponse>;
   resetSandbox: () => Promise<void>;
   submitDecision: (runId: string, decision: ApprovalDecision) => Promise<ApproveRunResponse>;
   escalateToPb3: (runId: string, reason: string) => Promise<EscalateScamResponse>;
@@ -170,6 +178,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [refreshRun],
   );
+
+  const clearActiveRun = useCallback(() => {
+    activeRunIdRef.current = null;
+    setActiveRunId(null);
+  }, []);
 
   const refreshActiveRun = useCallback(() => refreshRun(false), [refreshRun]);
 
@@ -309,6 +322,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [loadTickets, selectRun],
   );
 
+  const createCase = useCallback(
+    async (request: CreateTicketRequest): Promise<CreateTicketResponse> => {
+      const created = await apiClient.createTicket(request, personaRef.current.id);
+      await loadTickets(true);
+      selectRun(created.runId);
+      return created;
+    },
+    [loadTickets, selectRun],
+  );
+
+  const listWallets = useCallback((): Promise<WalletDirectoryItem[]> => {
+    return apiClient.listWallets(personaRef.current.id);
+  }, []);
+
+  const confirmTraceTarget = useCallback(
+    async (runId: string): Promise<ConfirmTraceTargetResponse> => {
+      if (!runId) throw noRunSelected();
+      const result = await apiClient.confirmTraceTarget(runId, personaRef.current.id);
+      if (activeRunIdRef.current === runId) await refreshRun(true);
+      return result;
+    },
+    [refreshRun],
+  );
+
   const resetSandbox = useCallback(async () => {
     await apiClient.resetSandbox(personaRef.current.id);
     activeRunIdRef.current = null;
@@ -417,12 +454,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       runError,
       streamStatus,
       selectRun,
+      clearActiveRun,
       refreshActiveRun,
       copilotMessages,
       sendCopilotMessage,
       executeFinqlConsole,
       explainFinqlConsole,
       injectScenario,
+      createCase,
+      listWallets,
+      confirmTraceTarget,
       resetSandbox,
       submitDecision,
       escalateToPb3,
@@ -449,12 +490,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       runError,
       streamStatus,
       selectRun,
+      clearActiveRun,
       refreshActiveRun,
       copilotMessages,
       sendCopilotMessage,
       executeFinqlConsole,
       explainFinqlConsole,
       injectScenario,
+      createCase,
+      listWallets,
+      confirmTraceTarget,
       resetSandbox,
       submitDecision,
       escalateToPb3,

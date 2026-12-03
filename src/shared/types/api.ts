@@ -50,6 +50,31 @@ export interface CreateTicketRequest {
   sample_asset_ref?: string;
 }
 
+export interface CreateTicketResponse {
+  ticketId: string;
+  runId: string;
+  taskId: string;
+  aiMode: AiMode;
+}
+
+export interface WalletDirectoryItem {
+  account_id: string;
+  holder_name: string;
+  phone: string;
+  status: string;
+  has_recent_outbound: boolean;
+}
+
+export interface ListWalletsResponse {
+  wallets: WalletDirectoryItem[];
+}
+
+export interface ConfirmTraceTargetResponse {
+  runId: string;
+  confirmed: true;
+  deduplicated: boolean;
+}
+
 export interface CopilotChatRequest {
   runId: string;
   message: string;
@@ -183,6 +208,8 @@ export interface RunDetailResponse {
   retryRun?: ChildRunSummary | null;
   /** True when the evidence query dead-lettered and POST /runs/:id/rerun-evidence would queue it again. */
   evidenceRerunAvailable?: boolean;
+  /** PB4 only: masked subject identity for verifying death certificate fields. */
+  estateSubject?: { cifId: string; fullName: string; nationalId: string } | null;
 }
 
 // -----------------------------------------------------------------------------
@@ -237,6 +264,11 @@ export interface DeathCertificateOcrFields {
   subjectRef: string;
   /** YYYY-MM-DD; once confirmed it is the EFFECTIVE_DATE of AUDIT ESTATE_CLAIM. */
   deathDate: string;
+  fullName?: string;
+  dateOfBirth?: string;
+  nationalId?: string;
+  hometown?: string;
+  placeOfDeath?: string;
 }
 
 export interface NotarizedAgreementOcrFields {

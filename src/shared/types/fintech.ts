@@ -105,12 +105,19 @@ export interface MoneyTrailEdge {
   target_risk_score: number;
 }
 
+export interface MoneyTrailWallet {
+  account_id: string;
+  holder_name: string;
+  phone: string;
+}
+
 export interface MoneyTrailGraph {
   rootAccountId: string;
   depthHops: number;
   withinMinutes: number;
   edges: MoneyTrailEdge[];
   flaggedAccountIds: string[];
+  wallets?: MoneyTrailWallet[];
 }
 
 export type EstateObligationCategory =

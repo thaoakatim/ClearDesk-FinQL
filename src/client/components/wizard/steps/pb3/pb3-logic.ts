@@ -1,4 +1,5 @@
 import type { AuditLog, RunDetailResponse, RunStatus, SagaStep, TaskStatus } from '@shared/types';
+import type { TrailNode } from '../../../case/playbooks/money-trail-model';
 import { isMoneyTrailPayload, latestFinqlPayload } from '../../../../lib/run-rules';
 
 /**
@@ -36,7 +37,7 @@ export function traceState(detail: RunDetailResponse): TraceState {
 /** Vietnamese label of `run.trigger_source` for a PB3 run. Unknown values are shown as they are. */
 export function triggerSourceLabel(source: string): string {
   if (source === 'POST_MORTEM_DRAINING_ALERT') return 'Cảnh báo rút tiền sau tử vong (từ hồ sơ Thừa kế)';
-  if (source === 'ESCALATED_FROM_ATO' || source === 'ATO') return 'Cảnh báo chiếm đoạt tài khoản (ATO)';
+  if (source === 'ESCALATED_FROM_ATO' || /^ATO$/i.test(source)) return 'Cảnh báo chiếm đoạt tài khoản';
   if (source.startsWith('SCENARIO:')) return 'Kịch bản demo 1 chạm';
   return source;
 }
@@ -45,11 +46,28 @@ export function triggerSourceLabel(source: string): string {
 // Step 2: the emergency-freeze gate
 // ---------------------------------------------------------------------------------------------
 
-export const FREEZE_LABEL = 'Kích hoạt Phong tỏa Khẩn cấp (Tier 2)';
-export const FREEZE_SENDING_LABEL = 'Đang phong tỏa…';
+export const FREEZE_LABEL = 'Xác nhận khóa các ví này';
+export const FREEZE_SENDING_LABEL = 'Đang khóa ví…';
 export const NO_TARGET_REASON =
   'Không có ví đủ điều kiện phong tỏa (đã loại ví nạn nhân và tài khoản nhạy cảm), nên không thể kích hoạt.';
-export const TRACE_PENDING_REASON = 'Đang đợi kết quả truy vết dòng tiền (TRACE MONEY_TRAIL) trước khi xác định phạm vi.';
+export const TRACE_PENDING_REASON = 'Đang đợi kết quả truy vết dòng tiền trước khi xác định phạm vi.';
+
+/** Red danger flags explaining why a target wallet is scheduled for outbound freeze. */
+export function buildDangerFlags(node: Pick<TrailNode, 'riskScore' | 'flagged' | 'incoming' | 'outgoing'>): string[] {
+  const flags: string[] = [];
+  if (node.riskScore !== null && node.riskScore >= 75) {
+    flags.push(`Điểm rủi ro cao (${node.riskScore}/100)`);
+  } else if (node.flagged) {
+    flags.push('Bị hệ thống gắn cờ cảnh báo');
+  }
+  if (node.incoming.some((e) => e.device_shared)) {
+    flags.push('Dùng chung thiết bị với ví khác');
+  }
+  if (node.incoming.length > 0 && node.outgoing.length > 0) {
+    flags.push(`Nhận rồi chuyển tiếp (${node.outgoing.length} giao dịch ra)`);
+  }
+  return flags;
+}
 
 export interface FreezeGateInput {
   runStatus: RunStatus;

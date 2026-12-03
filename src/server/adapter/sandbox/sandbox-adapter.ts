@@ -14,7 +14,9 @@ import type {
   PostDateTransaction,
   Transaction3WayRecord,
   WalletAccountStatus,
+  WalletDirectoryItem,
 } from '@shared/types';
+import { maskHolderName, maskPhone } from '@server/finql/pii-masker';
 import type {
   EstateSettlementOutcome,
   IFintechCoreAdapter,
@@ -327,12 +329,80 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
       new Set(collectedEdges.filter((e) => e.target_risk_score >= 75).map((e) => e.to_account_id)),
     );
 
+    const accountIds = Array.from(visited);
+    const wallets =
+      accountIds.length > 0
+        ? (this.db
+            .prepare(
+              `SELECT w.account_id, c.full_name AS holder_name, w.phone
+               FROM wallet_accounts w
+               JOIN master_cifs c ON w.session_id = c.session_id AND w.cif_id = c.cif_id
+               WHERE w.session_id = ?
+                 AND w.is_sensitive_flagged = 0
+                 AND w.account_id IN (${accountIds.map(() => '?').join(', ')})`,
+            )
+            .all(this.sessionId, ...accountIds) as Array<{ account_id: string; holder_name: string; phone: string }>)
+        : [];
+
     return {
       rootAccountId: accountId,
       depthHops: depth,
       withinMinutes,
       edges: collectedEdges,
       flaggedAccountIds,
+      wallets,
+    };
+  }
+
+  async listWalletDirectory(): Promise<WalletDirectoryItem[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT w.account_id, c.full_name AS holder_name, w.phone, w.status,
+                EXISTS (
+                  SELECT 1 FROM money_trail_edges e
+                  WHERE e.session_id = w.session_id AND e.from_account_id = w.account_id
+                ) AS has_recent_outbound
+         FROM wallet_accounts w
+         JOIN master_cifs c ON w.session_id = c.session_id AND w.cif_id = c.cif_id
+         WHERE w.session_id = ? AND w.is_sensitive_flagged = 0
+         ORDER BY has_recent_outbound DESC, w.account_id ASC`,
+      )
+      .all(this.sessionId) as Array<{
+      account_id: string;
+      holder_name: string;
+      phone: string;
+      status: string;
+      has_recent_outbound: number;
+    }>;
+
+    return rows.map((r) => ({
+      account_id: r.account_id,
+      holder_name: maskHolderName(r.holder_name),
+      phone: maskPhone(r.phone),
+      status: r.status,
+      has_recent_outbound: Boolean(r.has_recent_outbound),
+    }));
+  }
+
+  async getEstateSubject(subjectRefId: string): Promise<{ cifId: string; fullName: string; nationalId: string } | null> {
+    const cifId = this.resolveEstateCif(subjectRefId);
+    const row = this.db
+      .prepare(
+        `SELECT c.cif_id, c.full_name, c.national_id_12
+         FROM master_cifs c
+         WHERE c.session_id = ? AND c.cif_id = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM wallet_accounts w
+             WHERE w.session_id = c.session_id AND w.cif_id = c.cif_id AND w.is_sensitive_flagged = 1
+           )
+         LIMIT 1`,
+      )
+      .get(this.sessionId, cifId) as { cif_id: string; full_name: string; national_id_12: string } | undefined;
+    if (!row) return null;
+    return {
+      cifId: row.cif_id,
+      fullName: row.full_name,
+      nationalId: row.national_id_12,
     };
   }
 

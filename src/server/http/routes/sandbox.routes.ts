@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import type { ScenarioId } from '@shared/types';
+import type { ListWalletsResponse, ScenarioId } from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
+import { createFintechAdapter } from '@server/adapter/sandbox/sandbox-adapter';
 import { SCENARIO_DEFINITIONS } from '@server/adapter/sandbox/scenarios';
 import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { aiDeadline, SPEC_AI_BUDGET_MS } from '@server/ai/provider';
@@ -83,6 +84,19 @@ sandboxRoutes.post('/sandbox/inject/:scenarioId', aiRateLimiter, async (req, res
 
     await runTaskNow(db, sReq.demoSessionId, taskId);
     res.status(201).json({ scenarioId, ticketId, runId, taskId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+sandboxRoutes.get('/sandbox/wallets', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'CREATE_TICKET');
+    const adapter = createFintechAdapter(getDb(), sReq.demoSessionId);
+    const wallets = await adapter.listWalletDirectory();
+    const body: ListWalletsResponse = { wallets };
+    res.json(body);
   } catch (err) {
     next(err);
   }

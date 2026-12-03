@@ -50,12 +50,12 @@
 
 ## 1. OUTER NAVIGATION ARCHITECTURE (2 VIEW MODES)
 
-The app operates in exactly **2 clean top-level shell modes** (centered responsive container: Mobile `100%` width `375px+`; Tablet/Desktop `max-width: 960px` centered on `#F4F5F7` canvas with `24px` horizontal padding, or full-bleed soft pink hero header band on top):
+The app operates in exactly **2 clean top-level shell modes** (centered responsive container: Mobile `100%` width `375px+`; Desktop Hub `max-width: 1600px` with `3:7` two-column split on `desk:` (`>= 1024px`); Desktop Wizard `max-width: 1440px` with `6:4` `StepGrid` split on `desk:`):
 
 1. **Hub Mode (3 Top-Level Tabs with Fixed Bottom Nav Bar):**
-   - Tab 1: **`Trang chủ`** (`HomeHubView.tsx`) — MoMo-style Fintech Ops Hub (Reference Image 1).
-   - Tab 2: **`FinQL Chat`** (`FinqlChatHubView.tsx`) — Dedicated workspace hosting existing `CopilotChatTab`, `FinqlConsoleTab` (with `DELETE` + `ACC-VIP-999` quick buttons), and `TasksAuditTab`.
-   - Tab 3: **`Tôi`** (`ProfileAccountView.tsx`) — Active staff persona, Role Switcher (`CSKH_TIER1` ↔ `RISK_OPS_TIER2`), Session Isolation info, Reset Sandbox, System Health (`/api/health`), and Guided Tour.
+   - Tab 1: **`Trang chủ`** (`HomeHubView.tsx`) — MoMo-style Fintech Ops Hub (`3:7` desktop split: left `30%` `Ticket gần đây`, right `70%` `Nghiệp vụ chính` 4×2 + `8 tình huống mẫu`).
+   - Tab 2: **`Trợ lý`** (`FinqlChatHubView.tsx`) — Dedicated workspace hosting `CopilotChatTab`, `FinqlConsoleTab` (with `DELETE` + `ACC-VIP-999` quick buttons), and an entry card opening the full-screen `Tasks & Audit log` view (`TraceScreen`).
+   - Tab 3: **`Tôi`** (`ProfileAccountView.tsx`) — Active staff persona, Role Switcher (`Hỗ trợ khách hàng` ↔ `Rủi ro & Pháp chế`), Session Isolation info, Reset dữ liệu mẫu, System Health (`/api/health`), and Guided Tour.
 2. **Step-by-Step Workflow Mode (`StepWizardShell.tsx`):**
    - Entered whenever the user clicks a main feature / playbook / ticket from **Trang chủ**.
    - **Hides** the 3-tab Bottom Nav Bar and **replaces** it with:
@@ -92,8 +92,7 @@ The app operates in exactly **2 clean top-level shell modes** (centered responsi
       - Greeting caption: `"Xin chào,"` (`12px` Medium `#475467`, line-height `1.3`).
       - Staff Name (H1): `"Nguyễn Minh Anh"` or `"Trần Hoàng Nam"` (`20px–24px` Bold `#000000`, tracking `-0.02em`) + Role Pill (`11px` SemiBold, bg `#FFFFFF`, border `1px solid #FEC8DC`, text `#A50064`, padding `2px 8px`, radius `999px`: `"HTKH Tuyến dưới"` / `"Hội sở Risk & Pháp chế"`).
   - Right (`gap: 8px`):
-    - Live AI Status Pill (`height: 32px`, bg `#FFFFFF`, border `1px solid #FEC8DC`, radius `999px`, `8px` pulsing dot `#F95396`, `11px` SemiBold `#A50064`: `"Nova Lite"` or `"Fallback"`).
-    - Notification / Open Tickets Bell Button (`40px × 40px`, radius `12px`, bg `#FFFFFF`, border `1px solid #EBECEF`, icon `Bell` `18px` `#101828`, red badge dot `#D92D20` with open ticket count).
+    - Live AI Status Pill (`height: 32px`, bg `#FFFFFF`, border `1px solid #FEC8DC`, radius `999px`, `8px` pulsing dot `#F95396`, `11px` SemiBold `#A50064`: `"Nova Lite"` or `"Fallback"`). *(Top-right notification bell was removed in v2.1; open tickets are surfaced directly in the `Ticket gần đây` left column.)*
 - **Quick Task Search Bar (`margin-top: 16px`):**
   - Pill Input: Width `100%`, height **`46px`**, bg `#FFFFFF`, border `1px solid #EBECEF`, radius **`999px`**, padding `0 16px 0 44px`, shadow `0 2px 8px rgba(16, 24, 40, 0.05)`.
   - Left `Search` icon (`18px` `#667085` at `left: 16px`), placeholder `"Tìm tác vụ nhanh, mã Ticket, CCCD, mã TXN..."` (`14px` `#667085`).
@@ -163,27 +162,14 @@ Entered whenever the user starts or opens a Playbook / Feature workflow. **Repla
   - **Right — Compact Context Pills:**
     - Active Role chip (`CSKH_TIER1` / `RISK_OPS_TIER2`, `11px` SemiBold `#A50064` on `#FFEFF4`) + quick icon button (`MessageSquareCode` `36px × 36px`) to peek Copilot/FinQL drawer if needed mid-step.
 
-### 4.3. Step Body Container (Preserving Existing Inner Cards!)
-- **Container:** Centered `max-width: 840px`, `margin: 0 auto`, padding **`20px 16px 104px`** (Desktop: `24px 24px 104px`, generous bottom clearance for the fixed 2:8 action bar).
-- **Rule:** Mount the **existing inner domain cards unchanged** inside each focused step (1 clear task per screen):
-  - **Playbook 1 (4 Steps):**
-    - *Step 1:* Scenario/Ticket selector + Hero Case Summary + 2-Wallet Comparison (Ví A ↔ Ví B) + Độ khớp `> 75%`.
-    - *Step 2:* Policy-as-Code 3-Tier Card + Human-in-the-Loop Approval Confirmation.
-    - *Step 3:* `SagaProgressCard` (Phase 1 / Rollback) + Launch **`CustomerHandoffModal`** (New Phone, OTP, Face/NFC, `Expire Now`).
-    - *Step 4:* Final Result (`ACTIVE` / `CLOSED_CONSOLIDATED`) + Audit Hash-Chain summary.
-  - **Playbook 2 (3 Steps):**
-    - *Step 1:* Bill Upload / 1-Click Sample Picker (`fake-bill-edited` / `napas-timeout-bill`) + Vision OCR + Confirm OCR.
-    - *Step 2:* 3-Way Reconciliation Matrix (`NOT_FOUND_IN_LEDGER` / `TIMEOUT_68`) + AI Decision Brief + Approval.
-    - *Step 3:* `SagaProgressCard` + Audit Hash-Chain summary.
-  - **Playbook 3 (3 Steps):**
-    - *Step 1:* Interactive SVG `MoneyTrailGraphView` (Multi-hop F1/F2/F3 high-risk nodes).
-    - *Step 2:* Target Freeze Scope & `RISK_OPS_TIER2` Confirmation (excluding victim & sensitive accounts).
-    - *Step 3:* `SagaProgressCard` (`FROZEN_OUTBOUND`) + Incident Audit Trace.
-  - **Playbook 4 — Digital Estate (4 Steps):**
-    - *Step 1 (Pha 1 Intake & Quét 4 Nhóm):* Death Certificate Sample/Upload + Confirm OCR + `POST_MORTEM_DRAINING_ALERT` banner (link to PB3) + **4-Category MoMo Obligations Table** + **3-Block HTKH Advisory & Family Brief Card**.
-    - *Step 2 (Pha 1 Bảo vệ Di sản & Outbox):* 1-Click Approval → `SagaProgressCard` (`FROZEN_ESTATE_HOLD` + `SUSPENDED_ESTATE` → Step 4 unlocks Copy button `"ĐÃ PHÁT HÀNH"`) → Trigger `POST /api/runs/:parentRunId/estate-phase2` to advance to Step 3!
-    - *Step 3 (Pha 2 Công chứng & Kiểm chứng Luật VN):* Notarized Doc Sample/Upload + `"< 15 ngày (Điều 59)"` toggle (`notarized-estate-short-notice`) + Confirm OCR + Legal Policy Card (Điều 59 `≥ 15 ngày`, Điều 650–651 `100%`, Điều 615 trần nợ, Nhóm 4 Partial Hold).
-    - *Step 4 (Pha 2 Duyệt Dọc Tier 1 → Tier 2 & Tất toán):* Vertical Approval Flow (`CSKH_TIER1` trình `SUBMIT_TO_HQ_LEGAL` → `RISK_OPS_TIER2` ký `APPROVED`) + `SagaProgressCard` (`CLOSED_ESTATE_SETTLED`, net payout `36.250.000đ`) + Final Audit Trace.
+### 4.3. Step Body Container (`StepGrid` 6:4 Split on Desktop)
+- **Container:** Centered `max-width: 1440px`, `margin: 0 auto`, padding `12px 16px 24px` (Desktop `desk:` uses `StepGrid` `cols="6:4"` with independent scrollable left/right `StepPane`s; right `StepPane` reserves `pb-12` for the docked `Tóm tắt ticket` pill).
+- **Plain-Vietnamese Copy Rule (`tests/client-copy-guard.test.ts`):** Staff UI screens use plain Vietnamese operational terms (no `Playbook`, `Saga`, `Tier 1/2`, `Hash-chain`, `BLDS`, `Rollback`, `Sandbox`, `Realtime`, or raw status enums in visible prose).
+- **4 Core Workflows:**
+  - **Hợp nhất ví (4 bước):** So sánh 2 ví (`> 75%`) → Kiểm tra điều kiện & Phê duyệt → Tiến trình & Xác thực từ khách hàng (`CustomerHandoffModal` / hết hạn hoàn lại) → Kết quả hợp nhất & Nhật ký.
+  - **Đối soát giao dịch & Hóa đơn (3 bước):** Đọc ảnh hóa đơn (OCR) & Xác nhận → Đối chiếu 3 bên & Gợi ý xử lý → Tiến trình & Nhật ký.
+  - **Truy vết & Phong tỏa khẩn cấp (4 bước):** Chọn giao dịch nghi vấn → Sơ đồ dòng tiền (hỗ trợ kéo-thả & thu phóng) → Đánh dấu tài khoản cần phong tỏa & Ký duyệt → Tiến trình phong tỏa & Nhật ký.
+  - **Thừa kế tài sản ví (4 bước):** Đọc & đối chiếu 7 trường Giấy chứng tử → Tạm khóa bảo vệ di sản & Thư thông báo → Văn bản công chứng & Kiểm chứng pháp lý (≥ 15 ngày, nghĩa vụ 4 nhóm) → Trình duyệt Hỗ trợ KH → Rủi ro & Pháp chế ký tất toán.
 
 ### 4.4. Fixed Bottom 2:8 Action Bar (STRICT 2-PART GRAY / 8-PART COLOR RATIO)
 - **Position & Surface:** `position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;`, bg `#FFFFFF`, border-top `1px solid #EBECEF`, shadow `0 -4px 16px rgba(16, 24, 40, 0.06)`, padding `12px 16px calc(12px + env(safe-area-inset-bottom))`.

@@ -72,7 +72,7 @@ export function EstateSettlementSummary({ detail }: { detail: RunDetailResponse 
           <Banknote className="h-4 w-4 text-momo-pink-plus2" aria-hidden="true" />
           Tổng kết tất toán di sản
         </div>
-        <LoadingLabel text="Chưa có số liệu di sản (cần kết quả AUDIT ESTATE_CLAIM)." />
+        <LoadingLabel text="Chưa có số liệu kiểm kê di sản." />
       </Card>
     );
   }
@@ -91,7 +91,7 @@ export function EstateSettlementSummary({ detail }: { detail: RunDetailResponse 
           <div className="flex flex-wrap items-center gap-1.5">
             {plan.capApplied && <Pill tone="warning">Đã áp trần nợ (Điều 615)</Pill>}
             {plan.holdVnd > 0 && <Pill tone="warning">Giữ tranh chấp {formatVnd(plan.holdVnd)}</Pill>}
-            <Pill tone={settled ? 'success' : 'brand'}>{settled ? 'Đã tất toán · CLOSED_ESTATE_SETTLED' : 'Số liệu dự kiến'}</Pill>
+            <Pill tone={settled ? 'success' : 'brand'}>{settled ? 'Đã tất toán & đóng ví' : 'Số liệu dự kiến'}</Pill>
           </div>
         </div>
         <div className="rounded-tile border border-momo-pink-minus1 bg-momo-pink-minus2 px-4 py-3">
@@ -136,7 +136,7 @@ export function EstateSettlementSummary({ detail }: { detail: RunDetailResponse 
           </div>
         ) : (
           <p className="type-caption text-ink-muted">
-            Bảng chia theo tỷ lệ hưởng hiện sau khi Hội sở ký duyệt và Saga Step 4 phát hành Thông báo tất toán di sản.
+            Bảng chia theo tỷ lệ hưởng hiện sau khi Hội sở ký duyệt và phát hành Thông báo tất toán di sản.
           </p>
         )}
       </Card>

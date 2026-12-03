@@ -16,7 +16,7 @@ export interface LegalRow {
   detail: string;
 }
 
-const PENDING_NOTARIZED = 'Chờ xác nhận OCR Văn bản công chứng (Pha 2) để kiểm tra điều kiện này.';
+const PENDING_NOTARIZED = 'Chờ xác nhận OCR văn bản công chứng để kiểm tra điều kiện này.';
 
 /** Blocker text of `code` (blockers and errorCodes are index-aligned), or null when the code is absent. */
 function blockerFor(policy: PolicyEvaluationResult, code: EstatePolicyCode): string | null {
@@ -61,7 +61,7 @@ export function deriveLegalRows(policy: PolicyEvaluationResult | null, phase2: b
     ),
     documentRow(
       'ARTICLE_650_651',
-      'Điều 650–651 BLDS 2015',
+      'Điều 650–651 Bộ luật Dân sự 2015',
       'Tổng tỷ lệ hưởng của những người thừa kế = 100%',
       'ERR_LEGAL_SHARE_MISMATCH',
       'Điều 650–651',
@@ -69,11 +69,11 @@ export function deriveLegalRows(policy: PolicyEvaluationResult | null, phase2: b
   ];
 
   if (plan) {
-    const maths = `CAP_DEBT_TO_ESTATE: khấu trừ min(nợ có ủy quyền ${formatVnd(plan.authorizedPartnerLoansVnd)}, tổng di sản ${formatVnd(plan.totalEstateAssetsVnd)}) = ${formatVnd(plan.deductedDebtVnd)}${phase2 ? '' : ' (dự kiến)'}.`;
+    const maths = `Khấu trừ tối đa không vượt di sản: min(nợ có ủy quyền ${formatVnd(plan.authorizedPartnerLoansVnd)}, tổng di sản ${formatVnd(plan.totalEstateAssetsVnd)}) = ${formatVnd(plan.deductedDebtVnd)}${phase2 ? '' : ' (dự kiến)'}.`;
     rows.push({
       id: 'ARTICLE_615',
-      article: 'Điều 615 BLDS 2015',
-      requirement: 'Trần nợ = tổng di sản (CAP_DEBT_TO_ESTATE), người thừa kế không phải gánh phần nợ vượt di sản',
+      article: 'Điều 615 Bộ luật Dân sự 2015',
+      requirement: 'Trần nợ = tổng di sản, người thừa kế không phải gánh phần nợ vượt di sản',
       status: plan.capApplied ? 'warning' : 'pass',
       code: null,
       detail: plan.capApplied
@@ -83,16 +83,16 @@ export function deriveLegalRows(policy: PolicyEvaluationResult | null, phase2: b
   } else {
     rows.push({
       id: 'ARTICLE_615',
-      article: 'Điều 615 BLDS 2015',
-      requirement: 'Trần nợ = tổng di sản (CAP_DEBT_TO_ESTATE), người thừa kế không phải gánh phần nợ vượt di sản',
+      article: 'Điều 615 Bộ luật Dân sự 2015',
+      requirement: 'Trần nợ = tổng di sản, người thừa kế không phải gánh phần nợ vượt di sản',
       status: 'pending',
       code: null,
-      detail: 'Chưa có số liệu di sản từ AUDIT ESTATE_CLAIM.',
+      detail: 'Chưa có số liệu kiểm kê di sản.',
     });
   }
 
   const disputeWarning = policy?.warnings?.find((w) => w.code === 'ERR_PENDING_DISPUTE_HOLD') ?? null;
-  const group4Requirement = 'Nhóm 4 (giao dịch treo, phí tranh chấp): chỉ giữ riêng phần tranh chấp (hold_vnd), vẫn chi trả phần còn lại';
+  const group4Requirement = 'Nhóm 4 (giao dịch treo, phí tranh chấp): chỉ giữ riêng phần tranh chấp, vẫn chi trả phần còn lại';
   if (disputeWarning || (plan && plan.holdVnd > 0)) {
     rows.push({
       id: 'GROUP_4_HOLD',
@@ -178,7 +178,7 @@ export function EstateLegalPolicyCard({ policy, phase2 }: { policy: PolicyEvalua
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="type-card-label flex items-center gap-2 text-ink">
           <Gavel className="h-4 w-4 text-momo-pink-plus2" aria-hidden="true" />
-          Kiểm chứng pháp lý Pha 2 (Luật VN)
+          Kiểm chứng pháp lý thừa kế (Luật VN)
         </div>
         <Pill tone={summary.tone}>{summary.label}</Pill>
       </div>

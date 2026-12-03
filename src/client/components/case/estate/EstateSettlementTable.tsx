@@ -9,13 +9,13 @@ export function EstateSettlementTable({ plan, phase2 }: { plan: EstateSettlement
     { label: 'Tổng di sản (Ví + Túi Thần Tài)', value: plan.totalEstateAssetsVnd },
     { label: 'Khoản vay đối tác có ủy quyền trích nợ', value: plan.authorizedPartnerLoansVnd, tone: 'text-ink-muted' },
     {
-      label: 'Khấu trừ nợ (CAP_DEBT_TO_ESTATE)',
+      label: 'Khấu trừ nợ trong phạm vi di sản',
       value: -plan.deductedDebtVnd,
       note: plan.capApplied ? 'Đã áp trần: nợ vượt di sản, chỉ khấu trừ trong phạm vi di sản (Điều 615).' : undefined,
       tone: 'text-danger-text',
     },
     {
-      label: 'Tạm giữ tranh chấp (hold_vnd)',
+      label: 'Tạm giữ tranh chấp',
       value: -plan.holdVnd,
       note: plan.holdVnd > 0 ? 'Giữ riêng phần tranh chấp; không chặn chi trả phần không tranh chấp.' : undefined,
       tone: 'text-warning-text',
@@ -30,7 +30,7 @@ export function EstateSettlementTable({ plan, phase2 }: { plan: EstateSettlement
           Bảng tính di sản ròng
         </div>
         <span className="type-caption text-ink-muted">
-          {phase2 ? 'Pha 2 · số liệu áp dụng khi tất toán' : 'Pha 1 · số liệu dự kiến'}
+          {phase2 ? 'Số liệu áp dụng khi tất toán' : 'Số liệu dự kiến'}
         </span>
       </div>
       <div className="overflow-hidden rounded-[10px] border border-line">

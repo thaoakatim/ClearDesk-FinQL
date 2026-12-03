@@ -11,6 +11,14 @@ export function maskPhone(raw: string): string {
   return `${raw.slice(0, 3)}****${raw.slice(-3)}`;
 }
 
+/** Keeps surname, masks remaining words to initial + `**` (e.g. "Trần Văn Bình" → "Trần V** B**"). */
+export function maskHolderName(raw: string): string {
+  const parts = raw.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '***';
+  if (parts.length === 1) return `${parts[0].slice(0, 1)}**`;
+  return [parts[0], ...parts.slice(1).map((p) => `${p.slice(0, 1)}**`)].join(' ');
+}
+
 export function maskBankAccount(raw: string, mode: 'partial' | 'redact'): string {
   if (mode === 'redact') return 'REDACTED';
   return `****${raw.slice(-4)}`;
@@ -63,6 +71,10 @@ export function applyRbacPiiMask<T>(payload: T, actorRole: ActorRole): T {
           }
           if ((key === 'phone' || key === 'new_phone_input') && policy.maskPhone) {
             copy[key] = maskPhone(value);
+            continue;
+          }
+          if (key === 'holder_name' && policy.maskHolderName) {
+            copy[key] = maskHolderName(value);
             continue;
           }
           if (key === 'bank_account_no') {

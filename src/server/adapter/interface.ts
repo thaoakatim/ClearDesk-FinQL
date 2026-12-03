@@ -5,6 +5,7 @@ import type {
   IdentityClusterResult,
   MoneyTrailGraph,
   Transaction3WayRecord,
+  WalletDirectoryItem,
 } from '@shared/types';
 
 /**
@@ -52,6 +53,8 @@ export interface IFintechCoreAdapter {
   traceMoneyTrail(accountId: string, depth: number, withinMinutes: number): Promise<MoneyTrailGraph>;
   // Balances, savings, 4-category estate_obligations, postDateTransactions[]
   auditEstateClaim(nationalIdOrCif: string, effectiveDate: string): Promise<EstateAuditResult>;
+  getEstateSubject(subjectRefId: string): Promise<{ cifId: string; fullName: string; nationalId: string } | null>;
+  listWalletDirectory(): Promise<WalletDirectoryItem[]>;
   checkPhoneAvailability(
     phone: string,
   ): Promise<{ available: boolean; conflictAccountId?: string; isRecycledSim?: boolean }>;
