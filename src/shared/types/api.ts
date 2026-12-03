@@ -70,6 +70,30 @@ export interface ListWalletsResponse {
   wallets: WalletDirectoryItem[];
 }
 
+export interface CustomerDirectoryWallet {
+  account_id: string;
+  phone: string;
+  status: string;
+  device_fingerprint: string;
+  is_recycled_sim: boolean;
+  ato_risk_score: number;
+  available_vnd: number;
+  paylater_debt_vnd: number;
+  savings_pending_withdrawal_vnd: number;
+}
+
+export interface CustomerDirectoryItem {
+  cif_id: string;
+  full_name: string;
+  national_id_12: string;
+  kyc_tier: string;
+  wallets: CustomerDirectoryWallet[];
+}
+
+export interface ListCustomersResponse {
+  customers: CustomerDirectoryItem[];
+}
+
 export interface ConfirmTraceTargetResponse {
   runId: string;
   confirmed: true;

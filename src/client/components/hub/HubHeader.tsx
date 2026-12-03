@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, Users, X } from 'lucide-react';
 import type { StaffPersona } from '@shared/personas';
 import type { TicketListItem } from '@shared/types';
 import { Pill } from '@client/components/ui';
@@ -113,6 +113,7 @@ export interface HubHeaderProps {
   onSearchChange: (value: string) => void;
   matchingTickets: { items: readonly TicketListItem[]; total: number };
   onOpenTicket: (ticketId: string) => void;
+  onOpenCustomers?: () => void;
 }
 
 /**
@@ -128,6 +129,7 @@ export function HubHeader({
   onSearchChange,
   matchingTickets,
   onOpenTicket,
+  onOpenCustomers,
 }: HubHeaderProps) {
   return (
     <header className="relative z-20 -mx-4 px-4 pb-4 pt-5 lg:mx-0 lg:rounded-card lg:px-4 lg:py-3">
@@ -157,7 +159,19 @@ export function HubHeader({
           </div>
         </div>
 
-        <div className="order-2 flex shrink-0 items-center lg:order-3">
+        <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
+          {onOpenCustomers && (
+            <button
+              type="button"
+              onClick={onOpenCustomers}
+              aria-label="Dữ liệu khách hàng"
+              title="Xem bảng dữ liệu khách hàng & ví để kiểm tra Hợp nhất ví"
+              className="type-micro transition-momo inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-momo-pink-minus1 bg-surface px-3 font-semibold text-momo-pink-plus2 shadow-card hover:border-momo-pink-plus1 hover:bg-momo-pink-minus2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-momo-pink-minus1"
+            >
+              <Users size={14} aria-hidden="true" className="shrink-0" />
+              <span className="hidden sm:inline">Dữ liệu KH</span>
+            </button>
+          )}
           <AiStatusPill health={health} state={healthState} />
         </div>
 

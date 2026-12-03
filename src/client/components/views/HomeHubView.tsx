@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlaybookType } from '@shared/types';
+import { CustomerDirectoryModal } from '@client/components/hub/CustomerDirectoryModal';
 import { FeatureHubCard } from '@client/components/hub/FeatureHubCard';
 import { HandoffGuideSheet } from '@client/components/hub/HandoffGuideSheet';
 import { HubHeader } from '@client/components/hub/HubHeader';
@@ -26,7 +27,7 @@ import {
 import { setFinqlIntent, type FinqlIntentQuickTest } from '@client/navigation/hub-intent';
 import { getSteps, useNavigation } from '@client/navigation/navigation-context';
 
-type HubSheet = 'scenarios' | 'handoff-guide' | null;
+type HubSheet = 'scenarios' | 'handoff-guide' | 'customers' | null;
 
 const FEATURE_PLAYBOOK: Partial<Record<FeatureTileId, PlaybookType>> = {
   pb1: 'PLAYBOOK_1_CONSOLIDATION',
@@ -146,6 +147,7 @@ export function HomeHubView() {
         onSearchChange={setQuery}
         matchingTickets={matchingTickets}
         onOpenTicket={handleOpenTicket}
+        onOpenCustomers={() => setSheet('customers')}
       />
 
       {/* Announces result counts only; the typed text is never repeated. */}
@@ -185,6 +187,7 @@ export function HomeHubView() {
         }}
       />
 
+      <CustomerDirectoryModal open={sheet === 'customers'} onClose={closeSheet} />
       <ScenarioPickerSheet open={sheet === 'scenarios'} onClose={closeSheet} />
       <HandoffGuideSheet
         open={sheet === 'handoff-guide'}

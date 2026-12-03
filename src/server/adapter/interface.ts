@@ -1,4 +1,5 @@
 import type {
+  CustomerDirectoryItem,
   EstateAuditResult,
   EstateSettlementPayload,
   IdentityClusterFilter,
@@ -55,6 +56,7 @@ export interface IFintechCoreAdapter {
   auditEstateClaim(nationalIdOrCif: string, effectiveDate: string): Promise<EstateAuditResult>;
   getEstateSubject(subjectRefId: string): Promise<{ cifId: string; fullName: string; nationalId: string } | null>;
   listWalletDirectory(): Promise<WalletDirectoryItem[]>;
+  listCustomerDirectory(): Promise<CustomerDirectoryItem[]>;
   checkPhoneAvailability(
     phone: string,
   ): Promise<{ available: boolean; conflictAccountId?: string; isRecycledSim?: boolean }>;
