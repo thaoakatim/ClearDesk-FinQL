@@ -17,6 +17,11 @@ export type PermissionAction =
   | 'ESCALATE_TO_PB3'
   | 'ESCALATE_TO_RISK_REVIEW'
   | 'UPLOAD_CONFIRM_OCR'
+  | 'OPEN_ESTATE_PHASE2'
+  | 'INJECT_SCENARIO'
+  | 'CREATE_TICKET'
+  | 'USE_COPILOT'
+  | 'RERUN_EVIDENCE_QUERY'
   | 'RESET_SANDBOX';
 
 export interface PermissionRule {
@@ -84,6 +89,31 @@ export const PERMISSION_MATRIX: Readonly<Record<PermissionAction, PermissionRule
     roles: BOTH_TIERS,
     label: 'Tải ảnh & xác nhận dữ liệu OCR',
     deniedReason: 'Chỉ nhân viên được xác nhận dữ liệu OCR.',
+  },
+  OPEN_ESTATE_PHASE2: {
+    roles: BOTH_TIERS,
+    label: 'Mở Run Pha 2 Tất toán di sản sau khi Pha 1 hoàn tất (Playbook 4)',
+    deniedReason: 'Chỉ nhân viên được mở Pha 2 của hồ sơ thừa kế.',
+  },
+  INJECT_SCENARIO: {
+    roles: BOTH_TIERS,
+    label: 'Tạo hồ sơ từ kịch bản demo 1-click',
+    deniedReason: 'Chỉ nhân viên được tạo hồ sơ từ kịch bản.',
+  },
+  CREATE_TICKET: {
+    roles: BOTH_TIERS,
+    label: 'Tạo ticket mới (mô tả bằng ngôn ngữ tự nhiên)',
+    deniedReason: 'Chỉ nhân viên được tạo ticket.',
+  },
+  USE_COPILOT: {
+    roles: BOTH_TIERS,
+    label: 'Hỏi Copilot về hồ sơ đang mở',
+    deniedReason: 'Chỉ nhân viên được dùng Copilot.',
+  },
+  RERUN_EVIDENCE_QUERY: {
+    roles: BOTH_TIERS,
+    label: 'Chạy lại truy vấn bằng chứng khi truy vấn ban đầu lỗi',
+    deniedReason: 'Chỉ nhân viên được chạy lại truy vấn bằng chứng.',
   },
   RESET_SANDBOX: {
     roles: BOTH_TIERS,

@@ -102,6 +102,40 @@ describe('H13 — provider chain Bedrock → Gemini → deterministic fallback',
     ]);
   });
 
+  it('deadline: a slow provider is cut at the time left and the fallback answers within the budget', async () => {
+    const log = vi.fn();
+    const router = new AiProviderRouter({
+      primary: mockProvider('bedrock', { answer: 'quá muộn' }, [], 3_000),
+      secondary: mockProvider('gemini', { answer: 'cũng quá muộn' }, [], 3_000),
+      log,
+    });
+    const started = Date.now();
+    const out = await router.synthesizeText('x', { deadlineAt: Date.now() + 2_300 });
+    const elapsed = Date.now() - started;
+
+    expect(out.aiMode).toBe('fallback');
+    expect(elapsed).toBeLessThan(2_800);
+    // Bedrock used the budget; with < 2s left Gemini is skipped instead of being started.
+    expect(log.mock.calls.map((c) => c[0])).toEqual([
+      '[AI] bedrock -> gemini op=synthesizeText reason=AI_DEADLINE_EXCEEDED',
+      '[AI] gemini -> fallback op=synthesizeText reason=DEADLINE_EXCEEDED',
+    ]);
+  });
+
+  it('deadline: with less than 2s left no provider is called at all', async () => {
+    const timeline: string[] = [];
+    const router = new AiProviderRouter({
+      primary: mockProvider('bedrock', { answer: 'x' }, timeline),
+      secondary: mockProvider('gemini', { answer: 'y' }, timeline),
+      log: () => undefined,
+    });
+    const out = await router.generateStructuredSpec<{ kind: string }>('PLAYBOOK_2_RECONCILE TXN-NAPAS-TIMEOUT-881', {}, {
+      deadlineAt: Date.now() + 500,
+    });
+    expect(out.aiMode).toBe('fallback');
+    expect(timeline).toEqual([]);
+  });
+
   it('a provider that answers ends the chain: Gemini is never called', async () => {
     const timeline: string[] = [];
     const log = vi.fn();

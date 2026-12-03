@@ -289,9 +289,15 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
       return t && t.status === 'QUEUED' && t.attempt_count === 1 ? t : null;
     });
     expect(retried).toMatchObject({ error_code: 'ERR_WORKER_EXECUTION', error_message: 'SYNTH_TEST_FAILURE' });
+    // Backoff: the retry is not claimable before next_attempt_at.
+    expect(retried!.next_attempt_at).toEqual(expect.any(String));
+    expect(await processTaskById(db(), sid, retried!.task_id)).toBe(false);
+    const elapse = () => db().prepare('UPDATE tasks SET next_attempt_at = NULL WHERE task_id = ?').run(retried!.task_id);
     // max_retries = 3 means 3 attempts in total: attempts 2 and 3 follow the first failure.
+    elapse();
     expect(await processTaskById(db(), sid, retried!.task_id)).toBe(true);
     expect(getTask(db(), sid, retried!.task_id)).toMatchObject({ status: 'QUEUED', attempt_count: 2 });
+    elapse();
     expect(await processTaskById(db(), sid, retried!.task_id)).toBe(true);
     expect(getTask(db(), sid, retried!.task_id)).toMatchObject({
       status: 'DEAD_LETTERED',
@@ -475,7 +481,7 @@ describe('H5 (c) — Copilot answers', () => {
       citedTaskIds: [cluster.taskId],
     });
     // The inject's background synthesis also calls the model; pick the Copilot prompt.
-    const prompt = synth.mock.calls.map((call) => call[0]).find((p) => p.includes('Câu hỏi:'));
+    const prompt = synth.mock.calls.map((call) => call[0]).find((p) => p.includes('<cau_hoi>'));
     expect(prompt).toBeDefined();
     if (!prompt) return;
     expectNoSeedPii(prompt);

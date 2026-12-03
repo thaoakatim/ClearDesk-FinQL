@@ -8,7 +8,6 @@ const EnvSchema = z.object({
   SQLITE_DB_PATH: z.string().default('./data/cleardesk.db'),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
   AI_PROVIDER: z.enum(['bedrock', 'gemini', 'fallback']).default('bedrock'),
-  AWS_REGION: z.string().default('ap-southeast-1'),
   BEDROCK_MODEL_ID: z.string().default('apac.amazon.nova-lite-v1:0'),
   BEDROCK_PROXY_URL: z.string().optional(),
   BEDROCK_PROXY_SECRET: z.string().optional(),

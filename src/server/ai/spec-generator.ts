@@ -1,7 +1,7 @@
 import { compileSpecToFinQL } from '@shared/finql/compiler';
 import { FinQLQuerySpecSchema, type FinQLQuerySpec } from '@shared/finql/spec';
 import type { AiMode } from '@shared/types';
-import { aiRouter } from './provider';
+import { aiRouter, type AiCallOptions } from './provider';
 import { FallbackAiProvider } from './providers/fallback.provider';
 
 const SPEC_SCHEMA = {
@@ -24,11 +24,12 @@ function toSpecAndQuery(data: unknown): { spec: FinQLQuerySpec; compiledFinql: s
  */
 export async function generateFinqlSpecFromNaturalLanguage(
   prompt: string,
+  options: AiCallOptions = {},
 ): Promise<{ spec: FinQLQuerySpec; compiledFinql: string; aiMode: AiMode }> {
   // Zero-PII-to-LLM: a CCCD/CMND/phone typed by staff is the lookup target, so it cannot simply be
   // masked. The model sees a placeholder and the real value is put back into its answer locally.
   const tokens = tokenizeLongDigitRuns(prompt);
-  const result = await aiRouter.generateStructuredSpec<unknown>(tokens.prompt, SPEC_SCHEMA);
+  const result = await aiRouter.generateStructuredSpec<unknown>(tokens.prompt, SPEC_SCHEMA, options);
 
   // The router's own fallback only saw placeholders; the deterministic provider runs locally, so
   // it can (and must) read the original prompt.

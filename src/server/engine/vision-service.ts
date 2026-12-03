@@ -23,8 +23,7 @@ import { sampleFilePath, type VisionSampleEntry } from '@server/ai/sample-regist
 import { analyzeBillForensics, analyzeEstateDocuments } from '@server/ai/vision-analyzer';
 import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { getRun, getTask, getTicket, insertTask } from '@server/db/repositories/workflow.repo';
-import { publishAudit, publishRunUpdated } from './run-events';
-import { sseHub } from './sse-hub';
+import { publishAudit, publishRunUpdated, publishTaskUpdated } from './run-events';
 import { VisionError } from './vision-errors';
 import { resolveImageSource, VISION_TARGETS, VisionAnalyzeRequestSchema, type VisionImageSource } from './vision-input';
 import {
@@ -121,12 +120,6 @@ function assertTargetFitsPlaybook(run: Run, target: VisionTarget): void {
   }
 }
 
-function publishTask(db: Database.Database, sessionId: string, runId: string, taskId: string): void {
-  const task = getTask(db, sessionId, taskId);
-  // sseHub masks the payload for each subscriber's role.
-  if (task) sseHub.publish(sessionId, runId, { type: 'task.updated', payload: task });
-}
-
 // -----------------------------------------------------------------------------
 // O2 / O6: POST /api/runs/:runId/vision
 // -----------------------------------------------------------------------------
@@ -180,7 +173,7 @@ function sensitivityFor(target: VisionTarget): SensitivityLevel {
 function failVisionTask(db: Database.Database, sessionId: string, runId: string, taskId: string, err: unknown, latencyMs: number): void {
   try {
     deadLetterVisionTask(db, sessionId, taskId, err, latencyMs);
-    publishTask(db, sessionId, runId, taskId);
+    publishTaskUpdated(db, sessionId, runId, taskId);
   } catch (markErr) {
     console.error(`[Vision] Could not dead-letter task ${taskId}:`, markErr);
   }
@@ -270,7 +263,7 @@ export async function analyzeVisionImage(db: Database.Database, actor: VisionAct
     throw err;
   }
 
-  publishTask(db, actor.sessionId, run.run_id, taskId);
+  publishTaskUpdated(db, actor.sessionId, run.run_id, taskId);
   publishAudit(actor.sessionId, run.run_id, audit);
   publishRunUpdated(db, actor.sessionId, run.run_id);
   const stored = getTask(db, actor.sessionId, taskId);
@@ -485,7 +478,7 @@ async function runFollowUp(
   followUpTaskId: string,
 ): Promise<AuditLog | null> {
   const finql = await runTaskNow(db, actor.sessionId, followUpTaskId);
-  publishTask(db, actor.sessionId, runId, followUpTaskId);
+  publishTaskUpdated(db, actor.sessionId, runId, followUpTaskId);
   return fields.target === 'PB2_BILL' && finql ? recordAmountCheck(db, actor, runId, visionTaskId, fields, finql) : null;
 }
 
@@ -550,7 +543,7 @@ export async function confirmVisionTask(
     }
   }
 
-  publishTask(db, actor.sessionId, run.run_id, taskId);
+  publishTaskUpdated(db, actor.sessionId, run.run_id, taskId);
   for (const audit of audits) publishAudit(actor.sessionId, run.run_id, audit);
   publishRunUpdated(db, actor.sessionId, run.run_id);
   const stored = getTask(db, actor.sessionId, taskId);

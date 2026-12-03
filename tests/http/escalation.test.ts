@@ -98,6 +98,16 @@ describe('H3 — PB1→PB3 and PB4→PB3 escalation', () => {
     expect(res.status).toBe(200);
     expect(accountStatus(sid, 'ACC-ATO-ROGUE')).toBe('FROZEN_OUTBOUND');
     expect(accountStatus(sid, 'ACC-ATO-TARGET')).toBe('ACTIVE');
+    // The PB1 parent handed the case to PB3: once the freeze is done, the ticket is resolved.
+    expect((await runDetail(sid, runId)).ticket.status).toBe('RESOLVED');
+  });
+
+  it('a PB3 child of a PB4 estate does not close the estate ticket (Phase 1 still decides it)', async () => {
+    const sid = newSession('esc-estate-freeze');
+    const { runId, ticketId } = await inject(sid, 'estate-phase1-postmortem-fraud');
+    const childRunId = (await runDetail(sid, runId)).childRuns![0].run_id;
+    expect((await approve(sid, childRunId, 'RISK_OPS_TIER2', { decision: 'APPROVED' })).body.runStatus).toBe('COMPLETED');
+    expect((await runDetail(sid, runId)).ticket).toMatchObject({ ticket_id: ticketId, status: 'WAITING_HUMAN' });
   });
 
   it('a clean PB1 case is escalated only on demand; PB2 cannot be escalated', async () => {

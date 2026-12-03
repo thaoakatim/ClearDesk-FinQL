@@ -2,15 +2,15 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import type { ScenarioId } from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
-import { can, PERMISSION_MATRIX } from '@shared/permissions';
 import { SCENARIO_DEFINITIONS } from '@server/adapter/sandbox/scenarios';
 import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
+import { aiDeadline, SPEC_AI_BUDGET_MS } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
 import { resetSession } from '@server/db/repositories/session.repo';
 import { insertRun, insertTask, insertTicket } from '@server/db/repositories/workflow.repo';
 import { runTaskNow } from '@server/engine/worker';
-import { WorkflowError } from '@server/engine/workflow-error';
+import { assertCan } from '@server/engine/workflow-error';
 import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
@@ -20,6 +20,7 @@ export const sandboxRoutes = Router();
 sandboxRoutes.post('/sandbox/inject/:scenarioId', aiRateLimiter, async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'INJECT_SCENARIO');
     const scenarioId = req.params.scenarioId as ScenarioId;
     // Own keys only: "constructor" or "__proto__" must not resolve to Object.prototype members.
     const scenario = Object.hasOwn(SCENARIO_DEFINITIONS, scenarioId) ? SCENARIO_DEFINITIONS[scenarioId] : undefined;
@@ -36,6 +37,7 @@ sandboxRoutes.post('/sandbox/inject/:scenarioId', aiRateLimiter, async (req, res
 
     const generated = await generateFinqlSpecFromNaturalLanguage(
       `${scenario.playbook} ${scenario.subjectRefId} ${scenario.description}`,
+      { deadlineAt: aiDeadline(SPEC_AI_BUDGET_MS) },
     );
     const compiled = compileSpecToFinQL(generated.spec);
 
@@ -89,12 +91,7 @@ sandboxRoutes.post('/sandbox/inject/:scenarioId', aiRateLimiter, async (req, res
 sandboxRoutes.post('/sandbox/reset', (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
-    if (!can(sReq.actorRole, 'RESET_SANDBOX')) {
-      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.RESET_SANDBOX.deniedReason, {
-        action: 'RESET_SANDBOX',
-        role: sReq.actorRole,
-      });
-    }
+    assertCan(sReq.actorRole, 'RESET_SANDBOX');
     resetSession(getDb(), sReq.demoSessionId, seedSandboxForSession);
     res.json({ reset: true, sessionId: sReq.demoSessionId });
   } catch (err) {

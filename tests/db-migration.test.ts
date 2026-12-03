@@ -67,6 +67,33 @@ describe('P2 — schema versioning guard', () => {
     expect(seeded.n).toBeGreaterThan(0);
   });
 
+  it('v2 → v3: a version-2 database (no retry_of_run_id / next_attempt_at, old audit hash) is backed up and recreated', () => {
+    const v2 = new Database(dbPath);
+    v2.exec(`
+      CREATE TABLE demo_sessions (session_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, last_active_at TEXT NOT NULL);
+      CREATE TABLE estate_outbox (outbox_id TEXT PRIMARY KEY);
+      CREATE TABLE estate_obligations (obligation_id TEXT PRIMARY KEY);
+      CREATE TABLE merchants (merchant_id TEXT PRIMARY KEY);
+      CREATE TABLE customer_handoffs (handoff_id TEXT PRIMARY KEY, demo_handoff_token TEXT);
+      CREATE TABLE wallet_accounts (account_id TEXT PRIMARY KEY, is_sensitive_flagged INTEGER);
+      CREATE TABLE runs (run_id TEXT PRIMARY KEY, parent_run_id TEXT);
+      CREATE TABLE tasks (task_id TEXT PRIMARY KEY, lease_expires_at TEXT);
+      INSERT INTO demo_sessions VALUES ('v2-session', 'a', 'b');
+    `);
+    v2.pragma('user_version = 2');
+    v2.close();
+
+    const db = initDb(dbPath);
+
+    expect(backups()).toHaveLength(1);
+    expect(db.pragma('user_version', { simple: true })).toBe(3);
+    const runColumns = (db.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>).map((c) => c.name);
+    const taskColumns = (db.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(runColumns).toContain('retry_of_run_id');
+    expect(taskColumns).toContain('next_attempt_at');
+    expect(db.prepare("SELECT COUNT(*) AS n FROM demo_sessions WHERE session_id = 'v2-session'").get()).toEqual({ n: 0 });
+  });
+
   it('keeps the data of a database already at the current version', () => {
     initDb(dbPath).prepare("INSERT INTO demo_sessions VALUES ('keep-me', 'a', 'b')").run();
     closeDb();

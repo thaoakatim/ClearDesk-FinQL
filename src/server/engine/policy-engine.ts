@@ -747,7 +747,10 @@ export function evaluateEstatePhase2(
  * Builds the 3-block HTKH advisory. Blocks 1 and 2 are deterministic (same numbers the policy uses);
  * block 3 (family notice) goes through the Zero-PII-to-LLM path in copilot-agent.
  */
-export async function buildHtkhEstateAdvisory(audit: EstateAuditResult): Promise<HtkhEstateAdvisory> {
+export async function buildHtkhEstateAdvisory(
+  audit: EstateAuditResult,
+  options: { deadlineAt?: number } = {},
+): Promise<HtkhEstateAdvisory> {
   const plan = computeEstateSettlementPlan(audit);
   const autoDebitCountPending = countPendingAutoDebits(audit.obligations);
   const postDeath = audit.postDateTransactions;
@@ -776,6 +779,6 @@ export async function buildHtkhEstateAdvisory(audit: EstateAuditResult): Promise
       obligationGroups: summarizeObligationGroups(audit.obligations),
       projectedNetEstateVnd: plan.netPayoutVnd,
     },
-    familyCondolenceDraft: await synthesizeFamilyCondolenceDraft(audit),
+    familyCondolenceDraft: await synthesizeFamilyCondolenceDraft(audit, options),
   };
 }

@@ -106,8 +106,28 @@ export function serializeTaskForActor(
   };
 }
 
-/** Run-level data that is not a task row but can carry PII (Handoff phone, Outbox documents). */
-export type RunViewSource = 'OUTBOX' | 'CUSTOMER_HANDOFF';
+/** Run-level data that is not a task row but can carry PII (Handoff phone, Outbox documents, SSE frames). */
+export type RunViewSource = 'OUTBOX' | 'CUSTOMER_HANDOFF' | 'SSE';
+
+/**
+ * A Tier 2 SSE stream received a frame whose unmasked payload differs from Tier 1's view. Same
+ * window and `view_count` rules, keyed by (run, viewer, source SSE). The audit row is not published
+ * over SSE, so it can never trigger another audit.
+ */
+export function auditUnmaskedSseDelivery(
+  db: Database.Database,
+  d: { sessionId: string; runId: string; role: ActorRole; actorId: string; eventType: string },
+): void {
+  recordUnmaskedView(db, {
+    sessionId: d.sessionId,
+    runId: d.runId,
+    taskId: null,
+    source: 'SSE',
+    actorId: d.actorId,
+    actorRole: d.role,
+    detail: { event_type: d.eventType },
+  });
+}
 
 /**
  * Audits a Tier 2 read of run-level data (Mask-on-Read, Zero-Trust). A row is written only when the

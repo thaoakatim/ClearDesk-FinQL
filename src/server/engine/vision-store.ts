@@ -6,9 +6,14 @@ import type { StoredVisionPayload } from './vision-payload';
 
 /**
  * Task-row writes of the OCR routes. A VISION_FORENSICS task is processed inside the request: it is
- * inserted RUNNING without a lease (never QUEUED), so neither the background worker nor its lease
- * reaper ever claims it. Every status change is guarded by the expected current status.
+ * inserted RUNNING (never QUEUED), so the background worker never claims it; its lease only lets the
+ * worker dead-letter a row the request abandoned. Every status change is guarded by the expected
+ * current status.
  */
+
+export const VISION_LEASE_OWNER = 'route-vision';
+/** Above the worst case of one image call down the provider chain (2 providers × 15s). */
+export const VISION_LEASE_MS = 60_000;
 
 export interface RunningVisionTaskInput {
   sessionId: string;
@@ -46,10 +51,19 @@ export function insertRunningVisionTask(db: Database.Database, input: RunningVis
       },
       createdAt: input.startedAt,
     });
+    // The lease only marks how long the request may hold the row: past it (process died mid model
+    // call) the worker dead-letters the task with ERR_VISION_INTERRUPTED; it is never re-queued.
     db.prepare(
-      `UPDATE tasks SET sensitivity_level = ?, started_at = ?, attempt_count = 1
+      `UPDATE tasks SET sensitivity_level = ?, started_at = ?, attempt_count = 1, lease_owner = ?, lease_expires_at = ?
        WHERE session_id = ? AND task_id = ?`,
-    ).run(input.sensitivity, input.startedAt, input.sessionId, input.taskId);
+    ).run(
+      input.sensitivity,
+      input.startedAt,
+      VISION_LEASE_OWNER,
+      new Date(Date.parse(input.startedAt) + VISION_LEASE_MS).toISOString(),
+      input.sessionId,
+      input.taskId,
+    );
   }).immediate();
 }
 
@@ -67,7 +81,8 @@ export function completeVisionAnalysis(
       const changed = db
         .prepare(
           `UPDATE tasks
-           SET status = 'WAITING_HUMAN', result_payload = ?, latency_ms = ?, completed_at = ?
+           SET status = 'WAITING_HUMAN', result_payload = ?, latency_ms = ?, completed_at = ?,
+               lease_owner = NULL, lease_expires_at = NULL
            WHERE session_id = ? AND task_id = ? AND status = 'RUNNING'`,
         )
         .run(JSON.stringify(payload), latencyMs, new Date().toISOString(), sessionId, taskId).changes;
@@ -88,7 +103,8 @@ export function deadLetterVisionTask(
   const errorName = err instanceof Error ? err.name : 'UnknownError';
   db.prepare(
     `UPDATE tasks
-     SET status = 'DEAD_LETTERED', error_code = 'ERR_VISION_FAILED', error_message = ?, latency_ms = ?, completed_at = ?
+     SET status = 'DEAD_LETTERED', error_code = 'ERR_VISION_FAILED', error_message = ?, latency_ms = ?, completed_at = ?,
+         lease_owner = NULL, lease_expires_at = NULL
      WHERE session_id = ? AND task_id = ? AND status = 'RUNNING'`,
   ).run(`Vision analysis failed (${errorName})`, latencyMs, new Date().toISOString(), sessionId, taskId);
 }

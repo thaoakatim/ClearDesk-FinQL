@@ -108,6 +108,8 @@ function openAutoEscalation(
   // The Phase 2 run repeats the Phase 1 audit, which still reports the draining alert; its PB3 child
   // already exists on the Phase 1 run, so opening another would duplicate the investigation.
   if (run.trigger_source === ESTATE_PHASE2_TRIGGER) return [];
+  // A retry after a rollback re-reads the same evidence; the PB3 child (if any) hangs off the first attempt.
+  if (run.retry_of_run_id !== null) return [];
   const { policy } = evaluateRunPolicy(run, tasks);
   if (!policy || (policy.tier !== 'AUTO_ESCALATE_ATO' && !policy.escalation)) return [];
 

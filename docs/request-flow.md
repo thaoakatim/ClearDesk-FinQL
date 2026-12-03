@@ -75,9 +75,9 @@ Thứ tự thật trong `app.ts` và `routes/index.ts`:
 | 2 | `requestContext` | Gán `X-Request-Id` (8 ký tự), ghi một dòng log JSON mỗi request `/api` (token Handoff trong đường dẫn bị thay bằng `:token`). | |
 | 3 | `express.json` | Giới hạn 6MB (đủ cho ảnh OCR 3MB sau base64). `trust proxy = 1` để `req.ip` là IP thật Caddy thấy. | `400 ERR_BAD_REQUEST`, `413 ERR_PAYLOAD_TOO_LARGE` |
 | 4 | `/api/health`, `/api/handoff/*` | Không cần phiên: health không tạo phiên; link Handoff của khách chỉ cần token. | |
-| 5 | `attachSessionContext` | `resolveActor` đọc **một chỗ duy nhất** `X-Actor-Persona` (SSE: `?persona=`), suy ra vai trò từ persona. Sau đó `ensureSession` tạo và seed sandbox cho `X-Demo-Session` (SSE: `?session=`); tối đa 500 phiên. | `400 ERR_UNKNOWN_PERSONA`, `400 ERR_ACTOR_MISMATCH`, `503 ERR_CAPACITY` |
-| 6 | `aiRateLimiter` (chỉ route gọi AI) | `POST /tickets`, `POST /sandbox/inject/:id`, `POST /copilot/chat`, `POST /runs/:id/vision`. 40 lượt mỗi phiên và 250 mỗi IP trong 10 phút. | `429 ERR_RATE_LIMIT_SESSION`, `429 ERR_RATE_LIMIT_IP` |
-| 7 | Route | Kiểm tra Zod, quyền `can(role, action)`, rồi gọi engine. | `400 ERR_VALIDATION`, `403 ERR_ROLE_FORBIDDEN` |
+| 5 | `attachSessionContext` | `resolveActor` đọc **một chỗ duy nhất** `X-Actor-Persona` (SSE: `?persona=`), suy ra vai trò từ persona. Sau đó `ensureSession` tạo và seed sandbox cho `X-Demo-Session` (SSE: `?session=`); một IP tạo tối đa 30 phiên mới mỗi 10 phút; tối đa 500 phiên, khi đủ thì phiên nghỉ lâu nhất (≥ 30 phút) nhường chỗ. | `400 ERR_UNKNOWN_PERSONA`, `400 ERR_ACTOR_MISMATCH`, `429 ERR_RATE_LIMIT_NEW_SESSION`, `503 ERR_CAPACITY` |
+| 6 | Rate limit | `aiRateLimiter` cho route gọi AI (`POST /tickets`, `POST /sandbox/inject/:id`, `POST /copilot/chat`, `POST /runs/:id/vision`): 40 lượt mỗi phiên và 250 mỗi IP trong 10 phút. `finqlConsoleRateLimiter`: 60 truy vấn Console mỗi phiên. `handoffRateLimiter`: 30 thao tác mỗi (IP, link). | `429 ERR_RATE_LIMIT_SESSION`, `ERR_RATE_LIMIT_IP`, `ERR_RATE_LIMIT_FINQL`, `ERR_RATE_LIMIT_HANDOFF` |
+| 7 | Route | Kiểm tra Zod, quyền `can(role, action)` qua `assertCan` (mọi route có tác động, kể cả inject, tạo ticket, Copilot), rồi gọi engine. | `400 ERR_VALIDATION`, `403 ERR_ROLE_FORBIDDEN` |
 | 8 | `apiErrorHandler` | `FinQLError` → 400, `WorkflowError` → mã của nó, tham chiếu chéo phiên → 404. Lỗi lạ → `500 ERR_INTERNAL` kèm `requestId`; chi tiết chỉ nằm trong log. | |
 
 Danh tính trong demo do client khai báo (không có đăng nhập). Hai persona mặc định: `staff-cskh_tier1` (HTKH Tier 1) và `staff-risk_ops_tier2`
@@ -215,7 +215,16 @@ Bảy bước của PB1 (`SAGA_PLANS.PB1_CONSOLIDATION`):
 | 7 | `AUDIT_AND_CLOSE_TICKET` | không |
 
 **Nhánh lỗi (`saga-rollback-fault`).** Bước 3 ném lỗi giả lập → `failSaga` đánh dấu bước 3 `FAILED`, rồi hoàn tác các bước đã `SUCCEEDED` theo thứ tự ngược (2 rồi 1).
-Run thành `ROLLED_BACK`, ticket về `WAITING_HUMAN`, audit `SAGA_ROLLED_BACK`; số dư hai ví về đúng giá trị ban đầu.
+Số dư hai ví về đúng giá trị ban đầu. Trong **cùng một transaction**: run thành `ROLLED_BACK`, audit `SAGA_ROLLED_BACK`, và
+`openRetryRunInTx` (`engine/retry-service.ts`) mở **lượt chạy lại**:
+
+- run mới cùng ticket, playbook, `parent_run_id` và `trigger_source`, có `retry_of_run_id` = run vừa hoàn nguyên (tối đa một lượt mỗi run, `idx_runs_retry_of`);
+- một task FinQL chép spec của bằng chứng cũ (chạy lại trên trạng thái sandbox đã khôi phục), cùng bản sao các task OCR đã được người xác nhận
+  (audit `OCR_EVIDENCE_CARRIED_OVER`); approval không được chép, nên PB4 Pha 2 vẫn cần Tier 1 trình rồi Tier 2 ký lại;
+- audit `RUN_RETRY_OPENED` (run cũ) và `RETRY_RUN_OPENED` (run mới); ticket về `INVESTIGATING` rồi `WAITING_HUMAN` khi FinQL xong.
+
+Lượt chạy lại sở hữu ticket giống run nó thay thế, không tái hiện lỗi giả lập của kịch bản (`scenarioFaultStep` bỏ qua), không tự mở thêm
+run PB3, và là `latest_run_id` của ticket. `GET /runs/:id` của run cũ trả `retryRun`; UI hiện nút "Lượt chạy lại".
 
 ### 3.4. Khách xác nhận qua link (không cần phiên nhân viên)
 
@@ -234,18 +243,32 @@ sequenceDiagram
     R-->>K: available, isRecycledSim, message
     K->>R: POST /api/handoff/:token/verify {phone, otpCode, biometricMatch}
     alt OTP 123456 và sinh trắc đúng (giả lập demo)
-        R->>DB: handoff VERIFIED
+        R->>DB: UPDATE ... VERIFIED WHERE status = PENDING AND expires_at > now
         R->>G: bước 5 gắn số mới, bước 6 đóng mềm ví cũ, bước 7 audit và đóng ticket
-        G->>DB: run COMPLETED, ticket RESOLVED
-        R-->>K: 200 {status VERIFIED, runId}
-    else sai
-        R->>DB: failed_attempts + 1, đủ 3 lần thì LOCKED_FRAUD
-        R-->>K: 401 ERR_VERIFICATION_FAILED hoặc ERR_LOCKED_FRAUD
+        alt Pha 2 thành công
+            G->>DB: run COMPLETED, ticket RESOLVED
+            R-->>K: 200 {status VERIFIED, runId}
+        else bước 5 hoặc 6 lỗi
+            R->>DB: handoff CANCELLED, audit HANDOFF_PHASE2_FAILED
+            R->>G: compensateSagaFromStep(5) → ROLLED_BACK + lượt chạy lại
+            R-->>K: 409 ERR_HANDOFF_PHASE2_FAILED
+        end
+    else sai lần 1–2
+        R->>DB: failed_attempts + 1 (có điều kiện PENDING), audit HANDOFF_VERIFICATION_FAILED
+        R-->>K: 401 ERR_VERIFICATION_FAILED
+    else sai lần 3
+        R->>DB: LOCKED_FRAUD, audit HANDOFF_LOCKED_FRAUD
+        R->>G: compensateSagaFromStep(5): mở khóa ví A, hoàn chuyển tiền, ROLLED_BACK + lượt chạy lại
+        R-->>K: 401 ERR_LOCKED_FRAUD
     end
-    Note over T,DB: Quá 30 phút (hoặc POST /handoff/:token/expire-now)
-    T->>DB: handoff EXPIRED, audit HANDOFF_TTL_EXPIRED
-    T->>G: compensateSagaFromStep(5): hoàn tác bước 4 về 1, run ROLLED_BACK
+    Note over T,DB: Quá 30 phút (hoặc POST /handoff/:token/expire-now, chỉ khi còn PENDING)
+    T->>DB: UPDATE ... EXPIRED WHERE status = PENDING, audit HANDOFF_TTL_EXPIRED
+    T->>G: compensateSagaFromStep(5): hoàn tác bước 4 về 1, run ROLLED_BACK + lượt chạy lại
 ```
+
+Mọi lượt reaper (bộ hẹn giờ, route verify, nút "Hết hạn ngay") chạy **tuần tự** qua `expireDueHandoffs` (`engine/handoff-service.ts`), nên một
+run không bao giờ bị hoàn tác hai lần; một dòng lỗi được audit `HANDOFF_COMPENSATION_FAILED` và không chặn các dòng khác. Ba route công khai
+`check-phone`, `verify`, `expire-now` giới hạn 30 lượt mỗi 10 phút cho mỗi (IP, link) (`ERR_RATE_LIMIT_HANDOFF`).
 
 ### 3.5. Trạng thái của PB1
 
@@ -255,7 +278,8 @@ sequenceDiagram
 | Sau khi claim, trong lúc Saga chạy | `EXECUTING_SAGA` | `WAITING_HUMAN` |
 | Saga bước 1 đến 4 xong | `WAITING_CUSTOMER` | `WAITING_CUSTOMER` |
 | Khách xác nhận (bước 5 đến 7) | `COMPLETED` | `RESOLVED` |
-| Lỗi trong Saga, hoặc link hết hạn | `ROLLED_BACK` | `WAITING_HUMAN` |
+| Lỗi trong Saga, link hết hạn, sai OTP 3 lần, hoặc Pha 2 của khách lỗi | `ROLLED_BACK` (run cũ); lượt chạy lại `INVESTIGATING` → `WAITING_HUMAN` | `INVESTIGATING` → `WAITING_HUMAN` |
+| Server khởi động lại giữa Saga | `recoverInterruptedSagas` đưa về trạng thái cuối hợp lệ (xem 5.6) | theo run |
 | Từ chối (`REJECTED`) | `COMPLETED` | `RESOLVED` |
 | Policy chặn cứng (Ví Trả Sau còn nợ) | không đổi; `approve` trả `409 ERR_POLICY_BLOCKED` | không đổi |
 | Nghi ATO > 80 và chuyển cấp | `ESCALATED_SCAM` (run gốc) | `ESCALATED` |
@@ -350,6 +374,10 @@ sequenceDiagram
 - **Run con quyết định trạng thái ticket** (`runOwnsTicket`): ticket chỉ thành `RESOLVED` khi Pha 2 xong. Run con PB3 thì không.
 - **Maker-checker:** ký giải ngân chỉ hợp lệ khi đã có `SUBMIT_TO_HQ_LEGAL` do người khác trình; thiếu thì `409 ERR_MAKER_CHECKER`. Tier 1 ký thì `403`.
 - **Kịch bản #8** (`estate-phase2-notarized-settle`) là đường tắt: Pha 2 chạy ngay trên run gốc, bằng chứng công chứng xác nhận trên chính run đó.
+- **Run Pha 1 đã `COMPLETED` không nhận quyết định nữa.** `claimDecision` chỉ nhận run `WAITING_HUMAN`, nên `SUBMIT_TO_HQ_LEGAL` hay `APPROVED` trên run Pha 1 trả `409 ERR_RUN_NOT_APPROVABLE`. Muốn xử lý Pha 2 phải mở run con.
+- **Đã xác nhận OCR công chứng trên run Pha 1 trước khi mở run con vẫn mở được.** Điều kiện mở: run cha `COMPLETED`, có approval `APPROVED`, và bước Saga 1 của nó là `FREEZE_ESTATE_HOLD` đã `SUCCEEDED` (tức run cha đã thực hiện phong tỏa Pha 1). Bằng chứng xác nhận trên run cha không chuyển sang run con: policy tính theo task của chính từng run, nên run con vẫn bị chặn với `ERR_OCR_NOT_CONFIRMED` cho đến khi xác nhận lại OCR công chứng trên run con.
+- **Run gốc kịch bản #8 không bao giờ mở được run con**, kể cả sau khi đã tất toán (lúc đó run cũng `COMPLETED`, có approval `APPROVED` và có bằng chứng). Bước Saga 1 của nó là `LIQUIDATE_SAVINGS_TO_ESTATE`, không phải `FREEZE_ESTATE_HOLD`, nên `POST /api/runs/:id/estate-phase2` trả `409 ERR_ESTATE_PHASE2_NOT_APPLICABLE`. Run Pha 1 chưa hoàn tất trả `409 ERR_ESTATE_PHASE1_NOT_COMPLETED`.
+- **Giới hạn đã biết (client):** nhánh này chưa có lời gọi `/estate-phase2` và chưa có nút "Mở Run Pha 2". `isEstatePhase2` trong `src/client/lib/run-rules.ts` coi run PB4 có OCR công chứng đã xác nhận là Pha 2, nên trên run Pha 1 đã `COMPLETED` giao diện vẫn hiện "Trình Hội sở" và nhận `409`. Phần này thuộc nhánh UI `[FE-DOC]`.
 
 ---
 
@@ -372,12 +400,30 @@ sequenceDiagram
     R-)H: copilot.progress EXECUTING_FINQL
     R->>W: tạo task FINQL_QUERY rồi runTaskNow
     alt task SUCCEEDED
-        R-)H: SYNTHESIZING rồi COMPLETED {answer, citedTaskIds, aiMode}
+        R-)H: SYNTHESIZING
+        R->>R: synthesizeText(<cau_hoi> + <du_lieu>, system [BASE, COPILOT_ANSWER])
+        alt mô hình trả OUT_OF_SCOPE, hoặc fallback khớp từ khóa ngoài phạm vi
+            R->>R: audit COPILOT_OUT_OF_SCOPE (không lưu câu hỏi)
+            R-)H: COMPLETED {answer cố định, outOfScope: true, aiMode}
+        else trong phạm vi
+            R-)H: COMPLETED {answer plain text + "Nguồn: FinQL task …", citedTaskIds, aiMode}
+        end
     else FAILED_VALIDATION, DEAD_LETTERED hoặc chưa xong sau 3s
         R-)H: FAILED {message tiếng Việt, errorCode}
         Note over R: không gọi mô hình. Ví dụ ERR_FINQL_OUT_OF_TICKET_SCOPE
     end
 ```
+
+- **System prompt.** Hướng dẫn nằm trong 2 system block (`ai/system-prompts.ts`): `BASE_SYSTEM_PROMPT` (vai trò, phạm vi, Zero-PII,
+  không bịa số liệu hay điều luật, chống prompt injection, plain text) và block riêng `COPILOT_ANSWER_PROMPT` (cách trình bày, mã
+  `OUT_OF_SCOPE`, bảng tham chiếu nghiệp vụ tĩnh). Tin nhắn `user` chỉ chứa dữ liệu: câu hỏi trong `<cau_hoi>`, kết quả FinQL đã che
+  trong `<du_lieu>`; thẻ do người dùng gõ vào bị xóa trước (`stripPromptTags`).
+- **Phạm vi.** Dữ liệu ticket đang mở, quy trình 4 playbook, trạng thái và mã lỗi, các quy định trong bảng tham chiếu. Câu hỏi ngoài phạm vi
+  nhận thông báo cố định `COPILOT_OUT_OF_SCOPE_MESSAGE`. Khi có mô hình, chỉ mã `OUT_OF_SCOPE` mới gây từ chối; danh sách từ khóa
+  (`ai/copilot-scope.ts`) chỉ dùng trên đường xác định (fallback hoặc mô hình trả rỗng). Lưu ý: truy vấn FinQL chỉ đọc vẫn chạy trước bước này.
+- **Định dạng.** `normalizePlainText(..., 'list')` (`ai/output-format.ts`) bỏ markdown (`**`, `#`, bảng, code fence, link, HTML, emoji),
+  đổi mọi bullet thành `- ` và bỏ dòng "Nguồn:" mô hình tự viết. Sau đó `redactLongDigitRuns`, cắt 1500 ký tự, rồi server gắn
+  `\n\nNguồn: FinQL task …`. UI hiển thị bằng `whitespace-pre-wrap`; tin bị từ chối có viền amber và nhãn "Ngoài phạm vi".
 
 ### 5.2. Idempotency và gửi lại
 
@@ -385,20 +431,34 @@ sequenceDiagram
   Khóa dùng cho quyết định khác → `409 ERR_IDEMPOTENCY_KEY_REUSED`. Vai trò khác không có quyền → `403`.
 - **Task:** `idempotency_key` duy nhất theo phiên (ví dụ `synth:<taskId>`, `ocr-confirm:<taskId>`, `escalation:<runId>:trace`).
 - **Adapter:** mỗi thao tác ghi dùng khóa riêng (`pb1:<runId>:step2`, `comp:<runId>:step:<n>`), lưu trong `executed_idempotency_keys`.
-- **Mở Pha 2 và chuyển cấp PB3:** mỗi run cha chỉ có một run con cùng loại; gọi lại trả run con cũ.
+- **Mở Pha 2 và chuyển cấp PB3:** mỗi run cha chỉ có một run con cùng loại (sau rollback là lượt chạy lại mới nhất); gọi lại trả run con hiện tại.
+  UI mở Pha 2 bằng nút "Mở Pha 2 (Tất toán di sản)" trên run PB4 Pha 1 đã `COMPLETED` (quyền `OPEN_ESTATE_PHASE2`).
+- **Lượt chạy lại:** một lượt mỗi run `ROLLED_BACK` (`idx_runs_retry_of`).
+- **Chạy lại truy vấn bằng chứng:** `POST /runs/:id/rerun-evidence` (quyền `RERUN_EVIDENCE_QUERY`) chỉ khi run chưa có bằng chứng và task FinQL
+  bước 1 đã `DEAD_LETTERED` (lỗi `FAILED_VALIDATION` là cố định nên không chạy lại); khóa `rerun:<runId>:<n>`, audit `EVIDENCE_QUERY_RERUN`.
+- **Retry của worker:** lỗi không phải validation thì task về `QUEUED` với `next_attempt_at` = 1s, 2s, 4s (+ ≤ 250ms jitter); sau 3 lần thì `DEAD_LETTERED`.
+  Chỉ worker đang giữ lease mới ghi được kết quả (`WHERE lease_owner = ?`), nên kết quả và `FINQL_EXECUTED` không bao giờ ghi hai lần.
 
 ### 5.3. Audit hash-chain và truy cập dữ liệu gốc
 
-- Mỗi hành động quan trọng gọi `appendAuditLog`, bọc trong `BEGIN IMMEDIATE`: `entry_hash = SHA-256(prev_hash | session | run | action | detail | thời điểm)`. Chuỗi được kiểm bằng `verifyAuditChain`.
+- Mỗi hành động quan trọng gọi `appendAuditLog`, bọc trong `BEGIN IMMEDIATE`. Từ schema v3:
+  `entry_hash = SHA-256(JSON[prev_hash, audit_id, session, run, task_id, actor_type, actor_id, action, detail, thời điểm])`, nên sửa người
+  thao tác hay chuyển dòng sang task khác cũng làm hỏng chuỗi. `GET /api/audit/verify` tính lại chuỗi của phiên; tab Tasks & Audit hiện kết quả.
 - Tên hành động đáng chú ý: `FINQL_EXECUTED`, `SOC_INSIDER_THREAT_ALERT`, `HUMAN_APPROVED`, `SAGA_ROLLED_BACK`, `HANDOFF_TTL_EXPIRED`, `OCR_CONFIRMED_BY_HUMAN`,
-  `AMOUNT_MISMATCH`, `DECISION_BRIEF_READY`, `ESTATE_PHASE2_OPENED`, `ROLE_SWITCHED`, `PII_UNMASKED_VIEW`.
+  `AMOUNT_MISMATCH`, `DECISION_BRIEF_READY`, `ESTATE_PHASE2_OPENED`, `ROLE_SWITCHED`, `PII_UNMASKED_VIEW`,
+  `COPILOT_OUT_OF_SCOPE` (detail: `ai_mode`, `detected_by` MODEL hoặc KEYWORD, người hỏi; không lưu câu hỏi),
+  `RUN_RETRY_OPENED`, `RETRY_RUN_OPENED`, `OCR_EVIDENCE_CARRIED_OVER`, `HANDOFF_VERIFICATION_FAILED`, `HANDOFF_LOCKED_FRAUD`, `HANDOFF_PHASE2_FAILED`,
+  `HANDOFF_COMPENSATION_FAILED`, `SAGA_RECOVERED` (detail `strategy`), `SAGA_RECOVERY_FAILED`, `EVIDENCE_QUERY_RERUN`.
+- `PII_UNMASKED_VIEW` cũng được ghi khi luồng SSE của Tier 2 nhận khung có dữ liệu Tier 1 chỉ thấy bản che (`source: SSE`, `event_type`), một dòng
+  mỗi 5 phút cho mỗi (run, người xem).
 - Nội dung nhạy cảm không vào audit: CCCD trong diff OCR bị che, ghi chú tự do của người duyệt chỉ nằm ở bảng `approvals`.
 
 ### 5.4. SSE (`GET /api/runs/:id/stream`)
 
 - Header `Content-Type: text/event-stream`, `X-Accel-Buffering: no`, khung đầu `: connected`, nhịp tim `: ping` mỗi 20 giây (Caddy không nén luồng này).
 - Mỗi người nghe gắn với `(phiên, run, vai trò)`. `publish` che payload theo vai trò **ngay trước khi ghi khung**.
-- Sự kiện: `task.updated`, `saga.step`, `run.updated`, `audit.appended`, `copilot.progress`, `server.shutdown`.
+- Sự kiện: `task.updated` (mọi task FinQL kết thúc, kể cả lỗi; task OCR), `saga.step`, `run.updated`, `audit.appended` (kể cả `FINQL_EXECUTED`),
+  `copilot.progress`, `server.shutdown`.
 - Tối đa 5 luồng mỗi phiên (luồng cũ nhất bị đóng khi có luồng thứ 6). Client dùng một `EventSource` cho mỗi `(run, persona)`, gom làm mới 250ms, và chỉ poll khi luồng đứt.
 - Vai trò của luồng được cố định lúc kết nối; đổi persona thì client mở luồng mới.
 
@@ -407,20 +467,37 @@ sequenceDiagram
 | Việc | Đầu vào gửi mô hình | Khi mô hình lỗi hoặc trả sai |
 | :--- | :--- | :--- |
 | NL → FinQL spec (`spec-generator.ts`) | prompt đã thay số dài bằng `{{ID_n}}` | spec xác định dựng từ prompt gốc; spec sai kiểu cũng rơi về đây |
-| Decision Brief, HTKH Advisory, Copilot | dữ liệu đã `applyRbacPiiMask(..., 'CSKH_TIER1')` + `redactLongDigitRuns` | văn bản xác định theo từng playbook |
+| Decision Brief, HTKH Advisory, Copilot | system `[BASE, <tác vụ>]` (`ai/system-prompts.ts`); `user` chỉ chứa dữ liệu trong thẻ `<du_lieu>` (Copilot thêm `<cau_hoi>`), đã `applyRbacPiiMask(..., 'CSKH_TIER1')` + `redactLongDigitRuns` | văn bản xác định theo từng playbook. Câu trả lời của mô hình đi qua `normalizePlainText` (Copilot: `list`; Brief và thư chia buồn: `prose`, một đoạn), `redactLongDigitRuns`, rồi cắt (Copilot 1500, Brief 1200, thư chia buồn 800 ký tự). Rỗng sau khi làm sạch, hoặc Brief/thư trả `OUT_OF_SCOPE`, thì dùng văn bản xác định |
 | OCR (`vision-ocr.ts`) | ảnh (không PII trong prompt); văn bản trong ảnh coi là dữ liệu | ảnh mẫu: giá trị chuẩn; ảnh tải lên: form nhập tay |
 
 Router thử tuần tự `bedrock → gemini → fallback`; mỗi provider có timeout 15 giây, mỗi lần tụt bậc ghi một dòng log `[AI] a -> b op=... reason=...` (không kèm prompt).
+**Hạn chót tổng** (`deadlineAt`): mỗi provider chỉ được thời gian còn lại; còn dưới 2 giây thì vào thẳng fallback (`reason=DEADLINE_EXCEEDED`).
+Copilot Chat 25 giây cho cả sinh spec và tổng hợp; `COPILOT_SYNTHESIS` 60 giây cho Brief cộng thư chia buồn (lease 120 giây);
+tạo ticket và inject kịch bản 20 giây cho sinh spec.
+Mọi provider trong chuỗi nhận cùng prompt và cùng system block: Bedrock gửi `system: [{text}]` (proxy cho tối đa 2 block), Gemini gửi
+`config.systemInstruction` (nối 2 block) với `temperature: 0.2` như Bedrock, fallback bỏ qua.
 `/api/health` báo `aiProviderChain` và `aiLastAnsweredBy`.
 
 ### 5.6. Worker, hết hạn và tắt máy
 
 | Bộ hẹn giờ | Chu kỳ | Việc |
 | :--- | :-: | :--- |
-| Poll | 300ms | lấy task `QUEUED` cũ nhất, thu hồi task hết lease |
-| TTL reaper | 5 giây | link Handoff hết hạn → hoàn tác Saga PB1 |
+| Poll | 300ms | lấy task `QUEUED` cũ nhất đã tới `next_attempt_at`; task hết lease về `QUEUED` (còn lượt) hoặc `DEAD_LETTERED`; task OCR hết lease (60 giây) thành `DEAD_LETTERED` `ERR_VISION_INTERRUPTED` |
+| TTL reaper | 5 giây | link Handoff hết hạn → hoàn tác Saga PB1 (tuần tự với mọi lượt reaper khác) |
 | Heartbeat SSE | 20 giây | `: ping` tới mọi luồng |
-| Session janitor | 5 phút | xóa phiên quá `SESSION_TTL_HOURS` |
+| Session janitor | 5 phút | xóa phiên quá `SESSION_TTL_HOURS`, rồi `wal_checkpoint(TRUNCATE)` |
+
+**Khởi động:** sau `initDb`, trước worker và HTTP server, `recoverInterruptedSagas` (`engine/saga-recovery.ts`) xử lý:
+
+| Trạng thái gặp | Chiến lược |
+| :--- | :--- |
+| `EXECUTING_SAGA`, mọi bước của nhân viên đã `SUCCEEDED` (hoặc PB1 đã có Handoff) | `FINISH`: ghi trạng thái cuối của plan |
+| `EXECUTING_SAGA`, có bước `FAILED`/`COMPENSATING`, plan có hoàn tác (PB1, PB4 Pha 1) | `COMPENSATE` từ bước đầu chưa xong → `ROLLED_BACK` + lượt chạy lại |
+| `EXECUTING_SAGA`, dừng giữa chừng | `RESUME`: chạy lại Saga từ bằng chứng đã lưu; adapter idempotent nên hiệu ứng đã có chỉ được phát lại |
+| `WAITING_CUSTOMER`, Handoff `VERIFIED` | `RESUME` bước 5–7 |
+| `WAITING_CUSTOMER`, Handoff `EXPIRED`/`LOCKED_FRAUD`/`CANCELLED` | `COMPENSATE` từ bước 5 |
+
+Mỗi run ghi `SAGA_RECOVERED` (hoặc `SAGA_RECOVERY_FAILED` và để lại cho lần khởi động sau).
 
 `SIGTERM` → `createGracefulShutdown` (`shutdown.ts`): dừng worker, gửi `server.shutdown` rồi đóng mọi SSE, ghi các `ROLE_SWITCHED` đang chờ, `server.close()`,
 **luôn** `closeDb()` (checkpoint WAL) rồi thoát mã 0. Container chạy `node --import tsx` trực tiếp với `init: true` để tín hiệu đến được Node.
@@ -438,8 +515,12 @@ Router thử tuần tự `bedrock → gemini → fallback`; mỗi provider có t
 | Khởi động, worker, tắt máy | `src/server/index.ts`, `src/server/shutdown.ts`, `src/server/engine/worker.ts` |
 | Thứ tự middleware, mount route | `src/server/app.ts`, `src/server/http/routes/index.ts` |
 | Danh tính và phiên | `src/server/http/middleware/session-context.ts`, `src/shared/personas.ts`, `src/shared/permissions.ts` |
-| Rate limit, log, lỗi | `middleware/rate-limiter.ts`, `middleware/request-context.ts`, `middleware/error-handler.ts` |
-| Tạo ticket, đọc run, duyệt, chuyển cấp, mở Pha 2 | `src/server/http/routes/tickets.routes.ts` |
+| Rate limit (AI, FinQL Console, Handoff, phiên mới), log, lỗi | `middleware/rate-limiter.ts`, `middleware/request-context.ts`, `middleware/error-handler.ts` |
+| Tạo ticket, đọc run, duyệt, chuyển cấp, mở Pha 2, chạy lại bằng chứng | `src/server/http/routes/tickets.routes.ts`, `engine/rerun-service.ts` |
+| Kiểm hash-chain audit | `routes/audit.routes.ts` (`GET /api/audit/verify`) |
+| Lượt chạy lại sau rollback, recovery khi khởi động | `engine/retry-service.ts`, `engine/saga-recovery.ts`, `engine/task-runner.ts` |
+| Customer Handoff (verify, khóa, reaper) | `engine/handoff-service.ts`, `routes/handoff.routes.ts` |
+| Sao lưu SQLite, smoke test Live | `scripts/backup-db.mjs`, `scripts/smoke-live.mjs` |
 | Kịch bản 1-click, reset | `routes/sandbox.routes.ts`, `src/server/adapter/sandbox/scenarios.ts`, `seed-data.ts` |
 | Copilot Chat, FinQL Console | `routes/copilot.routes.ts` |
 | OCR | `routes/vision.routes.ts`, `engine/vision-service.ts`, `vision-input.ts`, `vision-ocr.ts` |
@@ -447,6 +528,7 @@ Router thử tuần tự `bedrock → gemini → fallback`; mỗi provider có t
 | Spec từ ngôn ngữ tự nhiên | `src/server/ai/spec-generator.ts`, `src/shared/finql/{spec,compiler}.ts` |
 | FinQL: parse, validate, scope guard, thực thi | `src/server/finql/{lexer,parser,validator,scope-guard,executor,pii-masker}.ts` |
 | Chuỗi AI | `src/server/ai/provider.ts`, `ai/providers/{bedrock,gemini,fallback}.provider.ts` |
+| System prompt, chuẩn hóa output, phạm vi Copilot | `ai/system-prompts.ts`, `ai/output-format.ts`, `ai/copilot-scope.ts` |
 | Decision Brief, Advisory | `engine/decision-brief.ts`, `engine/run-lifecycle.ts`, `ai/copilot-agent.ts` |
 | Chính sách (Policy-as-Code) | `engine/policy-engine.ts`, `engine/run-context.ts` |
 | Duyệt, idempotency, maker-checker | `engine/approval-service.ts` |

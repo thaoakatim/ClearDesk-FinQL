@@ -13,32 +13,62 @@ interface Subscriber {
   sessionId: string;
   runId: string;
   role: ActorRole;
+  /** Persona id of the viewer (PII_UNMASKED_VIEW actor). */
+  actorId: string;
+}
+
+/** A frame that carried data Tier 1 would only see masked, delivered to an unmasking role. */
+export interface UnmaskedDelivery {
+  sessionId: string;
+  runId: string;
+  role: ActorRole;
+  actorId: string;
+  eventType: SseEvent['type'];
 }
 
 class SseHub {
   // Set iteration follows insertion order, so the first match of a session is its oldest stream.
   private readonly subscribers = new Set<Subscriber>();
+  private unmaskedAuditor: ((delivery: UnmaskedDelivery) => void) | null = null;
 
-  subscribe(res: Response, sessionId: string, runId: string, role: ActorRole): () => void {
+  /** Installed by the HTTP layer: audits Tier 2 deliveries (PII_UNMASKED_VIEW, source SSE). */
+  setUnmaskedDeliveryAuditor(auditor: ((delivery: UnmaskedDelivery) => void) | null): void {
+    this.unmaskedAuditor = auditor;
+  }
+
+  subscribe(res: Response, sessionId: string, runId: string, role: ActorRole, actorId = `role:${role}`): () => void {
     const sameSession = [...this.subscribers].filter((s) => s.sessionId === sessionId);
     for (const oldest of sameSession.slice(0, Math.max(0, sameSession.length - MAX_STREAMS_PER_SESSION + 1))) {
       this.drop(oldest, true);
     }
 
-    const sub: Subscriber = { res, sessionId, runId, role };
+    const sub: Subscriber = { res, sessionId, runId, role, actorId };
     this.subscribers.add(sub);
     res.on('error', () => this.drop(sub, false));
     return () => this.drop(sub, false);
   }
 
   publish(sessionId: string, runId: string, event: SseEvent): void {
+    let asTier1: string | null = null;
     for (const sub of this.subscribers) {
       if (sub.sessionId !== sessionId || sub.runId !== runId) {
         continue;
       }
       // Mask-on-Read per subscriber role right before pushing SSE frame
       const maskedPayload = applyRbacPiiMask(event.payload, sub.role);
+      const serialized = JSON.stringify(maskedPayload);
       this.write(sub, `event: ${event.type}\ndata: ${JSON.stringify({ type: event.type, payload: maskedPayload })}\n\n`);
+
+      if (sub.role === 'RISK_OPS_TIER2' && this.unmaskedAuditor) {
+        asTier1 ??= JSON.stringify(applyRbacPiiMask(event.payload, 'CSKH_TIER1'));
+        if (asTier1 !== serialized) {
+          try {
+            this.unmaskedAuditor({ sessionId, runId, role: sub.role, actorId: sub.actorId, eventType: event.type });
+          } catch (err) {
+            console.error(`[SSE] PII_UNMASKED_VIEW audit failed for run ${runId}:`, err);
+          }
+        }
+      }
     }
   }
 

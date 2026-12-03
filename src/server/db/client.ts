@@ -9,7 +9,7 @@ let singletonDb: Database.Database | null = null;
  * existing database. Stored in `PRAGMA user_version`. All data is synthetic, so an outdated file is
  * backed up and recreated instead of migrated in place.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 function applyPragmas(db: Database.Database): void {
   db.pragma('journal_mode = WAL');
@@ -26,6 +26,10 @@ const REQUIRED_TABLES = ['demo_sessions', 'estate_outbox', 'estate_obligations',
 const REQUIRED_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
   ['customer_handoffs', 'demo_handoff_token'],
   ['wallet_accounts', 'is_sensitive_flagged'],
+  // v3: retry runs after a rollback, retry backoff. The v3 audit hash also covers audit_id, task_id,
+  // actor_type and actor_id, so a v2 chain would not verify: v2 files are always recreated.
+  ['runs', 'retry_of_run_id'],
+  ['tasks', 'next_attempt_at'],
 ];
 
 function hasCurrentShape(db: Database.Database): boolean {

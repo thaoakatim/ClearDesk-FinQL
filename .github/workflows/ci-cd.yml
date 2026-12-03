@@ -39,6 +39,15 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
+      # Production dependencies only. Critical advisories block the pipeline; high ones are reported
+      # as a warning so a new advisory on a transitive package cannot freeze a deploy unannounced.
+      - name: Dependency Audit (block critical, warn high)
+        run: |
+          npm audit --omit=dev --audit-level=critical
+          if ! npm audit --omit=dev --audit-level=high; then
+            echo "::warning title=npm audit::High severity advisories in production dependencies (see log above)."
+          fi
+
       - name: Typecheck (Client & Server Boundaries)
         run: npm run typecheck
 
@@ -116,6 +125,11 @@ jobs:
               docker tag "$IMAGE_REF:latest" "$IMAGE_REF:rollback"
             fi
 
+            # Online SQLite backup into data/backups (5 newest kept) while the old container still runs.
+            if docker compose ps --status running app 2>/dev/null | grep -q cleardesk-app; then
+              docker compose exec -T app node scripts/backup-db.mjs || echo "WARN: SQLite backup failed; continuing (data is synthetic)."
+            fi
+
             docker compose pull app
             docker compose up -d --remove-orphans
 
@@ -166,3 +180,13 @@ jobs:
           if ! echo "$RESP" | grep -q '"aiProviderConfigured":true'; then
             echo "::warning title=AI not configured::aiProviderConfigured is not true; the app is running in deterministic fallback mode."
           fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Functional checks over the public URL (2 fresh synthetic sessions; they expire with SESSION_TTL_HOURS).
+      - name: Live Functional Smoke (scripts/smoke-live.mjs)
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: node scripts/smoke-live.mjs "${LIVE_URL%/}"

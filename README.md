@@ -50,7 +50,9 @@ Kiểm tra bản sạch: giải nén `ClearDesk-FinQL-Source.zip` vào thư mụ
 
 ## Biến môi trường
 
-Danh sách đầy đủ và chú thích nằm trong `.env.example`.
+Danh sách đầy đủ và chú thích nằm trong `.env.example`. Trên máy chủ Lightsail có **hai file** trong `/opt/cleardesk`:
+`.env.prod` (container app đọc qua `env_file`: mọi biến của server và chuỗi AI) và `.env` (chính `docker compose` đọc để điền
+`${...}` trong `docker-compose.yml`: `GITHUB_REPO_LOWER`, `APP_DOMAIN`). Biến chỉ đặt trong `.env.prod` thì compose không thấy.
 
 | Biến | Mặc định | Ý nghĩa |
 | :--- | :--- | :--- |
@@ -58,12 +60,12 @@ Danh sách đầy đủ và chú thích nằm trong `.env.example`.
 | `NODE_ENV` | `development` | `production` ẩn chi tiết lỗi 500 |
 | `SQLITE_DB_PATH` | `./data/cleardesk.db` | file SQLite (WAL); khác phiên bản schema thì được sao lưu `*.bak-<thời điểm>` rồi tạo lại |
 | `SESSION_TTL_HOURS` | `24` | thời gian giữ phiên demo |
-| `APP_DOMAIN` | `localhost:3000` | tên miền Caddy phục vụ |
+| `APP_DOMAIN` | `localhost:3000` | tên miền Caddy phục vụ (máy chủ: đặt trong `/opt/cleardesk/.env`) |
 | `AI_PROVIDER` | `bedrock` | `bedrock`, `gemini` hoặc `fallback` |
 | `BEDROCK_PROXY_URL`, `BEDROCK_PROXY_SECRET` | trống | Function URL và secret của Lambda proxy |
 | `BEDROCK_MODEL_ID` | `apac.amazon.nova-lite-v1:0` | model Nova Lite |
 | `GEMINI_API_KEY`, `GEMINI_MODEL_ID` | trống, `gemini-2.5-flash` | provider dự phòng |
-| `GITHUB_REPO_LOWER` | trống | chỉ dùng trong `deploy/docker-compose.yml` |
+| `GITHUB_REPO_LOWER` | trống | tên image GHCR trong `deploy/docker-compose.yml` (máy chủ: đặt trong `/opt/cleardesk/.env`) |
 
 ## Chuỗi AI
 
@@ -93,7 +95,8 @@ React 19 + Tailwind v4 (src/client)  ──REST + SSE──▶  Express (src/ser
 - **Danh tính do client khai báo.** Persona/role gửi qua header `X-Actor-Persona` (SSE: `?persona=`); **không có bảng `users` và không có đăng nhập**.
   Mọi nơi đọc danh tính đi qua một điểm duy nhất `resolveActor` (`src/server/http/middleware/session-context.ts`), nên khi gắn vào MoMo chỉ cần thay hàm này bằng claims SSO/IAM của họ.
 - **OTP `123456` và xác thực Face/NFC ở Customer Handoff là giả lập** (giao diện ghi rõ "GIẢ LẬP DEMO"); không tích hợp SDK sinh trắc học.
-- Mỗi phiên trình duyệt là một sandbox riêng (header `X-Demo-Session`); giới hạn tốc độ `40` lượt AI mỗi `10` phút cho mỗi phiên và `250` cho mỗi IP.
+- Mỗi phiên trình duyệt là một sandbox riêng (header `X-Demo-Session`); giới hạn tốc độ `40` lượt AI mỗi `10` phút cho mỗi phiên và `250` cho mỗi IP,
+  `60` truy vấn FinQL Console mỗi phiên, `30` thao tác mỗi link Handoff, `30` phiên mới mỗi IP. Khi đủ `500` phiên, phiên nghỉ lâu nhất (≥ 30 phút) nhường chỗ.
 
 ## Triển khai
 
@@ -101,6 +104,19 @@ GitHub Actions (`.github/workflows/ci-cd.yml`): typecheck, lint, test, build, r�
 qua SSH (Docker Compose + Caddy tự cấp TLS), kiểm `/api/health` và tự rollback khi lỗi. Job deploy **thất bại** nếu thiếu secret
 `LIGHTSAIL_HOST` hoặc biến `LIVE_URL`. Biến `FREEZE_DEPLOY=true` chặn mọi lần deploy (đóng băng thi).
 Container chạy `node --import tsx` trực tiếp với `init: true` để `SIGTERM` tới được Node và SQLite WAL được chốt sạch.
+CI còn chạy `npm audit --omit=dev` (chặn mức critical, cảnh báo mức high), sao lưu SQLite trước khi kéo image mới, và sau deploy
+chạy `scripts/smoke-live.mjs` trên `LIVE_URL`.
+
+Vận hành:
+
+| Lệnh | Việc |
+| :--- | :--- |
+| `node scripts/smoke-live.mjs <url> [--rate-limit]` | kiểm tra chức năng qua API công khai (FinQL chặn `DELETE` và `ACC-VIP-999`, Mask-on-Read, cô lập phiên, duyệt trùng khóa, rollback có lượt chạy lại, Handoff, OCR + maker-checker, SSE, hash-chain); in bảng PASS/FAIL, exit 1 khi có ca lỗi |
+| `node scripts/backup-db.mjs` | sao lưu trực tuyến vào `data/backups/` (giữ 5 bản mới nhất); trong container: `docker compose exec -T app node scripts/backup-db.mjs` |
+| `node scripts/backup-db.mjs --restore <file>` | khôi phục một bản sao lưu (**dừng app trước**); file cũ được giữ là `*.pre-restore-<thời điểm>` |
+
+Khi khởi động, server xử lý các Saga bị ngắt giữa chừng trước khi nhận request (`SAGA_RECOVERED` trong audit), và Session Janitor
+chốt WAL (`wal_checkpoint(TRUNCATE)`) mỗi 5 phút.
 Lambda proxy: `deploy/lambda-bedrock-proxy/README.md`. Bằng chứng OCR thật: `docs/ocr-verification.md` (tạo bằng `scripts/verify-bedrock.mjs`).
 
 ## Công nghệ và ghi nhận

@@ -1,5 +1,8 @@
+import type { Response } from 'express';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { verifyAuditChain } from '@server/db/repositories/audit.repo';
+import { publishRunUpdated, publishTaskUpdated } from '@server/engine/run-events';
+import { sseHub } from '@server/engine/sse-hub';
 import { approve, closeHttp, db, http, inject, newSession, runDetail } from './helpers';
 
 afterEach(() => {
@@ -88,5 +91,68 @@ describe('PII_UNMASKED_VIEW also covers run-level data (Customer Handoff phone, 
     expect(runViews(sid, runId, 'CUSTOMER_HANDOFF')).toHaveLength(1);
     expect(runViews(sid, runId, 'OUTBOX')).toHaveLength(0);
     expect(verifyAuditChain(db(), sid).valid).toBe(true);
+  });
+});
+
+/** Minimal stand-in for an open SSE response (what sseHub writes to). */
+function fakeStream(): { res: Response; frames: string[] } {
+  const frames: string[] = [];
+  const res = {
+    writableEnded: false,
+    destroyed: false,
+    write: (frame: string) => {
+      frames.push(frame);
+      return true;
+    },
+    end: () => undefined,
+    on: () => res,
+    once: () => res,
+  } as unknown as Response;
+  return { res, frames };
+}
+
+function sseUnmaskedViews(sessionId: string, runId: string) {
+  return db()
+    .prepare(
+      `SELECT actor_id, detail_json FROM audit_logs
+       WHERE session_id = ? AND run_id = ? AND action = 'PII_UNMASKED_VIEW'
+         AND json_extract(detail_json, '$.source') = 'SSE'`,
+    )
+    .all(sessionId, runId) as Array<{ actor_id: string; detail_json: string }>;
+}
+
+describe('H19 — PII_UNMASKED_VIEW for SSE frames delivered to Tier 2', () => {
+  it('10 unmasked task.updated frames to a Tier 2 stream write one row (source SSE); a Tier 1 stream writes none', async () => {
+    const sid = newSession('pii-sse');
+    const { runId, taskId } = await inject(sid, 'duplicate-clean');
+    http(); // the tickets routes install the SSE auditor
+    const tier1 = fakeStream();
+    const tier2 = fakeStream();
+    const offTier1 = sseHub.subscribe(tier1.res, sid, runId, 'CSKH_TIER1', 'staff-cskh_tier1');
+    const offTier2 = sseHub.subscribe(tier2.res, sid, runId, 'RISK_OPS_TIER2', 'staff-risk_ops_tier2');
+
+    for (let i = 0; i < 10; i++) publishTaskUpdated(db(), sid, runId, taskId);
+    offTier1();
+    offTier2();
+
+    expect(tier2.frames.join('')).toContain('079201004512');
+    expect(tier1.frames.join('')).not.toContain('079201004512');
+    const rows = sseUnmaskedViews(sid, runId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actor_id).toBe('staff-risk_ops_tier2');
+    expect(JSON.parse(rows[0].detail_json)).toMatchObject({ source: 'SSE', event_type: 'task.updated', viewed_by_role: 'RISK_OPS_TIER2' });
+    expect(verifyAuditChain(db(), sid).valid).toBe(true);
+  });
+
+  it('frames without PII (nothing to unmask) leave no trace', async () => {
+    const sid = newSession('pii-sse-clean');
+    const { runId } = await inject(sid, 'duplicate-clean');
+    http();
+    const tier2 = fakeStream();
+    const off = sseHub.subscribe(tier2.res, sid, runId, 'RISK_OPS_TIER2', 'staff-risk_ops_tier2');
+    publishRunUpdated(db(), sid, runId);
+    off();
+    expect(tier2.frames.length).toBe(1);
+    expect(sseUnmaskedViews(sid, runId)).toHaveLength(0);
   });
 });

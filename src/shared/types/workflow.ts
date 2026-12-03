@@ -124,6 +124,11 @@ export interface Run {
   initiated_role: ActorRole;
   status: RunStatus;
   parent_run_id: string | null;
+  /**
+   * Set on a retry run: the ROLLED_BACK run it replaces (same ticket, playbook, parent and trigger).
+   * A retry is a new attempt, not a child: it owns the ticket exactly like the run it replaces.
+   */
+  retry_of_run_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -150,6 +155,8 @@ export interface Task {
   max_retries: number;
   lease_owner: string | null;
   lease_expires_at: string | null;
+  /** Retry backoff: not claimed before this instant (null = claimable now). Optional for older fixtures. */
+  next_attempt_at?: string | null;
   latency_ms: number | null;
   created_at: string;
   started_at: string | null;

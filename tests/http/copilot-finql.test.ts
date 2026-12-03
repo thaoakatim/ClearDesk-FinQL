@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { SseEvent, Task } from '@shared/types';
 import { aiRouter } from '@server/ai/provider';
+import { COPILOT_OUT_OF_SCOPE_MESSAGE } from '@server/ai/system-prompts';
 import { sseHub } from '@server/engine/sse-hub';
 import { getRun, getTask, insertTask } from '@server/db/repositories/workflow.repo';
 import { closeHttp, countRows, db, http, inject, newSession, staff } from './helpers';
@@ -167,5 +168,73 @@ describe('Copilot Chat reports a failed query instead of an empty COMPLETED (Def
     expect(terminal?.stage).toBe('COMPLETED');
     expect(terminal?.answer).toEqual(expect.any(String));
     expect(terminal?.errorCode).toBeUndefined();
+  });
+});
+
+describe('Copilot Chat refuses out-of-scope questions with a fixed notice and a SOC audit row', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function outOfScopeAudits(sessionId: string, taskId: string): Array<{ actor_type: string; detail_json: string }> {
+    return db()
+      .prepare("SELECT actor_type, detail_json FROM audit_logs WHERE session_id = ? AND task_id = ? AND action = 'COPILOT_OUT_OF_SCOPE'")
+      .all(sessionId, taskId) as Array<{ actor_type: string; detail_json: string }>;
+  }
+
+  it.each(['bedrock', 'gemini'] as const)('model answers OUT_OF_SCOPE (%s): COMPLETED with outOfScope, no citation, one audit row', async (aiMode) => {
+    const sid = newSession(`chat-oos-${aiMode}`);
+    const { runId } = await inject(sid, 'duplicate-clean');
+    // Only the Copilot prompt is refused; the background Decision Brief gets a normal answer.
+    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) =>
+      prompt.includes('<cau_hoi>') ? { data: 'OUT_OF_SCOPE', aiMode } : { data: 'Tóm tắt hồ sơ.', aiMode },
+    );
+    const frames = captureProgress();
+
+    const question = 'Thời tiết Hà Nội hôm nay thế nào?';
+    const res = await http().post('/api/copilot/chat').set(staff(sid)).send({ runId, message: question });
+    const taskId = res.body.taskId as string;
+    const terminal = await waitForTerminalStage(frames, taskId);
+
+    expect(terminal).toMatchObject({ stage: 'COMPLETED', outOfScope: true, aiMode, answer: COPILOT_OUT_OF_SCOPE_MESSAGE });
+    expect(terminal?.citedTaskIds).toBeUndefined();
+
+    const audits = outOfScopeAudits(sid, taskId);
+    expect(audits).toHaveLength(1);
+    expect(audits[0].actor_type).toBe('AGENT_1');
+    expect(JSON.parse(audits[0].detail_json)).toMatchObject({ ai_mode: aiMode, detected_by: 'MODEL', requested_by_role: 'CSKH_TIER1' });
+    expect(audits[0].detail_json).not.toContain('Thời tiết');
+    expect(audits[0].detail_json).not.toContain(question);
+  });
+
+  it('fallback mode: an off-topic question is refused by keyword and audited as KEYWORD', async () => {
+    const sid = newSession('chat-oos-keyword');
+    const { runId } = await inject(sid, 'duplicate-clean');
+    const frames = captureProgress();
+
+    const res = await http().post('/api/copilot/chat').set(staff(sid)).send({ runId, message: 'Viết cho tôi một bài thơ về ví' });
+    const taskId = res.body.taskId as string;
+    const terminal = await waitForTerminalStage(frames, taskId);
+
+    expect(terminal).toMatchObject({ stage: 'COMPLETED', outOfScope: true, aiMode: 'fallback', answer: COPILOT_OUT_OF_SCOPE_MESSAGE });
+    const audits = outOfScopeAudits(sid, taskId);
+    expect(audits).toHaveLength(1);
+    expect(JSON.parse(audits[0].detail_json)).toMatchObject({ ai_mode: 'fallback', detected_by: 'KEYWORD' });
+  });
+
+  it('an in-scope answer has no outOfScope flag, cites the task and writes no refusal audit', async () => {
+    const sid = newSession('chat-in-scope');
+    const { runId } = await inject(sid, 'duplicate-clean');
+    const frames = captureProgress();
+
+    const res = await http().post('/api/copilot/chat').set(staff(sid)).send({ runId, message: 'Tóm tắt 2 ví của khách' });
+    const taskId = res.body.taskId as string;
+    const terminal = await waitForTerminalStage(frames, taskId);
+
+    expect(terminal?.stage).toBe('COMPLETED');
+    expect(terminal?.outOfScope).toBeUndefined();
+    expect(terminal?.citedTaskIds).toEqual([taskId]);
+    expect(terminal?.answer).toMatch(new RegExp(`\\n\\nNguồn: FinQL task ${taskId}$`));
+    expect(outOfScopeAudits(sid, taskId)).toHaveLength(0);
   });
 });

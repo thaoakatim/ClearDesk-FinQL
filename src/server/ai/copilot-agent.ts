@@ -10,7 +10,10 @@ import type {
   Transaction3WayResult,
 } from '@shared/types';
 import { applyRbacPiiMask, maskNationalId } from '@server/finql/pii-masker';
+import { detectOutOfScope, matchesOutOfScopeKeywords } from './copilot-scope';
+import { capText, normalizePlainText } from './output-format';
 import { aiRouter } from './provider';
+import { COPILOT_OUT_OF_SCOPE_MESSAGE, promptBlock, systemPromptFor } from './system-prompts';
 
 /**
  * Enforces Zero-PII-to-LLM: always masks any raw FinQL payload with CSKH_TIER1
@@ -94,6 +97,8 @@ export interface DecisionBriefRequest {
   citedTaskIds: string[];
   /** PB4: phase the policy was evaluated for. Defaults to Phase 2 when the policy carries legal error codes. */
   estatePhase?: EstateBriefPhase;
+  /** Overall AI deadline of the caller (epoch ms), see AiCallOptions. */
+  deadlineAt?: number;
 }
 
 type BriefDraft = Omit<DecisionBrief, 'citedTaskIds' | 'aiMode'>;
@@ -388,18 +393,27 @@ function decisionBriefPrompt(req: DecisionBriefRequest, sanitized: Record<string
         recommendedAction: req.policy.recommendedAction,
       }
     : null;
+  // Instructions live in the DECISION_BRIEF system prompt; the user message carries data only.
   return redactLongDigitRuns(
-    'Bạn là trợ lý vận hành Fintech của ví điện tử MoMo. Viết 2–4 câu tóm tắt bằng tiếng Việt cho nhân viên vận hành về hồ sơ dưới đây. ' +
-      'Chỉ dùng số liệu có trong dữ liệu, không bịa số liệu; không nêu tên người, số định danh hay số điện thoại; không chào hỏi, không gạch đầu dòng.\n' +
+    promptBlock(
+      'du_lieu',
       `Playbook: ${req.playbook}\n` +
-      `Kết quả Policy: ${JSON.stringify(policy)}\n` +
-      `Dữ kiện FinQL (đã che PII): ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
-      `Bản tóm tắt theo quy tắc: ${draft.summary}`,
+        `Kết quả Policy: ${JSON.stringify(policy)}\n` +
+        `Dữ kiện FinQL (đã che PII): ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
+        `Bản tóm tắt theo quy tắc: ${draft.summary}`,
+    ),
   );
 }
 
-function capText(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+/**
+ * Model text → one clean paragraph: markdown stripped, digit runs masked, length capped. Returns ''
+ * when nothing usable is left (empty answer, or a stray OUT_OF_SCOPE code), so the caller uses the
+ * deterministic text instead.
+ */
+function cleanModelProse(text: string, max: number): string {
+  if (detectOutOfScope(text)) return '';
+  const prose = normalizePlainText(text, 'prose');
+  return prose === '' ? '' : capText(redactLongDigitRuns(prose), max);
 }
 
 /**
@@ -411,14 +425,17 @@ export async function synthesizeDecisionBrief(req: DecisionBriefRequest): Promis
   const sanitized = sanitizePayloadForLlm(req.rawFinqlResult);
   const draft = deterministicBrief(req, sanitized);
 
-  const res = await aiRouter.synthesizeText(decisionBriefPrompt(req, sanitized, draft));
-  const modelSummary = res.aiMode === 'fallback' ? '' : res.data.trim();
+  const res = await aiRouter.synthesizeText(decisionBriefPrompt(req, sanitized, draft), {
+    system: systemPromptFor('DECISION_BRIEF'),
+    deadlineAt: req.deadlineAt,
+  });
+  const modelSummary = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_MODEL_SUMMARY_CHARS);
   if (modelSummary === '') {
     return { ...draft, citedTaskIds: [...req.citedTaskIds], aiMode: 'fallback' };
   }
   return {
     ...draft,
-    summary: capText(redactLongDigitRuns(modelSummary), MAX_MODEL_SUMMARY_CHARS),
+    summary: modelSummary,
     citedTaskIds: [...req.citedTaskIds],
     aiMode: res.aiMode,
   };
@@ -459,24 +476,79 @@ function describeFinqlResult(p: Record<string, unknown>): string {
   return 'Truy vấn FinQL chưa trả về dữ liệu để trả lời câu hỏi này; vui lòng kiểm tra trạng thái task trong Task Trace.';
 }
 
+/** Cap on the model-written part of a Copilot answer (the source line is added after it). */
+export const MAX_COPILOT_ANSWER_CHARS = 1500;
+
+/** Cap on the model-written family condolence body. */
+export const MAX_FAMILY_BODY_CHARS = 800;
+
+/** How an out-of-scope question was recognised: the model's OUT_OF_SCOPE code or the fallback keyword list. */
+export type OutOfScopeDetection = 'MODEL' | 'KEYWORD';
+
+export interface GroundedCopilotAnswer {
+  answer: string;
+  aiMode: AiMode;
+  sanitizedContext: Record<string, unknown>;
+  /** True when the question was refused; `answer` is then COPILOT_OUT_OF_SCOPE_MESSAGE with no source line. */
+  outOfScope: boolean;
+  detectedBy: OutOfScopeDetection | null;
+}
+
+function sourceLine(citedTaskIds: readonly string[]): string {
+  return citedTaskIds.length > 0 ? `\n\nNguồn: FinQL task ${citedTaskIds.join(', ')}` : '';
+}
+
+/** Copilot user message: the typed question and the masked FinQL result as two tagged data blocks. */
+function copilotUserPrompt(question: string, sanitizedContext: Record<string, unknown>, citedTaskIds: readonly string[]): string {
+  // The typed question and free-text fields are not covered by the field masker: redact digit runs.
+  return redactLongDigitRuns(
+    `${promptBlock('cau_hoi', question)}\n` +
+      promptBlock('du_lieu', `Task FinQL: ${citedTaskIds.join(', ')}\n${JSON.stringify(sanitizedContext)}`),
+  );
+}
+
 export async function answerGroundedCopilotQuestion(params: {
   question: string;
   rawFinqlResult: Record<string, unknown>;
   citedTaskIds: string[];
-}): Promise<{ answer: string; aiMode: AiMode; sanitizedContext: Record<string, unknown> }> {
+  /** Overall AI deadline of the chat request (epoch ms). */
+  deadlineAt?: number;
+}): Promise<GroundedCopilotAnswer> {
   const sanitizedContext = sanitizePayloadForLlm(params.rawFinqlResult);
-  // The typed question and free-text fields are not covered by the field masker: redact digit runs.
-  const prompt = redactLongDigitRuns(
-    `Trả lời câu hỏi tiếng Việt của nhân viên Fintech CHỈ dựa trên dữ liệu đã che PII dưới đây và trích dẫn task_id ${params.citedTaskIds.join(', ')}:\nCâu hỏi: ${params.question}\nDữ liệu: ${JSON.stringify(sanitizedContext)}`,
-  );
+  const prompt = copilotUserPrompt(params.question, sanitizedContext, params.citedTaskIds);
+  const refused = (aiMode: AiMode, detectedBy: OutOfScopeDetection): GroundedCopilotAnswer => ({
+    answer: COPILOT_OUT_OF_SCOPE_MESSAGE,
+    aiMode,
+    sanitizedContext,
+    outOfScope: true,
+    detectedBy,
+  });
 
-  const res = await aiRouter.synthesizeText(prompt);
-  const modelAnswer = res.aiMode === 'fallback' ? '' : res.data.trim();
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('COPILOT_ANSWER'),
+    deadlineAt: params.deadlineAt,
+  });
+  if (res.aiMode !== 'fallback' && detectOutOfScope(res.data)) return refused(res.aiMode, 'MODEL');
+
+  const modelAnswer = res.aiMode === 'fallback' ? '' : normalizePlainText(res.data, 'list');
   if (modelAnswer === '') {
-    const source = params.citedTaskIds.length > 0 ? ` Nguồn: FinQL task ${params.citedTaskIds.join(', ')}.` : '';
-    return { answer: `${describeFinqlResult(sanitizedContext)}${source}`, aiMode: 'fallback', sanitizedContext };
+    // Deterministic path (no model, or an empty model answer): only the keyword list can refuse here.
+    if (matchesOutOfScopeKeywords(params.question)) return refused('fallback', 'KEYWORD');
+    return {
+      answer: `${describeFinqlResult(sanitizedContext)}${sourceLine(params.citedTaskIds)}`,
+      aiMode: 'fallback',
+      sanitizedContext,
+      outOfScope: false,
+      detectedBy: null,
+    };
   }
-  return { answer: redactLongDigitRuns(modelAnswer), aiMode: res.aiMode, sanitizedContext };
+  return {
+    answer: `${capText(redactLongDigitRuns(modelAnswer), MAX_COPILOT_ANSWER_CHARS)}${sourceLine(params.citedTaskIds)}`,
+    aiMode: res.aiMode,
+    sanitizedContext,
+    outOfScope: false,
+    detectedBy: null,
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -537,19 +609,21 @@ export function buildFamilyNoticeTemplate(audit: EstateAuditResult): Omit<Family
  * `buildFamilyDraftContext`. In fallback mode (no provider, 429/5xx, timeout) the body is a
  * deterministic Vietnamese template, never the generic fallback summary string.
  */
-export async function synthesizeFamilyCondolenceDraft(audit: EstateAuditResult): Promise<FamilyCondolenceDraft> {
+export async function synthesizeFamilyCondolenceDraft(
+  audit: EstateAuditResult,
+  options: { deadlineAt?: number } = {},
+): Promise<FamilyCondolenceDraft> {
   const context = buildFamilyDraftContext(audit);
 
-  const prompt =
-    'Bạn là chuyên viên Hỗ trợ Khách hàng của ví điện tử MoMo. Viết phần thân (2–4 câu) của thư chia buồn gửi gia đình ' +
-    'người dùng đã mất bằng tiếng Việt, giọng văn nhân văn, chuẩn mực. Không nêu tên, số tiền, số định danh hay số điện thoại. ' +
-    'Chỉ nói rằng ví đã được tạm giữ để bảo vệ di sản và các lệnh trích nợ tự động (nếu có) đã được tạm dừng. ' +
-    'Không hứa thời điểm chi trả. Không viết lời chào đầu thư hay danh sách các bước.\n' +
-    `Dữ liệu đã che PII: ${JSON.stringify(context)}`;
+  // Instructions live in the FAMILY_DRAFT system prompt; the user message carries data only.
+  const prompt = redactLongDigitRuns(promptBlock('du_lieu', `Dữ liệu đã che PII: ${JSON.stringify(context)}`));
 
-  const res = await aiRouter.synthesizeText(prompt);
-  const aiBody = res.data.trim();
-  if (res.aiMode === 'fallback' || aiBody === '') {
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('FAMILY_DRAFT'),
+    deadlineAt: options.deadlineAt,
+  });
+  const aiBody = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_FAMILY_BODY_CHARS);
+  if (aiBody === '') {
     return { ...buildFamilyNoticeTemplate(audit), aiMode: 'fallback' };
   }
   return { greeting: FAMILY_GREETING, body: aiBody, nextSteps: [...FAMILY_NEXT_STEPS], aiMode: res.aiMode };

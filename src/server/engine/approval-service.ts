@@ -149,6 +149,8 @@ function planDecision(run: Run, view: RunPolicyView, decision: Decision, submiss
 
 /** `simulateFaultAtStep` of the 1-click scenario that created the run (`trigger_source = SCENARIO:<id>`). */
 function scenarioFaultStep(run: Run): number | undefined {
+  // The demo fault shows the rollback once; the retry run after it must be able to succeed.
+  if (run.retry_of_run_id !== null) return undefined;
   const match = /^SCENARIO:(.+)$/.exec(run.trigger_source);
   if (!match) return undefined;
   const scenarios: Record<string, ScenarioDefinition | undefined> = SCENARIO_DEFINITIONS;
@@ -414,6 +416,22 @@ async function executeSaga(
       });
       return {};
   }
+}
+
+/**
+ * Startup recovery: re-runs the approved Saga of an interrupted run from its stored evidence. Every
+ * adapter write is idempotent by a run-scoped key, so effects that already committed are replayed
+ * from `executed_idempotency_keys`, never applied twice.
+ */
+export async function resumeApprovedSaga(
+  db: Database.Database,
+  sessionId: string,
+  run: Run,
+  planId: SagaPlanId,
+): Promise<void> {
+  const view = evaluateRunPolicy(run, listTasks(db, sessionId, { runId: run.run_id }));
+  const estateAccount = run.playbook_type === 'PLAYBOOK_4_ESTATE' ? await resolveEstateAccount(db, sessionId, run) : null;
+  await executeSaga(db, sessionId, run.run_id, buildSagaInput(run, view, planId, estateAccount));
 }
 
 /**
