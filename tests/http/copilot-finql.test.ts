@@ -234,7 +234,7 @@ describe('Copilot Chat refuses out-of-scope questions with a fixed notice and a 
     expect(terminal?.stage).toBe('COMPLETED');
     expect(terminal?.outOfScope).toBeUndefined();
     expect(terminal?.citedTaskIds).toEqual([taskId]);
-    expect(terminal?.answer).toMatch(new RegExp(`\\n\\nNguồn: FinQL task ${taskId}$`));
+    expect(terminal?.answer).toContain(`\n\nNguồn: kết quả tra cứu ${taskId} (xem trong Tasks & Audit log)`);
     expect(outOfScopeAudits(sid, taskId)).toHaveLength(0);
   });
 });

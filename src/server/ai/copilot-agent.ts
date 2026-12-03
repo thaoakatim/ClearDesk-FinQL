@@ -1,5 +1,6 @@
 import type {
   AiMode,
+  BriefPart,
   DecisionBrief,
   EstateAuditResult,
   HtkhEstateAdvisory,
@@ -10,10 +11,27 @@ import type {
   Transaction3WayResult,
 } from '@shared/types';
 import { applyRbacPiiMask, maskNationalId } from '@server/finql/pii-masker';
+import {
+  BANK_SWITCH_WORDS,
+  describeMaskedDevice,
+  describeMoneyDirection,
+  describeReconcileState,
+  MERCHANT_ACK_WORDS,
+  OBLIGATION_GROUP_NAMES,
+  OBLIGATION_STATUS_WORDS,
+  WALLET_LEDGER_WORDS,
+  WALLET_STATUS_WORDS,
+  wordsOf,
+} from './plain-terms';
 import { detectOutOfScope, matchesOutOfScopeKeywords } from './copilot-scope';
 import { capText, normalizePlainText } from './output-format';
 import { aiRouter } from './provider';
-import { COPILOT_OUT_OF_SCOPE_MESSAGE, promptBlock, systemPromptFor } from './system-prompts';
+import {
+  COPILOT_OUT_OF_SCOPE_MESSAGE,
+  promptBlock,
+  systemPromptFor,
+  type SynthesisTask,
+} from './system-prompts';
 
 /**
  * Enforces Zero-PII-to-LLM: always masks any raw FinQL payload with CSKH_TIER1
@@ -77,14 +95,22 @@ function sum(values: readonly number[]): number {
   return values.reduce((total, v) => total + (Number.isFinite(v) ? v : 0), 0);
 }
 
+/** A sentence that ends with a full stop exactly once. */
+function endWithPeriod(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 /** Obligations still live (not yet DEDUCTED or CANCELLED). */
 function openObligations(audit: EstateAuditResult): EstateAuditResult['obligations'] {
   return audit.obligations.filter((o) => o.status !== 'DEDUCTED' && o.status !== 'CANCELLED');
 }
 
 // -----------------------------------------------------------------------------
-// Decision Brief (H5): deterministic per-playbook text built from the policy result. A real model
-// may only rewrite `summary`; findings, action and the customer draft stay deterministic.
+// Decision Brief (H5): fixed per-playbook text built from the policy result, written in plain Vietnamese for a
+// back-office clerk. A real model may rewrite three parts, each on its own request and each falling back to its own
+// fixed text: `summary` (all playbooks), `explanation` (PB3) and `reassurance` (PB1 and PB3, the suggested message to
+// the customer). Findings, the recommended action and `customerDraftMessage` always stay fixed.
 // -----------------------------------------------------------------------------
 
 export type EstateBriefPhase = 'PHASE_1' | 'PHASE_2';
@@ -101,20 +127,32 @@ export interface DecisionBriefRequest {
   deadlineAt?: number;
 }
 
-type BriefDraft = Omit<DecisionBrief, 'citedTaskIds' | 'aiMode'>;
+/** The fixed texts of a brief. Each of `summary`, `explanation` and `reassurance` is the fallback of its own model call. */
+export interface FixedBrief {
+  summary: string;
+  keyFindings: string[];
+  recommendedAction: string;
+  customerDraftMessage?: string;
+  /** PB3 only: what happened and what the system proposes and why. */
+  explanation?: string;
+  /** PB1 and PB3: the suggested message to the customer (the same text as `customerDraftMessage`). */
+  reassurance?: string;
+}
 
 const MAX_KEY_FINDINGS = 5;
-const MAX_MODEL_SUMMARY_CHARS = 1200;
+export const MAX_BRIEF_SUMMARY_CHARS = 1200;
+/** Upper bound of a model answer for `explanation` and `reassurance` (they ask for 2–4 sentences). */
+export const MAX_BRIEF_PART_CHARS = 900;
 
 const TIER_LABEL: Record<PolicyEvaluationResult['tier'], string> = {
-  HARD_BLOCKER: 'Bị chặn (Hard Blocker)',
-  AUTO_ESCALATE_ATO: 'Tự động chuyển cấp (ATO)',
-  HUMAN_APPROVAL_REQUIRED: 'Cần phê duyệt',
+  HARD_BLOCKER: 'Chưa đủ điều kiện',
+  AUTO_ESCALATE_ATO: 'Cần chuyển cấp ngay vì nguy cơ chiếm đoạt tài khoản',
+  HUMAN_APPROVAL_REQUIRED: 'Cần nhân viên ký duyệt',
 };
 
 const LEGAL_CODE_LABEL: Record<string, string> = {
   ERR_LEGAL_NOTICE_UNDER_15D: 'thời hạn niêm yết tối thiểu 15 ngày (Điều 59 Luật Công chứng 2024)',
-  ERR_LEGAL_SHARE_MISMATCH: 'tổng tỷ lệ hưởng đúng 100% (Điều 650–651 BLDS 2015)',
+  ERR_LEGAL_SHARE_MISMATCH: 'tổng tỷ lệ hưởng đúng 100% (Điều 650–651 Bộ luật Dân sự 2015)',
 };
 
 /** Blockers first, then non-blocking warnings, then the rules that will run (at most 5, no repeats). */
@@ -123,34 +161,62 @@ function keyFindingsOf(policy: PolicyEvaluationResult): string[] {
   return [...new Set(all.map((s) => s.trim()).filter((s) => s !== ''))].slice(0, MAX_KEY_FINDINGS);
 }
 
-function policyBase(policy: PolicyEvaluationResult): Pick<BriefDraft, 'keyFindings' | 'recommendedAction'> {
+function policyBase(policy: PolicyEvaluationResult): Pick<FixedBrief, 'keyFindings' | 'recommendedAction'> {
   return { keyFindings: keyFindingsOf(policy), recommendedAction: policy.recommendedAction };
 }
 
-function genericBrief(policy: PolicyEvaluationResult | null): BriefDraft {
+function genericBrief(policy: PolicyEvaluationResult | null): FixedBrief {
   if (!policy) {
     return {
-      summary: 'Chưa có kết quả FinQL hợp lệ để đánh giá Policy cho hồ sơ này.',
+      summary: 'Chưa có kết quả tra cứu hợp lệ để kiểm tra điều kiện cho ticket này.',
       keyFindings: [],
-      recommendedAction: 'Chạy lại truy vấn FinQL của hồ sơ trước khi trình duyệt',
+      recommendedAction: 'Tra cứu lại dữ liệu của ticket rồi mới trình ký duyệt.',
     };
   }
-  return { ...policyBase(policy), summary: `${TIER_LABEL[policy.tier]}: ${policy.recommendedAction}.` };
+  return { ...policyBase(policy), summary: `${TIER_LABEL[policy.tier]}: ${endWithPeriod(policy.recommendedAction)}` };
 }
 
-function consolidationBrief(policy: PolicyEvaluationResult, cluster: IdentityClusterResult): BriefDraft {
+// ---- PB1: Hợp nhất ví ----
+
+const PB1_MESSAGE_ATO =
+  'Chào bạn, để bảo vệ tài khoản của bạn, MoMo đã tạm dừng yêu cầu hợp nhất ví vì phát hiện thao tác từ thiết bị lạ. ' +
+  'Bạn tuyệt đối không cung cấp mã OTP cho bất kỳ ai. Nhân viên MoMo sẽ liên hệ lại để xác minh.';
+
+const PB1_MESSAGE_UNRESOLVED =
+  'Chào bạn, MoMo cần thêm thời gian kiểm tra thông tin các ví của bạn trước khi hợp nhất. ' +
+  'Nhân viên MoMo sẽ liên hệ nếu cần bạn bổ sung giấy tờ.';
+
+const PB1_MESSAGE_BLOCKED =
+  'Chào bạn, yêu cầu hợp nhất ví chưa thể thực hiện vì ví còn dư nợ Ví Trả Sau hoặc có lệnh rút Túi Thần Tài đang xử lý. ' +
+  'Bạn vui lòng tất toán hoặc chờ lệnh rút hoàn tất rồi gửi lại yêu cầu.';
+
+const PB1_MESSAGE_OK =
+  'Chào bạn, yêu cầu hợp nhất ví của bạn đã được kiểm tra và hợp lệ. ' +
+  'Sau khi được duyệt, bạn sẽ nhận một liên kết bảo mật để gắn số điện thoại chính chủ mới: nhập mã OTP và xác thực khuôn mặt. ' +
+  'Liên kết có hiệu lực 30 phút. Bạn tuyệt đối không chia sẻ mã OTP cho bất kỳ ai.';
+
+function consolidationBrief(policy: PolicyEvaluationResult, cluster: IdentityClusterResult): FixedBrief {
   const accounts = cluster.accounts ?? [];
-  const owner = cluster.matchedCifIds?.length ? cluster.matchedCifIds.join(', ') : 'cùng chủ thể';
-  const group = `cụm ${accounts.length} ví của ${owner}`;
+  const owner = cluster.matchedCifIds?.length ? `khách ${cluster.matchedCifIds.join(', ')}` : 'cùng một khách';
+  const group = `nhóm ${accounts.length} ví của ${owner}`;
   const maxAto = policy.atoRiskScore ?? Math.max(0, ...accounts.map((a) => a.ato_risk_score ?? 0));
 
+  const withMessage = (brief: Omit<FixedBrief, 'customerDraftMessage' | 'reassurance'>, message: string): FixedBrief => ({
+    ...brief,
+    customerDraftMessage: message,
+    reassurance: message,
+  });
+
   if (policy.tier === 'AUTO_ESCALATE_ATO') {
-    return {
-      ...policyBase(policy),
-      summary: `Cảnh báo chiếm đoạt tài khoản (ATO): điểm rủi ro ${maxAto}/100 vượt ngưỡng 80 trên ${group}. Nút hợp nhất bị khóa; hồ sơ được chuyển cấp khẩn cấp sang Playbook 3 để truy vết và khóa chiều tiền ra (Risk Ops Tier 2 phê duyệt phong tỏa).`,
-      customerDraftMessage:
-        'Chào bạn, để bảo vệ tài khoản, MoMo đã tạm dừng yêu cầu hợp nhất ví vì phát hiện thao tác từ thiết bị lạ. Tuyệt đối không cung cấp mã OTP cho bất kỳ ai; nhân viên MoMo sẽ liên hệ lại để xác minh.',
-    };
+    return withMessage(
+      {
+        ...policyBase(policy),
+        summary:
+          `Điểm nguy cơ chiếm đoạt tài khoản là ${maxAto}/100, vượt mức cho phép (80/100) ở ${group}. ` +
+          'Nút hợp nhất đã bị khóa. Hệ thống mở sẵn ticket chuyển cấp để truy vết dòng tiền; việc khóa ví nhận tiền vẫn cần Risk Ops Hội sở ký duyệt.',
+      },
+      PB1_MESSAGE_ATO,
+    );
   }
 
   if (policy.tier === 'HARD_BLOCKER') {
@@ -161,39 +227,46 @@ function consolidationBrief(policy: PolicyEvaluationResult, cluster: IdentityClu
       ...(pending > 0 ? [`lệnh rút Túi Thần Tài ${vnd(pending)} đang chờ`] : []),
     ];
     if (reasons.length === 0) {
-      return {
-        ...policyBase(policy),
-        summary: `Chưa thể hợp nhất ví: chưa xác định rõ ví nguồn và ví đích trong ${group}. Cần rà soát lại cụm định danh bằng FinQL trước khi trình duyệt.`,
-        customerDraftMessage:
-          'Chào bạn, MoMo cần thêm thời gian kiểm tra thông tin các ví của bạn trước khi hợp nhất. Nhân viên MoMo sẽ liên hệ nếu cần bổ sung giấy tờ.',
-      };
+      return withMessage(
+        {
+          ...policyBase(policy),
+          summary: `Chưa thể hợp nhất ví: chưa xác định rõ đâu là ví cũ và đâu là ví mới trong ${group}. Cần kiểm tra lại danh sách ví của khách trước khi trình ký duyệt.`,
+        },
+        PB1_MESSAGE_UNRESOLVED,
+      );
     }
-    return {
-      ...policyBase(policy),
-      summary: `Chưa thể hợp nhất ví: ${group} còn ${reasons.join(' và ')} (Hard Blocker). Nút Duyệt bị khóa cho tới khi khách hàng tất toán.`,
-      customerDraftMessage:
-        'Chào bạn, yêu cầu hợp nhất ví chưa thể thực hiện vì ví còn dư nợ Ví Trả Sau hoặc lệnh rút Túi Thần Tài đang xử lý. Vui lòng tất toán rồi gửi lại yêu cầu.',
-    };
+    return withMessage(
+      {
+        ...policyBase(policy),
+        summary: `Chưa thể hợp nhất ví: ${group} còn ${reasons.join(' và ')}. Nút ký duyệt bị khóa cho tới khi khách xử lý xong.`,
+      },
+      PB1_MESSAGE_BLOCKED,
+    );
   }
 
-  return {
-    ...policyBase(policy),
-    summary: `Đủ điều kiện hợp nhất ví (Soft-Consolidation 2 Pha): ${group} không còn dư nợ Ví Trả Sau hay lệnh rút Túi Thần Tài, điểm rủi ro ATO cao nhất ${maxAto}/100. Khi được duyệt, Saga chuyển số dư ví cũ sang ví đích, hủy Bank Token cũ rồi chờ khách tự gắn SĐT chính chủ qua Customer Handoff (TTL 30 phút).`,
-    customerDraftMessage:
-      'Chào bạn, yêu cầu hợp nhất ví đã được kiểm tra hợp lệ. Sau khi được duyệt, bạn sẽ nhận liên kết bảo mật để gắn SĐT chính chủ mới bằng OTP và xác thực khuôn mặt/NFC (hiệu lực 30 phút).',
-  };
+  return withMessage(
+    {
+      ...policyBase(policy),
+      summary:
+        `Đủ điều kiện hợp nhất ví: ${group} không còn dư nợ Ví Trả Sau và không có lệnh rút Túi Thần Tài đang chờ; điểm nguy cơ chiếm đoạt tài khoản cao nhất là ${maxAto}/100. ` +
+        'Sau khi ký duyệt, hệ thống chuyển số dư ví cũ sang ví mới, hủy liên kết ngân hàng cũ rồi gửi khách liên kết để tự gắn số điện thoại chính chủ (hiệu lực 30 phút).',
+    },
+    PB1_MESSAGE_OK,
+  );
 }
 
-function reconcileBrief(policy: PolicyEvaluationResult, recon: Transaction3WayResult): BriefDraft {
+// ---- PB2: Tra soát giao dịch ----
+
+function reconcileBrief(policy: PolicyEvaluationResult, recon: Transaction3WayResult): FixedBrief {
   const mismatch = policy.warnings?.some((w) => w.code === 'AMOUNT_MISMATCH')
-    ? ' Lưu ý: số tiền trên ảnh bill khác Sổ cái (AMOUNT_MISMATCH).'
+    ? ' Lưu ý: số tiền trên ảnh bill khác số tiền trong sổ cái.'
     : '';
 
   if (recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER') {
     return {
       ...policyBase(policy),
-      summary: `Kết luận FAKE BILL: mã ${recon.txn_id} không tồn tại trên Sổ cái (NOT_FOUND_IN_LEDGER), không có giao dịch thật nào để gạch nợ hay hoàn tiền. Khi duyệt: không ghi bút toán Core, chỉ lưu Audit FAKE_BILL_CONFIRMED và gửi cảnh báo kèm bằng chứng Sổ cái cho Chủ quán.`,
-      customerDraftMessage: `Chào Quý chủ quán, MoMo đã đối soát mã ${recon.txn_id} trên Sổ cái và không tìm thấy giao dịch này. Ảnh chuyển khoản Quý chủ quán nhận được không phải giao dịch thật; vui lòng không giao hàng hay hoàn tiền dựa trên ảnh này.`,
+      summary: `Kết luận: bill giả mạo. Mã giao dịch ${recon.txn_id} không có trong sổ cái nên không có giao dịch thật nào để gạch nợ hay hoàn tiền. Khi ký duyệt, hệ thống không ghi bút toán nào vào ví, chỉ lưu nhật ký và gửi cảnh báo kèm bằng chứng sổ cái cho chủ quán.${mismatch}`,
+      customerDraftMessage: `Chào Quý chủ quán, MoMo đã đối soát mã ${recon.txn_id} trong sổ cái và không tìm thấy giao dịch này. Ảnh chuyển khoản Quý chủ quán nhận được không phải giao dịch thật; vui lòng không giao hàng hay hoàn tiền dựa trên ảnh này.`,
     };
   }
 
@@ -202,70 +275,132 @@ function reconcileBrief(policy: PolicyEvaluationResult, recon: Transaction3WayRe
   if (policy.tier === 'HARD_BLOCKER') {
     return {
       ...policyBase(policy),
-      summary: `Giao dịch ${r.txn_id} (${amount}) đã đối soát xong (Wallet=${r.wallet_ledger_status}, NAPAS=${r.bank_switch_status}, Merchant=${r.merchant_ack_status}), không còn hành động Core nào cần duyệt. Chỉ cần thông báo kết quả đối soát cho khách hàng và Chủ quán.${mismatch}`,
+      summary: `Giao dịch ${r.txn_id} (${amount}) đã được đối soát xong: ${describeReconcileState(r)}. Không còn việc nào cần ký duyệt, chỉ cần báo kết quả cho khách và chủ quán.${mismatch}`,
       customerDraftMessage: `Chào bạn, MoMo đã đối soát giao dịch ${r.txn_id} (${amount}) và xác nhận giao dịch đã được xử lý xong. Không phát sinh hoàn tiền thêm.`,
     };
   }
   if (r.bank_switch_status === 'TIMEOUT_68') {
     return {
       ...policyBase(policy),
-      summary: `Tiền kẹt giữa Ví và NAPAS: giao dịch ${r.txn_id} ${amount} đã trừ ví khách (Wallet=${r.wallet_ledger_status}) nhưng cổng NAPAS báo TIMEOUT_68 và Chủ quán chưa được báo có (Merchant=${r.merchant_ack_status}). Đề xuất RETRY_SETTLEMENT: gạch nợ bù cho Chủ quán 1 chạm, có Idempotency-Key chống chi trả 2 lần.${mismatch}`,
-      customerDraftMessage: `Chào bạn, giao dịch ${r.txn_id} (${amount}) đã trừ tiền nhưng cổng NAPAS phản hồi chậm (mã 68). MoMo đang gạch nợ bù cho Chủ quán; bạn không cần thanh toán lại.`,
+      summary: `Tiền đang kẹt giữa ví và ngân hàng: giao dịch ${r.txn_id} (${amount}) đã trừ tiền ví khách nhưng ${wordsOf(BANK_SWITCH_WORDS, r.bank_switch_status)}, nên chủ quán chưa nhận được tiền. Đề xuất gạch nợ bù cho chủ quán; hệ thống chỉ thực hiện một lần nên không chi trả hai lần.${mismatch}`,
+      customerDraftMessage: `Chào bạn, giao dịch ${r.txn_id} (${amount}) đã bị trừ tiền nhưng ngân hàng phản hồi chậm. MoMo đang gạch nợ bù cho chủ quán nên bạn không cần thanh toán lại.`,
     };
   }
   return {
     ...policyBase(policy),
-    summary: `Giao dịch ${r.txn_id} ${amount} đã trừ ví khách nhưng NAPAS báo ${r.bank_switch_status} nên tiền không tới Chủ quán. Đề xuất REFUND: hoàn ${amount} về ví khách 1 chạm (Idempotent).${mismatch}`,
-    customerDraftMessage: `Chào bạn, giao dịch ${r.txn_id} (${amount}) không thành công tại cổng NAPAS. MoMo sẽ hoàn ${amount} về ví của bạn sau khi yêu cầu được duyệt.`,
+    summary: `Giao dịch ${r.txn_id} (${amount}) đã trừ tiền ví khách nhưng ${wordsOf(BANK_SWITCH_WORDS, r.bank_switch_status)}, nên tiền không tới chủ quán. Đề xuất hoàn ${amount} về ví khách; hệ thống chỉ thực hiện một lần nên không hoàn tiền hai lần.${mismatch}`,
+    customerDraftMessage: `Chào bạn, giao dịch ${r.txn_id} (${amount}) không thành công tại ngân hàng. MoMo sẽ hoàn ${amount} về ví của bạn sau khi yêu cầu được duyệt.`,
   };
 }
 
-function scamFreezeBrief(policy: PolicyEvaluationResult, graph: MoneyTrailGraph): BriefDraft {
+// ---- PB3: Chặn tiền lừa đảo ----
+
+const PB3_REASSURANCE_WITH_TARGETS =
+  'Chào bạn, MoMo rất tiếc về sự việc bạn gặp phải và đã tiếp nhận báo cáo của bạn. ' +
+  'Chúng tôi đang truy vết dòng tiền và đề xuất khóa các ví nhận tiền để chặn tiền chuyển đi tiếp. ' +
+  'Hiện chưa thể cam kết thu hồi được toàn bộ số tiền, nhưng MoMo sẽ cố gắng hết sức và báo kết quả cho bạn ngay khi có. ' +
+  'Bạn tuyệt đối không cung cấp mã OTP hay mật khẩu cho bất kỳ ai, kể cả người xưng là nhân viên MoMo.';
+
+const PB3_REASSURANCE_FOLLOW_UP =
+  'Chào bạn, MoMo đã tiếp nhận báo cáo của bạn và đang tiếp tục theo dõi dòng tiền liên quan. ' +
+  'Hiện chưa có đủ cơ sở để khóa ví nhận tiền, nhưng chúng tôi sẽ cập nhật cho bạn ngay khi có thông tin mới. ' +
+  'Bạn tuyệt đối không cung cấp mã OTP hay mật khẩu cho bất kỳ ai, và nên giữ lại tin nhắn, ảnh chuyển khoản để hỗ trợ việc xử lý.';
+
+interface ScamFacts {
+  root: string;
+  edges: MoneyTrailGraph['edges'];
+  /** Same target rule as the Saga (policy-engine freezeCandidates): flagged accounts, never the traced root. */
+  targets: string[];
+  outflowVnd: number;
+  sharedDevice: boolean;
+  maxTargetRisk: number;
+}
+
+function scamFacts(graph: MoneyTrailGraph): ScamFacts {
   const root = graph.rootAccountId ?? '';
   const edges = graph.edges ?? [];
-  // Same target rule as the Saga (policy-engine freezeCandidates): flagged accounts, never the traced root.
   const rootKey = root.trim().toUpperCase();
   const targets = [...new Set(graph.flaggedAccountIds ?? [])].filter((id) => id.trim().toUpperCase() !== rootKey);
-  const outflow = sum(edges.filter((e) => e.from_account_id === root).map((e) => e.amount_vnd));
+  const toTargets = edges.filter((e) => targets.includes(e.to_account_id));
+  return {
+    root,
+    edges,
+    targets,
+    outflowVnd: sum(edges.filter((e) => e.from_account_id === root).map((e) => e.amount_vnd)),
+    sharedDevice: toTargets.some((e) => e.device_shared),
+    maxTargetRisk: Math.max(0, ...toTargets.map((e) => e.target_risk_score ?? 0)),
+  };
+}
 
-  if (policy.tier === 'HUMAN_APPROVAL_REQUIRED' && targets.length > 0) {
+function scamExplanation(graph: MoneyTrailGraph, facts: ScamFacts): string {
+  if (facts.targets.length === 0) {
+    return [
+      `Tiền từ ví của khách đã được truy vết qua ${facts.edges.length} lần chuyển trong ${graph.withinMinutes} phút gần nhất, nhưng chưa có ví nhận nào đủ dấu hiệu nguy cơ cao để khóa.`,
+      'Khóa nhầm ví của người khác gây ảnh hưởng lớn nên hệ thống chỉ đề xuất khóa khi có dấu hiệu rõ ràng.',
+      'Nhân viên tiếp tục theo dõi dòng tiền và truy vết lại nếu xuất hiện thêm giao dịch đáng ngờ.',
+    ].join(' ');
+  }
+  const traits = [
+    ...(facts.sharedDevice ? ['dùng chung thiết bị'] : []),
+    ...(facts.maxTargetRisk > 0 ? [`điểm nguy cơ cao nhất ${facts.maxTargetRisk}/100`] : []),
+  ];
+  const traitText = traits.length > 0 ? ` (${traits.join(', ')})` : '';
+  return [
+    `Tiền từ ví của khách đã được chuyển qua nhiều ví liên tiếp trong ${graph.withinMinutes} phút gần nhất, và ${facts.targets.length} ví nhận bị đánh dấu nguy cơ cao${traitText}.`,
+    'Cách chuyển này thường gặp khi kẻ lừa đảo đang tẩu tán tiền.',
+    'Hệ thống đề xuất khóa chiều tiền ra của các ví nhận để tiền không chảy đi tiếp; ví của khách không bị khóa.',
+    'Việc khóa chỉ được thực hiện sau khi Risk Ops Hội sở ký duyệt.',
+  ].join(' ');
+}
+
+function scamFreezeBrief(policy: PolicyEvaluationResult, graph: MoneyTrailGraph): FixedBrief {
+  const facts = scamFacts(graph);
+
+  if (policy.tier === 'HUMAN_APPROVAL_REQUIRED' && facts.targets.length > 0) {
     return {
       ...policyBase(policy),
-      summary: `Truy vết dòng tiền ${graph.depthHops} tầng trong ${graph.withinMinutes} phút từ ví ${root}: ${edges.length} giao dịch chuyển tiền, ${vnd(outflow)} rời ví gốc, ${targets.length} ví đích nguy cơ cao (${targets.join(', ')}). Đề xuất EMERGENCY_FREEZE khóa chiều tiền ra (FROZEN_OUTBOUND) các ví đích, cần Risk Ops Tier 2 phê duyệt; không phong tỏa ví nạn nhân.`,
-      customerDraftMessage:
-        'Chào bạn, MoMo đã tiếp nhận báo cáo lừa đảo và đang khẩn cấp truy vết, khóa chiều tiền ra của các ví nhận tiền. Tuyệt đối không cung cấp mã OTP cho bất kỳ ai; MoMo sẽ thông báo kết quả xử lý.',
+      summary:
+        `Đã truy vết dòng tiền ${graph.depthHops} tầng trong ${graph.withinMinutes} phút gần nhất từ ví ${facts.root}: có ${facts.edges.length} lần chuyển tiền, ${vnd(facts.outflowVnd)} rời khỏi ví gốc và ${facts.targets.length} ví nhận có nguy cơ cao (${facts.targets.join(', ')}). ` +
+        'Đề xuất khóa chiều tiền ra của các ví nhận; việc khóa cần Risk Ops Hội sở ký duyệt và không áp dụng cho ví của người bị lừa.',
+      customerDraftMessage: PB3_REASSURANCE_WITH_TARGETS,
+      explanation: scamExplanation(graph, facts),
+      reassurance: PB3_REASSURANCE_WITH_TARGETS,
     };
   }
   return {
     ...policyBase(policy),
-    summary: `Truy vết dòng tiền từ ví ${root}: ${edges.length} giao dịch chuyển tiền, chưa có ví đích nào đủ điều kiện phong tỏa khẩn cấp (risk ≥ 75). Tiếp tục theo dõi dòng tiền.`,
-    customerDraftMessage:
-      'Chào bạn, MoMo đã tiếp nhận báo cáo và đang tiếp tục theo dõi dòng tiền liên quan. Tuyệt đối không cung cấp mã OTP cho bất kỳ ai.',
+    summary: `Đã truy vết dòng tiền từ ví ${facts.root}: có ${facts.edges.length} lần chuyển tiền nhưng chưa có ví nhận nào đủ nguy cơ cao (từ 75/100) để khóa khẩn cấp. Tiếp tục theo dõi dòng tiền.`,
+    customerDraftMessage: PB3_REASSURANCE_FOLLOW_UP,
+    explanation: scamExplanation(graph, facts),
+    reassurance: PB3_REASSURANCE_FOLLOW_UP,
   };
 }
 
-function estateBrief(policy: PolicyEvaluationResult, audit: EstateAuditResult, phase: EstateBriefPhase): BriefDraft {
+// ---- PB4: Thừa kế ví ----
+
+function estateBrief(policy: PolicyEvaluationResult, audit: EstateAuditResult, phase: EstateBriefPhase): FixedBrief {
   const plan = policy.estateSettlement;
 
   if (phase === 'PHASE_2') {
     if (!policy.allowedToExecute) {
-      const codes = policy.errorCodes ?? [];
-      const unmet = codes.map((c) => LEGAL_CODE_LABEL[c]).filter((label): label is string => Boolean(label));
+      const unmet = (policy.errorCodes ?? [])
+        .map((c) => LEGAL_CODE_LABEL[c])
+        .filter((label): label is string => Boolean(label));
       return {
         ...policyBase(policy),
-        summary: `Pha 2 Tất toán di sản bị chặn${codes.length > 0 ? ` (${codes.join(', ')})` : ''}: Văn bản công chứng chưa đáp ứng ${unmet.length > 0 ? unmet.join(' và ') : 'điều kiện pháp lý'} nên chưa thể trình Hội sở. Yêu cầu gia đình bổ sung hoặc sửa Văn bản công chứng.`,
+        summary: `Chưa thể chi trả thừa kế: văn bản công chứng chưa đáp ứng ${unmet.length > 0 ? unmet.join(' và ') : 'điều kiện pháp lý'} nên chưa thể trình Risk Ops Hội sở. Cần gia đình bổ sung hoặc sửa văn bản công chứng.`,
         customerDraftMessage:
-          'Kính gửi Quý gia đình, Văn bản công chứng phân chia di sản chưa đáp ứng điều kiện về thời hạn niêm yết hoặc tỷ lệ hưởng. Vui lòng bổ sung hoặc sửa văn bản để MoMo tiếp tục thủ tục thừa kế.',
+          'Kính gửi Quý gia đình, văn bản công chứng phân chia di sản chưa đáp ứng điều kiện về thời hạn niêm yết hoặc tỷ lệ hưởng. Vui lòng bổ sung hoặc sửa văn bản để MoMo tiếp tục thủ tục thừa kế.',
       };
     }
     const cap = plan?.capApplied
-      ? `; phần nợ vượt di sản ${vnd(plan.authorizedPartnerLoansVnd - plan.deductedDebtVnd)} không truy thu từ người thừa kế`
+      ? `; phần nợ vượt di sản ${vnd(plan.authorizedPartnerLoansVnd - plan.deductedDebtVnd)} không được đòi từ người thừa kế`
       : '';
     return {
       ...policyBase(policy),
-      summary: `Pha 2 Tất toán di sản đủ điều kiện: niêm yết đủ 15 ngày (Điều 59 Luật Công chứng 2024) và tổng tỷ lệ hưởng đúng 100%. Khấu trừ nợ có ủy quyền ${vnd(plan?.deductedDebtVnd ?? 0)} trong phạm vi di sản (Điều 615 BLDS 2015)${cap}, tạm giữ ${vnd(plan?.holdVnd ?? 0)} đang tranh chấp và chi trả ròng ${vnd(plan?.netPayoutVnd ?? 0)} cho người thừa kế. Cần HTKH Tier 1 trình và Hội sở Tier 2 ký duyệt.`,
+      summary: `Đủ điều kiện chi trả thừa kế: văn bản đã niêm yết đủ 15 ngày (Điều 59 Luật Công chứng 2024) và tổng tỷ lệ hưởng đúng 100%. Hệ thống khấu trừ nợ có ủy quyền ${vnd(plan?.deductedDebtVnd ?? 0)} trong phạm vi di sản (Điều 615 Bộ luật Dân sự 2015)${cap}, tạm giữ ${vnd(plan?.holdVnd ?? 0)} đang tranh chấp và chi trả ròng ${vnd(plan?.netPayoutVnd ?? 0)} cho người thừa kế. Cần HTKH tuyến dưới trình và Risk Ops Hội sở ký duyệt.`,
       customerDraftMessage:
-        'Kính gửi Quý gia đình, hồ sơ thừa kế đã đủ điều kiện và đang chờ Hội sở ký duyệt chi trả. MoMo sẽ thông báo ngay khi khoản di sản được chuyển cho người thừa kế.',
+        'Kính gửi Quý gia đình, hồ sơ thừa kế đã đủ điều kiện và đang chờ Risk Ops Hội sở ký duyệt chi trả. MoMo sẽ thông báo ngay khi khoản di sản được chuyển cho người thừa kế.',
     };
   }
 
@@ -274,21 +409,21 @@ function estateBrief(policy: PolicyEvaluationResult, audit: EstateAuditResult, p
   ).length;
   const deathDate = viDate(audit.effectiveDate);
   const finding = policy.escalation
-    ? `POST_MORTEM_DRAINING_ALERT, ${audit.postDateTransactions.length} giao dịch phát sinh sau ngày mất ${deathDate}, tổng rút ${vnd(policy.escalation.totalOutflowVnd)}`
+    ? `phát hiện ${audit.postDateTransactions.length} giao dịch phát sinh sau ngày mất ${deathDate}, tổng tiền rút ${vnd(policy.escalation.totalOutflowVnd)}`
     : `chưa phát hiện giao dịch nào sau ngày mất ${deathDate}`;
-  const proposal = `Đề xuất phong tỏa tạm thời (FROZEN_ESTATE_HOLD) và tạm dừng ${autoDebits} lệnh trích nợ tự động/định kỳ (Nhóm 2 & 3)${policy.escalation ? ', đồng thời mở Run con Playbook 3 truy vết dòng tiền' : ''}.`;
+  const proposal = `Đề xuất tạm khóa ví và tạm dừng ${autoDebits} lệnh trích nợ tự động hoặc định kỳ${policy.escalation ? ', đồng thời mở ticket chuyển cấp để truy vết dòng tiền rút sau ngày mất' : ''}.`;
   const net = plan
-    ? ` Di sản ròng dự kiến ${vnd(plan.netPayoutVnd)} = Ví ${vnd(audit.walletBalanceVnd)} + Túi Thần Tài ${vnd(audit.savingsBalanceVnd)} − nợ có ủy quyền ${vnd(plan.deductedDebtVnd)} − tạm giữ tranh chấp ${vnd(plan.holdVnd)}.`
+    ? ` Di sản ròng dự kiến ${vnd(plan.netPayoutVnd)}: ví ${vnd(audit.walletBalanceVnd)} cộng Túi Thần Tài ${vnd(audit.savingsBalanceVnd)}, trừ nợ có ủy quyền ${vnd(plan.deductedDebtVnd)} và khoản tranh chấp tạm giữ ${vnd(plan.holdVnd)}.`
     : '';
   return {
     ...policyBase(policy),
-    summary: `Pha 1 Thừa kế Tài sản Ví: ${finding}. ${proposal}${net} Pha 2 (tất toán) chỉ trình được sau khi xác nhận Văn bản công chứng phân chia di sản.`,
+    summary: `Tạm khóa ví để bảo vệ di sản: ${finding}. ${proposal}${net} Việc chi trả cho người thừa kế chỉ trình được sau khi xác nhận văn bản công chứng phân chia di sản.`,
     customerDraftMessage:
-      'Kính gửi Quý gia đình, MoMo xin chia buồn cùng gia đình. Tài sản trong ví sẽ được tạm giữ để bảo vệ di sản trong thời gian Quý gia đình hoàn tất thủ tục; vui lòng niêm yết thông báo thừa kế tối thiểu 15 ngày và công chứng văn bản phân chia di sản để MoMo tiến hành tất toán.',
+      'Kính gửi Quý gia đình, MoMo xin chia buồn cùng gia đình. Tài sản trong ví sẽ được tạm giữ để bảo vệ di sản trong thời gian Quý gia đình hoàn tất thủ tục; vui lòng niêm yết thông báo thừa kế tối thiểu 15 ngày và công chứng văn bản phân chia di sản để MoMo tiến hành chi trả cho người thừa kế.',
   };
 }
 
-function deterministicBrief(req: DecisionBriefRequest, sanitized: Record<string, unknown>): BriefDraft {
+function fixedBrief(req: DecisionBriefRequest, sanitized: Record<string, unknown>): FixedBrief {
   const { policy } = req;
   if (!policy) return genericBrief(null);
   switch (req.playbook) {
@@ -312,7 +447,29 @@ function deterministicBrief(req: DecisionBriefRequest, sanitized: Record<string,
   }
 }
 
-/** Data minimization: ids, statuses, counts and formatted amounts only (no names, phones, ID numbers or notes). */
+/**
+ * The fixed texts of the brief of a ticket, with no model call: what every part falls back to. Exported so a test
+ * can check the four playbooks' templates for technical words without a provider.
+ */
+export function buildFixedBrief(req: DecisionBriefRequest): FixedBrief {
+  return fixedBrief(req, sanitizePayloadForLlm(req.rawFinqlResult));
+}
+
+// -----------------------------------------------------------------------------
+// Model prompts. Every prompt asks for plain Vietnamese a back-office clerk understands, and holds only masked facts:
+// ids, statuses in words, counts and formatted amounts (never a name, a phone or an ID number), wrapped in
+// `redactLongDigitRuns` as the last guard.
+// -----------------------------------------------------------------------------
+
+/** What the staff UI calls each workflow; the model never sees the internal playbook code. */
+const PLAYBOOK_TOPIC: Record<PlaybookType, string> = {
+  PLAYBOOK_1_CONSOLIDATION: 'hợp nhất ví',
+  PLAYBOOK_2_RECONCILE: 'tra soát giao dịch',
+  PLAYBOOK_3_SCAM_FREEZE: 'chặn tiền lừa đảo',
+  PLAYBOOK_4_ESTATE: 'thừa kế ví',
+};
+
+/** Data minimization: ids, statuses in words, counts and formatted amounts only (no names, phones, ID numbers or notes). */
 function briefFactsForLlm(p: Record<string, unknown>): Record<string, unknown> {
   const cluster = asIdentityCluster(p);
   if (cluster) {
@@ -320,13 +477,13 @@ function briefFactsForLlm(p: Record<string, unknown>): Record<string, unknown> {
       accounts: cluster.accounts.map((a) => ({
         account_id: a.account_id,
         cif_id: a.cif_id,
-        status: a.status,
+        status: wordsOf(WALLET_STATUS_WORDS, a.status),
         available: vnd(a.available_vnd),
         paylater_debt: vnd(a.paylater_active_debt_vnd),
         savings_pending_withdrawal: vnd(a.savings_pending_withdrawal_vnd),
-        is_recycled_sim: a.is_recycled_sim,
-        ato_risk_score: a.ato_risk_score,
-        device: a.device_fingerprint, // already reduced to a NEW_DEVICE summary by the Tier 1 mask
+        sim_recycled: a.is_recycled_sim,
+        account_takeover_risk_score: a.ato_risk_score,
+        device: describeMaskedDevice(a.device_fingerprint), // already reduced to a NEW_DEVICE summary by the Tier 1 mask
       })),
     };
   }
@@ -334,14 +491,14 @@ function briefFactsForLlm(p: Record<string, unknown>): Record<string, unknown> {
   if (recon) {
     return recon.reconciliationStatus === 'FOUND'
       ? {
-          reconciliationStatus: 'FOUND',
+          result: 'có trong sổ cái',
           txn_id: recon.record.txn_id,
           amount: vnd(recon.record.amount_vnd),
-          wallet: recon.record.wallet_ledger_status,
-          napas: recon.record.bank_switch_status,
-          merchant: recon.record.merchant_ack_status,
+          wallet: wordsOf(WALLET_LEDGER_WORDS, recon.record.wallet_ledger_status),
+          bank: wordsOf(BANK_SWITCH_WORDS, recon.record.bank_switch_status),
+          merchant: wordsOf(MERCHANT_ACK_WORDS, recon.record.merchant_ack_status),
         }
-      : { reconciliationStatus: 'NOT_FOUND_IN_LEDGER', txn_id: recon.txn_id };
+      : { result: 'không có trong sổ cái', txn_id: recon.txn_id };
   }
   const graph = asMoneyTrail(p);
   if (graph) {
@@ -366,15 +523,15 @@ function briefFactsForLlm(p: Record<string, unknown>): Record<string, unknown> {
       wallet: vnd(audit.walletBalanceVnd),
       savings: vnd(audit.savingsBalanceVnd),
       obligations: audit.obligations.map((o) => ({
-        category: o.category,
+        group: wordsOf(OBLIGATION_GROUP_NAMES, o.category),
         provider: o.provider_name,
         amount: vnd(o.amount_vnd),
-        status: o.status,
+        status: wordsOf(OBLIGATION_STATUS_WORDS, o.status),
       })),
       postDateTransactions: audit.postDateTransactions.map((t) => ({
         txn_id: t.txn_id,
         amount: vnd(t.amount_vnd),
-        direction: t.direction,
+        direction: describeMoneyDirection(t.direction),
         date: String(t.created_at).slice(0, 10),
       })),
     };
@@ -382,33 +539,78 @@ function briefFactsForLlm(p: Record<string, unknown>): Record<string, unknown> {
   return {};
 }
 
-function decisionBriefPrompt(req: DecisionBriefRequest, sanitized: Record<string, unknown>, draft: BriefDraft): string {
-  const policy = req.policy
-    ? {
-        tier: req.policy.tier,
-        allowedToExecute: req.policy.allowedToExecute,
-        blockers: req.policy.blockers,
-        warnings: (req.policy.warnings ?? []).map((w) => w.message),
-        deterministicRules: req.policy.deterministicRules,
-        recommendedAction: req.policy.recommendedAction,
-      }
-    : null;
-  // Instructions live in the DECISION_BRIEF system prompt; the user message carries data only.
+/** The policy as the model reads it: a verdict and sentences, no tier or code. */
+function policyFactsForLlm(policy: PolicyEvaluationResult | null): Record<string, unknown> | null {
+  if (!policy) return null;
+  return {
+    ketLuan: policy.allowedToExecute ? 'Được phép thực hiện sau khi nhân viên ký duyệt' : 'Chưa đủ điều kiện',
+    dieuKienChuaDat: policy.blockers,
+    luuY: (policy.warnings ?? []).map((w) => w.message),
+    quyTacApDung: policy.deterministicRules,
+    deXuat: policy.recommendedAction,
+  };
+}
+
+function decisionBriefPrompt(req: DecisionBriefRequest, sanitized: Record<string, unknown>, fixed: FixedBrief): string {
   return redactLongDigitRuns(
     promptBlock(
       'du_lieu',
-      `Playbook: ${req.playbook}\n` +
-        `Kết quả Policy: ${JSON.stringify(policy)}\n` +
-        `Dữ kiện FinQL (đã che PII): ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
-        `Bản tóm tắt theo quy tắc: ${draft.summary}`,
+      `Loại ticket: ${PLAYBOOK_TOPIC[req.playbook]}\n` +
+        `Kết quả kiểm tra điều kiện: ${JSON.stringify(policyFactsForLlm(req.policy))}\n` +
+        `Dữ kiện đã che thông tin cá nhân: ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
+        `Bản tóm tắt theo mẫu (tham khảo, hãy viết lại cho dễ đọc): ${fixed.summary}`,
     ),
+  );
+}
+
+/** PB3: explain to the staff what happened to the money and what the system proposes and why. */
+function explanationPrompt(req: DecisionBriefRequest, sanitized: Record<string, unknown>, template: string): string {
+  return redactLongDigitRuns(
+    promptBlock(
+      'du_lieu',
+      `Đề xuất của hệ thống: ${req.policy?.recommendedAction ?? ''}\n` +
+        `Dữ kiện dòng tiền đã che thông tin cá nhân: ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
+        `Giải thích theo mẫu (tham khảo, hãy viết lại cho dễ đọc): ${template}`,
+    ),
+  );
+}
+
+/** PB3: a warm message the staff may send to the customer who reported the scam. */
+function scamReassurancePrompt(sanitized: Record<string, unknown>, template: string): string {
+  const graph = asMoneyTrail(sanitized);
+  const facts = graph ? scamFacts(graph) : null;
+  const counts = {
+    transferCount: facts?.edges.length ?? 0,
+    highRiskWalletCount: facts?.targets.length ?? 0,
+    amountLeftCustomerWallet: vnd(facts?.outflowVnd ?? 0),
+  };
+  return redactLongDigitRuns(
+    promptBlock(
+      'du_lieu',
+      `Dữ kiện đã che thông tin cá nhân: ${JSON.stringify(counts)}\n` +
+        `Lời trấn an theo mẫu (tham khảo, hãy viết lại cho tự nhiên): ${template}`,
+    ),
+  );
+}
+
+/** PB1: a short message to the customer about the consolidation request. */
+function consolidationMessagePrompt(req: DecisionBriefRequest, template: string): string {
+  const policy = req.policy;
+  const situation =
+    policy?.tier === 'AUTO_ESCALATE_ATO'
+      ? 'MoMo tạm dừng yêu cầu hợp nhất ví để bảo vệ tài khoản vì phát hiện thao tác từ thiết bị lạ'
+      : policy?.allowedToExecute
+        ? 'yêu cầu hợp nhất ví hợp lệ; sau khi nhân viên ký duyệt, khách nhận một liên kết bảo mật có hiệu lực 30 phút để gắn số điện thoại chính chủ mới'
+        : 'yêu cầu hợp nhất ví chưa thể thực hiện (còn dư nợ Ví Trả Sau, lệnh rút Túi Thần Tài đang chờ, hoặc cần kiểm tra thêm)';
+  return redactLongDigitRuns(
+    promptBlock('du_lieu', `Tình huống: ${situation}.\n` + `Tin nhắn theo mẫu (tham khảo, hãy viết lại cho tự nhiên): ${template}`),
   );
 }
 
 /**
  * Model text → one clean paragraph: markdown stripped, digit runs masked, length capped. Returns ''
  * when nothing usable is left (empty answer, or a stray OUT_OF_SCOPE code), so the caller uses the
- * deterministic text instead.
+ * part's own fixed text instead.
  */
 function cleanModelProse(text: string, max: number): string {
   if (detectOutOfScope(text)) return '';
@@ -417,27 +619,66 @@ function cleanModelProse(text: string, max: number): string {
 }
 
 /**
- * Builds the ticket's Decision Brief from the policy result. Zero-PII-to-LLM: the prompt holds only
- * policy texts and facts taken from `sanitizePayloadForLlm(raw)`. With a real model answer only the
- * summary comes from the model; in fallback mode the whole brief is the deterministic template.
+ * One model request for one part of the brief: a task system prompt, the data in a <du_lieu> block,
+ * and the overall deadline. A fallback answer or an empty one gives the part's own fixed text (mode
+ * `fallback`); a real answer is cleaned to plain prose, masked for digit runs, capped, and keeps the
+ * mode of the provider that wrote it.
+ */
+async function writePart(
+  task: SynthesisTask,
+  prompt: string,
+  fixed: string,
+  maxChars: number,
+  deadlineAt?: number,
+): Promise<BriefPart> {
+  const res = await aiRouter.synthesizeText(prompt, { system: systemPromptFor(task), deadlineAt });
+  const modelText = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, maxChars);
+  if (modelText === '') return { text: fixed, aiMode: 'fallback' };
+  return { text: modelText, aiMode: res.aiMode };
+}
+
+/**
+ * Builds the ticket's Decision Brief from the policy result. Zero-PII-to-LLM: every prompt holds only policy texts and
+ * facts taken from `sanitizePayloadForLlm(raw)`. The summary, and for PB3 the explanation and the reassurance (PB1: the
+ * message to the customer), are separate requests that run side by side, so a brief takes as long as the slowest
+ * one. Each falls back to its own fixed text; `aiMode` of the brief is the mode of the summary.
  */
 export async function synthesizeDecisionBrief(req: DecisionBriefRequest): Promise<DecisionBrief> {
   const sanitized = sanitizePayloadForLlm(req.rawFinqlResult);
-  const draft = deterministicBrief(req, sanitized);
-
-  const res = await aiRouter.synthesizeText(decisionBriefPrompt(req, sanitized, draft), {
-    system: systemPromptFor('DECISION_BRIEF'),
-    deadlineAt: req.deadlineAt,
-  });
-  const modelSummary = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_MODEL_SUMMARY_CHARS);
-  if (modelSummary === '') {
-    return { ...draft, citedTaskIds: [...req.citedTaskIds], aiMode: 'fallback' };
-  }
+  const fixed = fixedBrief(req, sanitized);
+  const { deadlineAt } = req;
+  const [summary, explanation, reassurance] = await Promise.all([
+    writePart('BRIEF_SUMMARY', decisionBriefPrompt(req, sanitized, fixed), fixed.summary, MAX_BRIEF_SUMMARY_CHARS, deadlineAt),
+    fixed.explanation === undefined
+      ? undefined
+      : writePart(
+          'BRIEF_EXPLANATION',
+          explanationPrompt(req, sanitized, fixed.explanation),
+          fixed.explanation,
+          MAX_BRIEF_PART_CHARS,
+          deadlineAt,
+        ),
+    fixed.reassurance === undefined
+      ? undefined
+      : req.playbook === 'PLAYBOOK_3_SCAM_FREEZE'
+        ? writePart('BRIEF_REASSURANCE', scamReassurancePrompt(sanitized, fixed.reassurance), fixed.reassurance, MAX_BRIEF_PART_CHARS, deadlineAt)
+        : writePart(
+            'BRIEF_CUSTOMER_MESSAGE',
+            consolidationMessagePrompt(req, fixed.reassurance),
+            fixed.reassurance,
+            MAX_BRIEF_PART_CHARS,
+            deadlineAt,
+          ),
+  ]);
   return {
-    ...draft,
-    summary: modelSummary,
+    summary: summary.text,
+    keyFindings: fixed.keyFindings,
+    recommendedAction: fixed.recommendedAction,
+    ...(fixed.customerDraftMessage === undefined ? {} : { customerDraftMessage: fixed.customerDraftMessage }),
+    ...(explanation ? { explanation } : {}),
+    ...(reassurance ? { reassurance } : {}),
     citedTaskIds: [...req.citedTaskIds],
-    aiMode: res.aiMode,
+    aiMode: summary.aiMode,
   };
 }
 
@@ -452,28 +693,28 @@ function describeFinqlResult(p: Record<string, unknown>): string {
     const maxAto = Math.max(0, ...accounts.map((a) => a.ato_risk_score ?? 0));
     const debt = sum(accounts.map((a) => a.paylater_active_debt_vnd ?? 0));
     const ids = accounts.map((a) => a.account_id).join(', ');
-    const owner = cluster.matchedCifIds.length > 0 ? cluster.matchedCifIds.join(', ') : '(không có CIF khớp)';
-    return `Cụm định danh ${owner} gồm ${accounts.length} ví${ids ? ` (${ids})` : ''}; điểm rủi ro ATO cao nhất ${maxAto}/100${debt > 0 ? `; dư nợ Ví Trả Sau ${vnd(debt)}` : ''}.`;
+    const owner = cluster.matchedCifIds.length > 0 ? cluster.matchedCifIds.join(', ') : '(không có mã khách khớp)';
+    return `Nhóm ví của khách ${owner} gồm ${accounts.length} ví${ids ? ` (${ids})` : ''}; điểm nguy cơ chiếm đoạt tài khoản cao nhất ${maxAto}/100${debt > 0 ? `; dư nợ Ví Trả Sau ${vnd(debt)}` : ''}.`;
   }
   const recon = asReconcile(p);
   if (recon) {
     if (recon.reconciliationStatus === 'NOT_FOUND_IN_LEDGER') {
-      return `Mã ${recon.txn_id} không có trên Sổ cái (NOT_FOUND_IN_LEDGER), dấu hiệu Fake Bill.`;
+      return `Mã ${recon.txn_id} không có trong sổ cái, đây là dấu hiệu của bill giả mạo.`;
     }
     const r = recon.record;
-    return `Giao dịch ${r.txn_id} (${vnd(r.amount_vnd)}) đối soát 3 bên: FOUND, Wallet=${r.wallet_ledger_status}, NAPAS=${r.bank_switch_status}, Merchant=${r.merchant_ack_status}.`;
+    return `Giao dịch ${r.txn_id} (${vnd(r.amount_vnd)}) đã được đối chiếu 3 bên: ${describeReconcileState(r)}.`;
   }
   const graph = asMoneyTrail(p);
   if (graph) {
     const flagged = graph.flaggedAccountIds;
-    return `Truy vết dòng tiền từ ví ${graph.rootAccountId}: ${graph.edges.length} giao dịch chuyển tiền, ${flagged.length} ví nguy cơ cao${flagged.length > 0 ? ` (${flagged.join(', ')})` : ''}.`;
+    return `Dòng tiền truy vết từ ví ${graph.rootAccountId}: ${graph.edges.length} giao dịch chuyển tiền, ${flagged.length} ví nguy cơ cao${flagged.length > 0 ? ` (${flagged.join(', ')})` : ''}.`;
   }
   const audit = asEstateAudit(p);
   if (audit) {
     const open = openObligations(audit);
-    return `Hồ sơ thừa kế (ngày hiệu lực ${viDate(audit.effectiveDate)}): Ví ${vnd(audit.walletBalanceVnd)}, Túi Thần Tài ${vnd(audit.savingsBalanceVnd)}, ${open.length} nghĩa vụ còn hiệu lực (tổng ${vnd(sum(open.map((o) => o.amount_vnd)))}), ${audit.postDateTransactions.length} giao dịch phát sinh sau ngày mất.`;
+    return `Hồ sơ thừa kế (ngày mất ${viDate(audit.effectiveDate)}): Ví ${vnd(audit.walletBalanceVnd)}, Túi Thần Tài ${vnd(audit.savingsBalanceVnd)}, ${open.length} nghĩa vụ còn hiệu lực (tổng ${vnd(sum(open.map((o) => o.amount_vnd)))}), ${audit.postDateTransactions.length} giao dịch phát sinh sau ngày mất.`;
   }
-  return 'Truy vấn FinQL chưa trả về dữ liệu để trả lời câu hỏi này; vui lòng kiểm tra trạng thái task trong Task Trace.';
+  return 'Việc tra cứu chưa trả về dữ liệu để trả lời câu hỏi này; vui lòng kiểm tra trạng thái trong Tasks & Audit log.';
 }
 
 /** Cap on the model-written part of a Copilot answer (the source line is added after it). */
@@ -495,7 +736,9 @@ export interface GroundedCopilotAnswer {
 }
 
 function sourceLine(citedTaskIds: readonly string[]): string {
-  return citedTaskIds.length > 0 ? `\n\nNguồn: FinQL task ${citedTaskIds.join(', ')}` : '';
+  return citedTaskIds.length > 0
+    ? `\n\nNguồn: kết quả tra cứu ${citedTaskIds.join(', ')} (xem trong Tasks & Audit log)`
+    : '';
 }
 
 /** Copilot user message: the typed question and the masked FinQL result as two tagged data blocks. */
@@ -564,7 +807,7 @@ const FAMILY_NEXT_STEPS: readonly string[] = [
   'Niêm yết thông báo thừa kế tại UBND cấp xã tối thiểu 15 ngày theo Điều 59 Luật Công chứng 2024.',
   'Công chứng Văn bản thỏa thuận phân chia di sản, ghi rõ tỷ lệ hưởng của từng người thừa kế (tổng đúng 100%).',
   'Chủ động đóng hoặc hủy các dịch vụ liên kết tại đối tác (ngân hàng, Apple, Google...) nếu Quý gia đình không muốn tiếp tục.',
-  'Mang Văn bản công chứng và giấy tờ tùy thân của người thừa kế đến quầy để hoàn tất Pha 2.',
+  'Mang Văn bản công chứng và giấy tờ tùy thân của người thừa kế đến quầy để hoàn tất thủ tục chi trả thừa kế.',
 ];
 
 function deterministicFamilyBody(hasAutoDebits: boolean): string {
@@ -616,7 +859,7 @@ export async function synthesizeFamilyCondolenceDraft(
   const context = buildFamilyDraftContext(audit);
 
   // Instructions live in the FAMILY_DRAFT system prompt; the user message carries data only.
-  const prompt = redactLongDigitRuns(promptBlock('du_lieu', `Dữ liệu đã che PII: ${JSON.stringify(context)}`));
+  const prompt = redactLongDigitRuns(promptBlock('du_lieu', `Dữ liệu đã che thông tin cá nhân: ${JSON.stringify(context)}`));
 
   const res = await aiRouter.synthesizeText(prompt, {
     system: systemPromptFor('FAMILY_DRAFT'),

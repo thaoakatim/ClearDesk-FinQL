@@ -15,7 +15,7 @@ export const MOCK_HTKH_ESTATE_ADVISORY: HtkhEstateAdvisory = {
     postMortemDrainingDetected: true,
     autoDebitCountPending: 3,
     headline:
-      'Phát hiện giao dịch rút tiền sau ngày mất và 3 lệnh trích nợ tự động đang chờ — đề nghị phong tỏa tài sản ví (Pha 1) ngay.',
+      'Phát hiện giao dịch rút tiền sau ngày mất và 3 lệnh trích nợ tự động đang chờ: đề nghị tạm khóa ví để bảo vệ di sản ngay.',
   },
   assetAndObligationTable: {
     walletBalanceVnd: 18_500_000,
@@ -31,11 +31,11 @@ export const MOCK_HTKH_ESTATE_ADVISORY: HtkhEstateAdvisory = {
   familyCondolenceDraft: {
     greeting: 'Kính gửi Quý gia đình,',
     body:
-      'MoMo xin gửi lời chia buồn sâu sắc tới Quý gia đình. Chúng tôi đã tạm phong tỏa tài sản ví và tạm dừng các lệnh trích nợ tự động để bảo vệ di sản trong thời gian Quý gia đình hoàn tất thủ tục thừa kế.',
+      'MoMo xin gửi lời chia buồn sâu sắc tới Quý gia đình. Chúng tôi đã tạm khóa tài sản ví và tạm dừng các lệnh trích nợ tự động để bảo vệ di sản trong thời gian Quý gia đình hoàn tất thủ tục thừa kế.',
     nextSteps: [
       'Niêm yết thông báo thừa kế tại UBND cấp xã tối thiểu 15 ngày theo quy định.',
       'Công chứng Văn bản thỏa thuận phân chia di sản, ghi rõ tỷ lệ hưởng của từng người thừa kế (tổng 100%).',
-      'Mang Văn bản công chứng và giấy tờ tùy thân của người thừa kế đến quầy để hoàn tất Pha 2.',
+      'Mang Văn bản công chứng và giấy tờ tùy thân của người thừa kế đến quầy để hoàn tất thủ tục chi trả thừa kế.',
     ],
     aiMode: 'fallback',
   },
@@ -51,20 +51,25 @@ export const MOCK_TICKETS: TicketListItem[] = [
     playbook_type: 'PLAYBOOK_1_CONSOLIDATION',
     status: 'WAITING_HUMAN',
     subject_ref_id: 'CIF-1001',
-    title: 'Trùng định danh CMND 9 số ↔ CCCD 12 số & Đổi SĐT mất SIM',
+    title: 'Khách có hai ví cùng chủ, cần hợp nhất và gắn số điện thoại mới',
     description:
-      'Khách hàng Nguyễn Minh Anh tạo Ví B bằng CCCD 12 số (SĐT tạm), trùng định danh với Ví A (CMND 9 số, SĐT cũ đã thu hồi SIM).',
+      'Khách hàng Nguyễn Minh Anh tạo ví mới bằng CCCD 12 số (số điện thoại tạm), trùng chủ với ví cũ (CMND 9 số, số điện thoại cũ đã bị thu hồi SIM).',
     decision_brief_json: {
       summary:
-        'Phát hiện cụm 2 tài khoản thuộc cùng Master CIF-1001. Ví cũ không có dư nợ Ví Trả Sau hay lệnh rút Túi Thần Tài; điểm rủi ro ATO thấp (14/100). Đủ điều kiện Soft-Consolidation 2 Pha.',
+        'Hai ví thuộc cùng một khách (CIF-1001). Ví cũ không còn dư nợ Ví Trả Sau hay lệnh rút Túi Thần Tài, điểm nguy cơ chiếm đoạt tài khoản thấp (14/100). Đủ điều kiện hợp nhất ví.',
       keyFindings: [
-        'Khớp mờ CMND 9 số (024***881) và CCCD 12 số (079***512) qua FinQL FUZZY.',
-        'Ví cũ có 2.450.000đ khả dụng, 0đ dư nợ Ví Trả Sau, 1 Bank Token sẽ hủy khi hợp nhất.',
-        'Cần tạm dừng ở PENDING_PHONE_BINDING để khách tự xác thực SĐT chính chủ mới.',
+        'Số CMND 9 số (024***881) và CCCD 12 số (079***512) khớp nhau theo cách so sánh gần đúng.',
+        'Ví cũ có 2.450.000đ khả dụng, không còn dư nợ Ví Trả Sau và có 1 liên kết ngân hàng sẽ được hủy khi hợp nhất.',
+        'Sau khi hợp nhất, hệ thống chờ khách tự xác thực số điện thoại chính chủ mới.',
       ],
-      recommendedAction: 'Duyệt Saga 2 Pha (Soft-Consolidation + Customer Handoff)',
+      recommendedAction:
+        'Ký duyệt để hệ thống chuyển số dư sang ví mới, hủy liên kết ngân hàng cũ rồi gửi khách liên kết để gắn số điện thoại mới.',
       customerDraftMessage:
-        'Chào bạn, yêu cầu hợp nhất ví đã được kiểm tra hợp lệ. Vui lòng mở liên kết bảo mật để gắn SĐT chính chủ mới bằng OTP + Face/NFC.',
+        'Chào bạn, yêu cầu hợp nhất ví của bạn đã được kiểm tra và hợp lệ. Vui lòng mở liên kết bảo mật để gắn số điện thoại chính chủ mới: nhập mã OTP và xác thực khuôn mặt.',
+      reassurance: {
+        text: 'Chào bạn, yêu cầu hợp nhất ví của bạn đã được kiểm tra và hợp lệ. Sau khi được duyệt, bạn sẽ nhận một liên kết bảo mật để gắn số điện thoại chính chủ mới: nhập mã OTP và xác thực khuôn mặt. Liên kết có hiệu lực 30 phút. Bạn tuyệt đối không chia sẻ mã OTP cho bất kỳ ai.',
+        aiMode: 'bedrock',
+      },
       citedTaskIds: ['TASK-MOCK-01'],
       aiMode: 'bedrock',
     },
@@ -79,17 +84,27 @@ export const MOCK_TICKETS: TicketListItem[] = [
     playbook_type: 'PLAYBOOK_3_SCAM_FREEZE',
     status: 'WAITING_HUMAN',
     subject_ref_id: 'ACC-VICTIM-301',
-    title: 'Khẩn cấp: Báo mất 45.000.000đ qua đường dây 3-hop',
+    title: 'Khách báo mất 45.000.000đ qua 3 ví',
     description:
       'Nạn nhân gọi tổng đài báo vừa lộ OTP và chuyển nhầm 45.000.000đ trong 8 phút qua.',
     decision_brief_json: {
       summary:
-        'Đồ thị dòng tiền FinQL 3 tầng phát hiện 45.000.000đ phân tán qua ví trung gian F1 và 2 ví F2 có risk_score > 85.',
+        'Dòng tiền 45.000.000đ được chuyển qua 3 tầng ví trong vài phút: một ví trung gian nhận trước, rồi tách sang 2 ví nhận có điểm nguy cơ cao hơn 85/100.',
       keyFindings: [
-        'F1-MULE-01 nhận 45.000.000đ lúc 09:04, tách 25tr + 20tr sang F2 sau 90 giây.',
-        '2 ví đích F2 dùng chung thiết bị rủi ro cao (target_risk_score = 92).',
+        'Ví trung gian nhận 45.000.000đ lúc 09:04, sau 90 giây tách thành 25.000.000đ và 20.000.000đ sang 2 ví khác.',
+        '2 ví nhận cuối dùng chung một thiết bị có nguy cơ cao (điểm nguy cơ 92/100).',
       ],
-      recommendedAction: 'Kích hoạt Saga EMERGENCY_FREEZE đồng loạt các ví đích',
+      recommendedAction: 'Khóa chiều tiền ra của các ví nhận tiền lừa đảo (cần Risk Ops Hội sở ký duyệt).',
+      customerDraftMessage:
+        'Chào bạn, MoMo rất tiếc về sự việc bạn gặp phải và đã tiếp nhận báo cáo của bạn. Chúng tôi đang truy vết dòng tiền và đề xuất khóa các ví nhận tiền để chặn tiền chuyển đi tiếp. Hiện chưa thể cam kết thu hồi được toàn bộ số tiền, nhưng MoMo sẽ cố gắng hết sức và báo kết quả cho bạn ngay khi có. Bạn tuyệt đối không cung cấp mã OTP hay mật khẩu cho bất kỳ ai, kể cả người xưng là nhân viên MoMo.',
+      explanation: {
+        text: 'Tiền từ ví của khách đã được chuyển qua nhiều ví liên tiếp trong 15 phút gần nhất, và 3 ví nhận bị đánh dấu nguy cơ cao (dùng chung thiết bị, điểm nguy cơ cao nhất 92/100). Cách chuyển này thường gặp khi kẻ lừa đảo đang tẩu tán tiền. Hệ thống đề xuất khóa chiều tiền ra của các ví nhận để tiền không chảy đi tiếp; ví của khách không bị khóa. Việc khóa chỉ được thực hiện sau khi Risk Ops Hội sở ký duyệt.',
+        aiMode: 'bedrock',
+      },
+      reassurance: {
+        text: 'Chào bạn, MoMo rất tiếc về sự việc bạn gặp phải và đã tiếp nhận báo cáo của bạn. Chúng tôi đang truy vết dòng tiền và đề xuất khóa các ví nhận tiền để chặn tiền chuyển đi tiếp. Hiện chưa thể cam kết thu hồi được toàn bộ số tiền, nhưng MoMo sẽ cố gắng hết sức và báo kết quả cho bạn ngay khi có. Bạn tuyệt đối không cung cấp mã OTP hay mật khẩu cho bất kỳ ai, kể cả người xưng là nhân viên MoMo.',
+        aiMode: 'bedrock',
+      },
       citedTaskIds: ['TASK-MOCK-02'],
       aiMode: 'bedrock',
     },
@@ -104,17 +119,17 @@ export const MOCK_TICKETS: TicketListItem[] = [
     playbook_type: 'PLAYBOOK_2_RECONCILE',
     status: 'WAITING_HUMAN',
     subject_ref_id: 'TXN-FAKE-999999',
-    title: 'Khiếu nại ảnh Bill chuyển khoản 500.000đ tại Quán Phở 24',
+    title: 'Chủ quán nghi ảnh chuyển khoản 500.000đ là giả',
     description:
-      'Chủ quán nghi ngờ khách đưa ảnh bill giả 500.000đ nhưng chưa thấy tiền về ví.',
+      'Chủ quán Phở 24 nghi ngờ khách đưa ảnh bill giả 500.000đ nhưng chưa thấy tiền về ví.',
     decision_brief_json: {
       summary:
-        'Hybrid Forensics 2 lớp kết luận 100% FAKE BILL: Vision OCR đọc mã TXN-FAKE-999999 và FinQL RECONCILE xác nhận NOT_FOUND_IN_LEDGER.',
+        'Kết luận: bill giả mạo. Ảnh bill ghi mã TXN-FAKE-999999 nhưng mã này không có trong sổ cái, nên không có giao dịch thật nào để gạch nợ hay hoàn tiền.',
       keyFindings: [
-        'Lớp 1 Vision OCR trích xuất TXN-FAKE-999999 / 500.000đ, phát hiện font số lệch nhẹ.',
-        'Lớp 2 FinQL RECONCILE TXN trả trạng thái NOT_FOUND_IN_LEDGER trên Core Ledger & NAPAS Switch.',
+        'Quét OCR ảnh bill đọc được mã TXN-FAKE-999999 và số tiền 500.000đ; phần chữ số trên ảnh có dấu hiệu bị chỉnh sửa nhẹ.',
+        'Đối chiếu sổ cái, ngân hàng và cửa hàng: mã giao dịch này không có trong sổ cái.',
       ],
-      recommendedAction: 'Gửi cảnh báo Fake Bill kèm bằng chứng Sổ cái cho Chủ quán',
+      recommendedAction: 'Ký duyệt để gửi cảnh báo bill giả mạo kèm bằng chứng sổ cái cho chủ quán.',
       citedTaskIds: ['TASK-MOCK-03', 'TASK-MOCK-04'],
       aiMode: 'bedrock',
     },
@@ -129,9 +144,9 @@ export const MOCK_TICKETS: TicketListItem[] = [
     playbook_type: 'PLAYBOOK_4_ESTATE',
     status: 'WAITING_HUMAN',
     subject_ref_id: 'CIF-ESTATE-001',
-    title: 'Thừa kế Tài sản Ví — Giấy chứng tử & 4 nhóm nghĩa vụ MoMo',
+    title: 'Gia đình nộp giấy chứng tử, cần tạm khóa ví để bảo vệ di sản',
     description:
-      'Thân nhân nộp Giấy chứng tử của chủ ví để yêu cầu phong tỏa tài sản ví (Pha 1) và kiểm kê 4 nhóm nghĩa vụ MoMo trước khi phân chia thừa kế (Pha 2).',
+      'Thân nhân nộp giấy chứng tử của chủ ví để yêu cầu tạm khóa tài sản ví và kiểm kê 4 nhóm nghĩa vụ MoMo trước khi phân chia thừa kế.',
     decision_brief_json: null,
     created_at: '2026-11-27T09:15:00.000Z',
   },
@@ -277,14 +292,15 @@ const MOCK_PB4_RUN_DETAIL: RunDetailResponse = {
     allowedToExecute: true,
     blockers: [],
     deterministicRules: [
-      'POST_MORTEM_DRAINING_ALERT: 2 giao dịch phát sinh sau ngày mất 18/11/2026, tổng rút 15.059.000đ.',
-      'Mở Run con Playbook 3 để truy vết dòng tiền rút sau ngày mất và đề xuất khóa ví đích.',
+      'Phát hiện 2 giao dịch phát sinh sau ngày mất 18/11/2026, tổng tiền rút 15.059.000đ.',
+      'Hệ thống mở sẵn ticket chuyển cấp để truy vết dòng tiền rút sau ngày mất và đề xuất khóa ví nhận.',
     ],
-    recommendedAction: 'Duyệt Phase 1 và mở Run con Playbook 3 truy vết dòng tiền rút sau ngày mất',
+    recommendedAction:
+      'Ký duyệt tạm khóa ví để bảo vệ di sản và mở ticket chặn tiền lừa đảo để truy vết dòng tiền rút sau ngày mất.',
     escalation: {
       targetPlaybook: 'PLAYBOOK_3_SCAM_FREEZE',
       trigger: 'POST_MORTEM_DRAINING_ALERT',
-      reason: 'POST_MORTEM_DRAINING_ALERT: 2 giao dịch phát sinh sau ngày mất 18/11/2026, tổng rút 15.059.000đ.',
+      reason: 'Phát hiện 2 giao dịch phát sinh sau ngày mất 18/11/2026, tổng tiền rút 15.059.000đ.',
       suspiciousTxnIds: ['LED-EST-POST-1119', 'LED-EST-DRAIN-1120'],
       totalOutflowVnd: 15_059_000,
     },
@@ -555,10 +571,12 @@ export const MOCK_RUN_DETAILS: Record<string, RunDetailResponse> = {
       allowedToExecute: true,
       blockers: [],
       deterministicRules: [
-        'Chuyển 2.450.000đ qua bút toán INTERNAL_CONSOLIDATION_TRANSFER (không xóa ví cũ)',
-        'Hủy 1 Bank Token cũ, yêu cầu liên kết lại trên ví đích',
+        'Không còn dư nợ Ví Trả Sau và không có lệnh rút Túi Thần Tài đang chờ nên có thể hợp nhất.',
+        'Chuyển 2.450.000đ từ ví cũ sang ví mới bằng bút toán nội bộ, rồi đóng ví cũ (không xóa dữ liệu).',
+        'Hủy 1 liên kết ngân hàng cũ; khách cần liên kết lại ngân hàng trên ví mới.',
       ],
-      recommendedAction: 'Chờ CSKH duyệt để chạy Pha 1 và gửi link Customer Handoff',
+      recommendedAction:
+        'Ký duyệt để hệ thống chuyển số dư sang ví mới, hủy liên kết ngân hàng cũ rồi gửi khách liên kết để gắn số điện thoại mới.',
       atoRiskScore: 14,
     },
     viewerRole: 'CSKH_TIER1',

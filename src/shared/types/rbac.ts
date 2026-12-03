@@ -40,7 +40,12 @@ export const RBAC_PII_POLICY: Record<ActorRole, PiiMaskConfig> = {
   },
 };
 
+/**
+ * Names of the two staff roles as the staff UI shows them (plan 05, section 2): `title` is the role name and `badge`
+ * the one-line hint of what the role may see. Keep them equal to ROLE_NAMES and ROLE_HINTS in
+ * src/client/lib/copy/terms.ts; tests/client-navigation.test.ts checks that they match.
+ */
 export const ROLE_LABELS: Record<StaffRole, { title: string; badge: string }> = {
-  CSKH_TIER1: { title: 'CSKH Tier 1', badge: 'Masked PII' },
-  RISK_OPS_TIER2: { title: 'Risk Ops Tier 2', badge: 'Audited Full PII' },
+  CSKH_TIER1: { title: 'HTKH tuyến dưới', badge: 'Xem thông tin đã che' },
+  RISK_OPS_TIER2: { title: 'Risk Ops Hội sở', badge: 'Xem đầy đủ, có ghi Audit log' },
 };

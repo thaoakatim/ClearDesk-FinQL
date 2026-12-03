@@ -1,6 +1,7 @@
 import type {
   ActorSwitchResponse,
   ApproveRunRequest,
+  AuditVerifyResponse,
   ApproveRunResponse,
   CopilotChatAcceptedResponse,
   CustomerHandoff,
@@ -9,6 +10,8 @@ import type {
   HandoffCheckPhoneResponse,
   HandoffVerifyRequest,
   ListTicketsResponse,
+  OpenEstatePhase2Response,
+  RerunEvidenceResponse,
   RunDetailResponse,
   ScenarioId,
   Task,
@@ -177,6 +180,18 @@ export const apiClient = {
     return request(`/runs/${seg(runId)}/escalate-scam`, { method: 'POST', body: payload, personaId });
   },
 
+  /** Opens (or returns) the payout run of an estate ticket whose first step finished. 409 ERR_ESTATE_PHASE1_NOT_COMPLETED otherwise. */
+  openEstatePhase2(runId: string, personaId: string): Promise<OpenEstatePhase2Response> {
+    return request(`/runs/${seg(runId)}/estate-phase2`, { method: 'POST', personaId });
+  },
+  /** Runs the failed evidence query of a run again. 409 ERR_EVIDENCE_PRESENT / ERR_EVIDENCE_QUERY_NOT_FAILED / ERR_RUN_NOT_RERUNNABLE. */
+  rerunEvidence(runId: string, personaId: string): Promise<RerunEvidenceResponse> {
+    return request(`/runs/${seg(runId)}/rerun-evidence`, { method: 'POST', personaId });
+  },
+  /** The server recomputes the audit hash chain of this session. */
+  verifyAudit(personaId: string): Promise<AuditVerifyResponse> {
+    return request('/audit/verify', { personaId });
+  },
   /** H14-e: must carry the OUTGOING persona; the body names the incoming one. */
   actorSwitch(runId: string, toPersonaId: string, fromPersonaId: string): Promise<ActorSwitchResponse> {
     return request(`/runs/${seg(runId)}/actor-switch`, {

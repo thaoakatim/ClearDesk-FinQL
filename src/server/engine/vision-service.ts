@@ -103,7 +103,7 @@ function requireRun(db: Database.Database, sessionId: string, runId: string): Ru
 
 function assertRunNotBusy(run: Run): void {
   if (run.status === 'EXECUTING_SAGA') {
-    throw new VisionError(409, 'ERR_RUN_BUSY', 'Run đang thực thi Saga — vui lòng chờ Saga hoàn tất rồi thử lại.', {
+    throw new VisionError(409, 'ERR_RUN_BUSY', 'Hệ thống đang thực hiện các bước của ticket này. Vui lòng chờ xong rồi thử lại.', {
       status: run.status,
     });
   }
@@ -112,7 +112,7 @@ function assertRunNotBusy(run: Run): void {
 function assertTargetFitsPlaybook(run: Run, target: VisionTarget): void {
   const allowed = TARGETS_BY_PLAYBOOK[run.playbook_type];
   if (!allowed.includes(target)) {
-    throw new VisionError(409, 'ERR_VISION_PLAYBOOK_MISMATCH', 'Loại chứng từ OCR này không áp dụng cho Playbook của run.', {
+    throw new VisionError(409, 'ERR_VISION_PLAYBOOK_MISMATCH', 'Loại giấy tờ quét OCR này không dùng cho loại ticket đang mở.', {
       playbook: run.playbook_type,
       target,
       allowedTargets: [...allowed],

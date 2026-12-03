@@ -34,7 +34,8 @@ describe('H8 — 2-tier AI rate limit behind Caddy (trust proxy) and capacity ca
 
     // Without `trust proxy` both judges would share Caddy's address and be blocked together.
     expect((await injectFrom('sess-rl-ip-other', '198.51.100.21')).status).toBe(201);
-  });
+    // 251 requests one after another: 1.6 s alone, but over the default 5 s when the whole suite runs in parallel.
+  }, 30_000);
 
   it('expired buckets are swept so the maps do not grow forever', () => {
     expect(rateLimitBucketCounts().sessions).toBeGreaterThan(0);

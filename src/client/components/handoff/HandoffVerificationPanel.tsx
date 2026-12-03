@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { HandoffCheckPhoneResponse, HandoffStatus } from '@shared/types';
 import { CheckCircle2, Clock, Fingerprint, KeyRound, Loader2, ShieldAlert, ShieldX, Smartphone } from 'lucide-react';
 import { ErrorNotice } from '@client/components/common/ErrorNotice';
 import { SkeletonCard } from '@client/components/common/Skeleton';
+import { Button, Pill } from '@client/components/ui';
 import { apiClient, type HandoffPublicView } from '@client/lib/api-client';
 import { isTransportError, notifyApiError, toApiError, type ApiError } from '@client/lib/api-error';
+import { cx } from '@client/lib/cx';
 import { formatCountdown } from '@client/lib/format';
 
 interface HandoffVerificationPanelProps {
@@ -36,13 +38,35 @@ const FINAL_STATES: Record<Exclude<HandoffStatus, 'PENDING'>, { title: string; t
   CANCELLED: { title: 'Liên kết đã bị hủy', text: 'Yêu cầu này không còn hiệu lực.', tone: 'bad' },
 };
 
+const INPUT_CLASS =
+  'h-11 w-full rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted transition-momo focus:border-momo-pink-plus2 focus:outline-none';
+
 /** G1: the demo checks OTP 123456 + a checkbox only; no real biometric SDK is integrated. */
 function DemoSimulationTag() {
+  return <Pill tone="info">Face/NFC — GIẢ LẬP DEMO</Pill>;
+}
+
+type StepState = 'todo' | 'done' | 'locked';
+
+/** Numbered step marker: pink when pending, green with a check when the step's input is ready. */
+function StepBadge({ index, state }: { index: number; state: StepState }) {
   return (
-    <span className="inline-flex items-center rounded border border-amber-500/70 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">
-      Face/NFC — GIẢ LẬP DEMO
+    <span
+      aria-hidden="true"
+      className={cx(
+        'flex size-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold',
+        state === 'done' && 'border-success-border bg-success-bg text-success-text',
+        state === 'todo' && 'border-momo-pink-minus1 bg-momo-pink-minus2 text-momo-pink-plus2',
+        state === 'locked' && 'border-line bg-canvas text-ink-disabled',
+      )}
+    >
+      {state === 'done' ? <CheckCircle2 className="size-3.5" /> : index}
     </span>
   );
+}
+
+function StepSection({ children, className }: { children: ReactNode; className?: string }) {
+  return <section className={cx('space-y-2 rounded-card border border-line bg-surface p-3.5 shadow-card', className)}>{children}</section>;
 }
 
 /**
@@ -131,51 +155,61 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
   }
 
   const finalState = handoff.status === 'PENDING' ? null : FINAL_STATES[handoff.status];
+  const phoneState: StepState = phoneValid && phoneCheck?.available ? 'done' : 'todo';
+  const otpState: StepState = otpCode.trim().length >= 4 ? 'done' : 'todo';
+  const biometricState: StepState = biometricMatch ? 'done' : 'todo';
 
   return (
-    <div className="space-y-4 text-xs">
-      <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-3 space-y-1.5">
+    <div className="space-y-3 text-[13px] text-ink">
+      <div className="space-y-1.5 rounded-card border border-line bg-subtle p-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 font-semibold text-slate-100">
-            <Smartphone className="h-4 w-4 text-pink-300" />
+          <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+            <Smartphone className="size-4 text-momo-pink-plus2" />
             Ví cần gắn SĐT chính chủ
           </span>
           {handoff.status === 'PENDING' && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono tabular-nums ${
-                expired ? 'bg-rose-950 text-rose-300' : 'bg-pink-950/60 text-pink-200'
-              }`}
+            <Pill
+              tone={expired ? 'danger' : 'brand'}
+              size="md"
+              icon={<Clock className="size-3" />}
+              aria-label="Thời gian còn lại"
+              className="font-mono tabular-nums"
             >
-              <Clock className="h-3 w-3" />
               {expired ? 'Hết hạn' : formatCountdown(handoff.expires_at, now)}
-            </span>
+            </Pill>
           )}
         </div>
-        <div className="font-mono text-[11px] text-slate-300">
-          {handoff.target_account_id} <span className="text-slate-500">(hợp nhất từ {handoff.source_account_id})</span>
+        <div className="font-mono text-[12px] text-ink-secondary">
+          {handoff.target_account_id} <span className="text-ink-muted">(hợp nhất từ {handoff.source_account_id})</span>
         </div>
-        <div className="text-[10px] text-slate-500">Mã yêu cầu: {handoff.handoff_id}</div>
+        <div className="font-mono text-[11px] text-ink-muted">Mã yêu cầu: {handoff.handoff_id}</div>
       </div>
 
       {finalState ? (
         <div
           role="status"
-          className={`rounded-xl border p-4 space-y-1.5 ${
-            finalState.tone === 'ok' ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-100' : 'border-rose-700/60 bg-rose-950/30 text-rose-100'
-          }`}
+          className={cx(
+            'space-y-1.5 rounded-card border p-4',
+            finalState.tone === 'ok'
+              ? 'border-success-border bg-success-bg text-success-text'
+              : 'border-danger-border bg-danger-bg text-danger-text',
+          )}
         >
           <div className="flex items-center gap-1.5 text-sm font-semibold">
-            {finalState.tone === 'ok' ? <CheckCircle2 className="h-4 w-4" /> : <ShieldX className="h-4 w-4" />}
+            {finalState.tone === 'ok' ? <CheckCircle2 className="size-4" /> : <ShieldX className="size-4" />}
             {finalState.title}
           </div>
-          <p>{finalState.text}</p>
+          <p className="text-[13px] leading-relaxed">{finalState.text}</p>
         </div>
       ) : (
         <>
-          <div className="space-y-1.5">
-            <label htmlFor={`handoff-phone-${handoff.handoff_id}`} className="block font-medium text-slate-300">
-              Số điện thoại chính chủ mới
-            </label>
+          <StepSection>
+            <div className="flex items-center gap-2">
+              <StepBadge index={1} state={phoneState} />
+              <label htmlFor={`handoff-phone-${handoff.handoff_id}`} className="block text-[13px] font-semibold text-ink">
+                Số điện thoại chính chủ mới
+              </label>
+            </div>
             <div className="flex gap-2">
               <input
                 id={`handoff-phone-${handoff.handoff_id}`}
@@ -186,29 +220,35 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
                   setPhone(e.target.value.replace(/[^\d]/g, ''));
                   setPhoneCheck(null);
                 }}
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:outline-none focus:border-pink-500"
+                className={cx(INPUT_CLASS, 'flex-1 font-mono tabular-nums')}
               />
-              <button
-                type="button"
+              <Button
+                variant="secondary-brand"
+                size="lg"
                 disabled={busy !== null || !phoneValid}
+                loading={busy === 'check'}
                 onClick={() => void handleCheckPhone()}
-                className="rounded-lg border border-slate-600 px-2.5 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-50"
               >
-                {busy === 'check' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Kiểm tra trùng'}
-              </button>
+                Kiểm tra trùng
+              </Button>
             </div>
-            {!phoneValid && <div className="text-[11px] text-amber-300">Số điện thoại gồm 9–15 chữ số.</div>}
+            {!phoneValid && <div className="text-[12px] text-warning-text">Số điện thoại gồm 9–15 chữ số.</div>}
             {phoneCheck && (
-              <div className={phoneCheck.available ? 'text-emerald-300' : 'text-rose-300'}>{phoneCheck.message}</div>
+              <div className={cx('text-[12px] font-medium', phoneCheck.available ? 'text-success-text' : 'text-danger-text')}>
+                {phoneCheck.message}
+              </div>
             )}
-          </div>
+          </StepSection>
 
-          <div className="space-y-1.5">
+          <StepSection>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor={`handoff-otp-${handoff.handoff_id}`} className="flex items-center gap-1.5 font-medium text-slate-300">
-                <KeyRound className="h-3.5 w-3.5 text-pink-300" />
-                Mã OTP SMS (Demo: 123456)
-              </label>
+              <div className="flex items-center gap-2">
+                <StepBadge index={2} state={otpState} />
+                <label htmlFor={`handoff-otp-${handoff.handoff_id}`} className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                  <KeyRound className="size-3.5 text-momo-pink-plus2" />
+                  Mã OTP SMS (Demo: 123456)
+                </label>
+              </div>
               <DemoSimulationTag />
             </div>
             <input
@@ -218,44 +258,54 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
               autoComplete="one-time-code"
               maxLength={8}
               onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, ''))}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono tracking-[0.3em] text-white focus:outline-none focus:border-pink-500"
+              className={cx(INPUT_CLASS, 'font-mono tracking-[0.3em] tabular-nums')}
             />
-          </div>
+          </StepSection>
 
-          <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-1.5">
+          <StepSection>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-200">
-                <input type="checkbox" checked={biometricMatch} onChange={(e) => setBiometricMatch(e.target.checked)} />
-                <Fingerprint className="h-3.5 w-3.5 text-pink-300" />
-                Khuôn mặt / NFC CCCD khớp
-              </label>
+              <div className="flex items-center gap-2">
+                <StepBadge index={3} state={biometricState} />
+                <label className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-ink">
+                  <input
+                    type="checkbox"
+                    checked={biometricMatch}
+                    onChange={(e) => setBiometricMatch(e.target.checked)}
+                    className="size-4 accent-momo-pink-plus2"
+                  />
+                  <Fingerprint className="size-3.5 text-momo-pink-plus2" />
+                  Khuôn mặt / NFC CCCD khớp
+                </label>
+              </div>
               <DemoSimulationTag />
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[12px] leading-relaxed text-ink-muted">
               Bản demo chỉ kiểm tra OTP 123456 và ô đánh dấu này; không tích hợp SDK sinh trắc học thật. Bỏ đánh dấu để thử
               trường hợp sai khuôn mặt (sai 3 lần sẽ khóa liên kết).
             </p>
-          </div>
+          </StepSection>
 
           {actionError && <ErrorNotice error={actionError} />}
 
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
+          <div className="flex flex-col gap-2 pt-1">
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
               disabled={busy !== null || expired || !phoneValid || otpCode.trim().length < 4}
+              loading={busy === 'verify'}
               onClick={() => void handleVerify()}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              className="whitespace-normal text-center"
             >
-              {busy === 'verify' && <Loader2 className="h-4 w-4 animate-spin" />}
               Xác thực kép &amp; kích hoạt ví (Resume Saga Pha 2)
-            </button>
+            </Button>
             <button
               type="button"
               disabled={busy !== null}
               onClick={() => void handleExpireNow()}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-600/60 bg-amber-950/30 py-2 text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
+              className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-[13px] font-semibold text-warning-text transition-momo hover:border-[#FEC84B] hover:bg-[#FEF0C7] hover:text-[#93370D] active:bg-[#FEDF89] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {busy === 'expire' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clock className="h-3.5 w-3.5" />}
+              {busy === 'expire' ? <Loader2 className="size-3.5 animate-spin" /> : <Clock className="size-3.5" />}
               Mô phỏng hết hạn TTL (Expire Now → Rollback)
             </button>
           </div>
@@ -263,8 +313,8 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
       )}
 
       {handoff.failed_attempts > 0 && handoff.status === 'PENDING' && (
-        <div className="flex items-center gap-1.5 text-[11px] text-amber-300">
-          <ShieldAlert className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-1.5 text-[12px] font-medium text-warning-text">
+          <ShieldAlert className="size-3.5" />
           Đã xác thực sai {handoff.failed_attempts}/3 lần.
         </div>
       )}

@@ -24,7 +24,7 @@ export function buildBalanceConfirmation(
     obligationGroups: summarizeObligationGroups(audit.obligations),
     projectedNetEstateVnd: plan.netPayoutVnd,
     accountStatus: 'FROZEN_ESTATE_HOLD',
-    note: 'Tài sản ví được tạm giữ để bảo vệ di sản; chỉ chi trả cho người thừa kế hợp pháp sau Pha 2.',
+    note: 'Tài sản ví được tạm giữ để bảo vệ di sản; chỉ chi trả cho người thừa kế hợp pháp sau khi hoàn tất thủ tục chi trả thừa kế.',
     issuedAt,
   };
 }
@@ -70,7 +70,11 @@ export function buildSettlementNotice(input: {
     heirs: evidence.heirs.map((h, i) => ({ fullName: h.fullName, sharePercent: h.sharePercent, payoutVnd: payouts[i] })),
     noticeStartDate: evidence.noticeStartDate,
     notarizedDate: evidence.notarizedDate,
-    legalBasis: ['Điều 59 Luật Công chứng 2024', 'Điều 615 BLDS 2015', 'Điều 650–651 BLDS 2015'],
+    legalBasis: [
+      'Điều 59 Luật Công chứng 2024',
+      'Điều 615 Bộ luật Dân sự 2015',
+      'Điều 650–651 Bộ luật Dân sự 2015',
+    ],
     issuedAt: input.issuedAt,
   };
 }

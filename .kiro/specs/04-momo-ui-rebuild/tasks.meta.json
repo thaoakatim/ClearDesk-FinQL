@@ -1,0 +1,411 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Define design tokens in `src/client/styles/index.css` and `index.html`": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225684957
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225707983
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225884478
+      }
+    ],
+    "1.2 Build shared UI primitives in `src/client/components/ui/`": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685029
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225899580
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226263936
+      }
+    ],
+    "2.1 Navigation context, step lists and `deriveInitialStep`": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685165
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226273629
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228502234
+      }
+    ],
+    "2.2 Wizard guard and action hooks": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685234
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228535708
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229130617
+      }
+    ],
+    "3.1 Restyle shared and static case cards": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685300
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226273736
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228502415
+      }
+    ],
+    "3.2 Restyle OCR and estate sub-cards": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685365
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226273961
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228502520
+      }
+    ],
+    "3.3 Restyle the Copilot / FinQL / Tasks & Audit pane and add the quick buttons": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685431
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226274455
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228503042
+      }
+    ],
+    "3.4 Restyle the Customer Handoff modal, panel and public page": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685493
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226275113
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228503811
+      }
+    ],
+    "3.5 Add PB1, PB2 and PB3 step panels": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685609
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228536478
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229131172
+      }
+    ],
+    "3.6 Complete PB4 panels (Batch 5B)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685668
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796228536967
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229131930
+      }
+    ],
+    "4.1 App shell, bottom navigation and layout restyle": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685735
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229143434
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229551597
+      }
+    ],
+    "4.2 Wizard frame": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685801
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229147007
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229552201
+      }
+    ],
+    "5.1 Home hub (`Trang chủ`)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685866
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229559677
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230295056
+      }
+    ],
+    "5.2 FinQL Chat and profile tabs": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685930
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229560545
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230295221
+      }
+    ],
+    "6.1 Playbook 1 steps (4)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225685995
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230329293
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231045903
+      }
+    ],
+    "6.2 Playbook 2 steps (3)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225686060
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230329483
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231046144
+      }
+    ],
+    "6.3 Playbook 3 steps (3)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225686130
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230330125
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231046267
+      }
+    ],
+    "6.4 Playbook 4 steps (4)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225686198
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230330630
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231046354
+      }
+    ],
+    "7.1 Remove the superseded UI": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225686259
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231064311
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231441564
+      }
+    ],
+    "7.2 Full gate and smoke test": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225686326
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231442030
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231765906
+      }
+    ],
+    "7.3 Update `docs/task_list.md`": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796225686392
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231766503
+      },
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796232269987
+      }
+    ],
+    "1. Foundation: MoMo 2.0 tokens and UI primitives": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796226264012
+      }
+    ],
+    "2. Navigation and wizard contracts": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229130705
+      }
+    ],
+    "3. Restyle inner cards and add step panels (keep exports, props and data flow)": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229132042
+      }
+    ],
+    "4. Outer shell and wizard frame": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796229552347
+      }
+    ],
+    "5. Hub tabs": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796230295293
+      }
+    ],
+    "6. Wizard content per playbook": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796231046431
+      }
+    ],
+    "7. Cleanup, verification and documentation": [
+      {
+        "executionId": "24ff6291-7292-476d-9460-0da11e38c81c",
+        "chatSessionId": "sess_db027bef-ee07-4769-a730-cdcd4b7ad07a",
+        "timestamp": 1796232270067
+      }
+    ]
+  }
+}

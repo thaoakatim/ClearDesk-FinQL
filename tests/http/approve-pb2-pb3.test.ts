@@ -36,7 +36,9 @@ describe('H2 — Playbook 2 Saga over HTTP', () => {
     const detail = await runDetail(sid, runId);
     const confirmed = detail.auditLogs.find((a) => a.action === 'FAKE_BILL_CONFIRMED');
     expect(confirmed?.detail_json).toMatchObject({ txn_id: 'TXN-FAKE-999999', core_writes: 0 });
-    expect(String(confirmed?.detail_json.merchant_warning_draft)).toContain('NOT_FOUND_IN_LEDGER');
+    // The warning goes to a shop owner: plain words, no status code.
+    expect(String(confirmed?.detail_json.merchant_warning_draft)).toContain('không có trong sổ cái');
+    expect(String(confirmed?.detail_json.merchant_warning_draft)).not.toContain('NOT_FOUND_IN_LEDGER');
     expect(detail.ticket.status).toBe('RESOLVED');
   });
 

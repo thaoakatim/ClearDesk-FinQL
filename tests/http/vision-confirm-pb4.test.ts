@@ -88,7 +88,7 @@ describe('O4/O5 — PB4 notarized agreement → Phase 2 policy', () => {
   it('notarized-estate-sample confirmed by Tier 1 (masked CCCDs sent back) → Phase 2: Tier 1 submits, Tier 2 settles', async () => {
     const sid = newSession('pb4-ocr-settle');
     const { runId, ticketId } = await inject(sid, 'estate-phase2-notarized-settle');
-    expect((await waitForDecisionBrief(sid, ticketId))?.summary).toContain('Pha 1');
+    expect((await waitForDecisionBrief(sid, ticketId))?.summary).toContain('Tạm khóa ví để bảo vệ di sản');
     const read = await analyzeSample(sid, runId, 'notarized-estate-sample');
     expect(notarized(read).heirs.map((h) => h.nationalId)).toEqual(['079******201', '079******202']);
 
@@ -96,8 +96,8 @@ describe('O4/O5 — PB4 notarized agreement → Phase 2 policy', () => {
     const confirmed = await confirmOk(sid, runId, read.taskId, read.fields);
     expect(confirmed.followUpTaskId).toBeNull();
     // Same AUDIT evidence, new Phase 2 policy: the ticket brief is re-synthesized.
-    const phase2Brief = await waitForDecisionBrief(sid, ticketId, (b) => b.summary.startsWith('Pha 2'));
-    expect(phase2Brief?.summary).toContain('Pha 2 Tất toán di sản đủ điều kiện');
+    const phase2Brief = await waitForDecisionBrief(sid, ticketId, (b) => b.summary.startsWith('Đủ điều kiện chi trả thừa kế'));
+    expect(phase2Brief?.summary).toContain('Đủ điều kiện chi trả thừa kế');
     const stored = JSON.parse(taskRow(sid, read.taskId).result_payload!) as {
       confirmedEvidence: { noticeStartDate: string; notarizedDate: string; heirs: Array<{ nationalId: string }> };
     };
