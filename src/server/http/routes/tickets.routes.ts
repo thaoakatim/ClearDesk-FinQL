@@ -1,14 +1,23 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { EscalateScamResponse, ListTicketsResponse, RunDetailResponse } from '@shared/types';
+import type {
+  ChildRunSummary,
+  EscalateScamResponse,
+  ListTicketsResponse,
+  OpenEstatePhase2Response,
+  RerunEvidenceResponse,
+  Run,
+  RunDetailResponse,
+} from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
-import { can, PERMISSION_MATRIX } from '@shared/permissions';
+import { aiDeadline, SPEC_AI_BUDGET_MS } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
 import { listAuditLogsByRun } from '@server/db/repositories/audit.repo';
 import { listOutboxByRun } from '@server/db/repositories/outbox.repo';
 import {
+  findRetryRun,
   getHandoffByRun,
   getRun,
   getTicket,
@@ -23,18 +32,35 @@ import {
 } from '@server/db/repositories/workflow.repo';
 import { approveRun } from '@server/engine/approval-service';
 import { latestEstateAdvisory } from '@server/engine/decision-brief';
+import { ensureEstatePhase2Run } from '@server/engine/estate-phase2-service';
 import { ensureScamEscalation } from '@server/engine/escalation-service';
+import { canRerunEvidence, rerunEvidenceQuery } from '@server/engine/rerun-service';
 import { evaluateRunPolicy } from '@server/engine/run-context';
 import { listVisionResults } from '@server/engine/vision-results';
 import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
-import { WorkflowError } from '@server/engine/workflow-error';
+import { assertCan } from '@server/engine/workflow-error';
 import { applyRbacPiiMask } from '@server/finql/pii-masker';
-import { serializeTaskForActor } from '../middleware/mask-serializer';
+import { auditUnmaskedRunView, auditUnmaskedSseDelivery, serializeTaskForActor } from '../middleware/mask-serializer';
 import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
 export const ticketsRoutes = Router();
+
+// Tier 2 streams carry unmasked frames: audit them like GET /runs/:id reads (PII_UNMASKED_VIEW, source SSE).
+sseHub.setUnmaskedDeliveryAuditor((delivery) => auditUnmaskedSseDelivery(getDb(), delivery));
+
+function retrySummary(run: Run | null): ChildRunSummary | null {
+  return run
+    ? {
+        run_id: run.run_id,
+        playbook_type: run.playbook_type,
+        status: run.status,
+        trigger_source: run.trigger_source,
+        created_at: run.created_at,
+      }
+    : null;
+}
 
 const CreateTicketSchema = z.object({
   playbook_type: z.enum([
@@ -72,6 +98,7 @@ ticketsRoutes.get('/tickets', (req, res) => {
 ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'CREATE_TICKET');
     const input = CreateTicketSchema.parse(req.body);
     const db = getDb();
     const now = new Date().toISOString();
@@ -82,6 +109,7 @@ ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
 
     const generated = await generateFinqlSpecFromNaturalLanguage(
       `${input.playbook_type} ${input.subject_ref_id} ${input.description}`,
+      { deadlineAt: aiDeadline(SPEC_AI_BUDGET_MS) },
     );
     const compiled = compileSpecToFinQL(generated.spec);
 
@@ -148,6 +176,11 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
 
   const maskedTasks = rawTasks.map((t) => serializeTaskForActor(db, t, sReq.actorRole, sReq.actorId));
   const handoff = getHandoffByRun(db, sReq.demoSessionId, run.run_id);
+  const outbox = listOutboxByRun(db, sReq.demoSessionId, run.run_id);
+  // Tier 2 sees unmasked run-level data too (Handoff phone, Outbox documents): audit it like task reads.
+  const audited = { sessionId: sReq.demoSessionId, runId: run.run_id, actorRole: sReq.actorRole, actorId: sReq.actorId };
+  auditUnmaskedRunView(db, { ...audited, source: 'CUSTOMER_HANDOFF', raw: handoff });
+  auditUnmaskedRunView(db, { ...audited, source: 'OUTBOX', raw: outbox });
 
   const payload: RunDetailResponse = {
     ticket,
@@ -161,7 +194,9 @@ ticketsRoutes.get('/runs/:runId', (req, res) => {
     policyEvaluation: policy,
     viewerRole: sReq.actorRole,
     childRuns: listChildRuns(db, sReq.demoSessionId, run.run_id),
-    outbox: applyRbacPiiMask(listOutboxByRun(db, sReq.demoSessionId, run.run_id), sReq.actorRole),
+    retryRun: retrySummary(findRetryRun(db, sReq.demoSessionId, run.run_id)),
+    evidenceRerunAvailable: canRerunEvidence(run, rawTasks),
+    outbox: applyRbacPiiMask(outbox, sReq.actorRole),
     // Stored results only (H5 / O2): GET never calls a model.
     estateAdvisory:
       run.playbook_type === 'PLAYBOOK_4_ESTATE' ? applyRbacPiiMask(latestEstateAdvisory(rawTasks), sReq.actorRole) : null,
@@ -180,7 +215,7 @@ ticketsRoutes.get('/runs/:runId/stream', (req, res) => {
   res.flushHeaders();
 
   res.write(': connected\n\n');
-  const unsubscribe = sseHub.subscribe(res, sReq.demoSessionId, req.params.runId, sReq.actorRole);
+  const unsubscribe = sseHub.subscribe(res, sReq.demoSessionId, String(req.params.runId), sReq.actorRole, sReq.actorId);
 
   req.on('close', () => {
     unsubscribe();
@@ -203,16 +238,61 @@ ticketsRoutes.post('/runs/:runId/approve', async (req, res, next) => {
   }
 });
 
+/** PB4: opens the linked Phase 2 run (notarized agreement → Tier 1 submit → Tier 2 sign) after Phase 1 completed. */
+ticketsRoutes.post('/runs/:runId/estate-phase2', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'OPEN_ESTATE_PHASE2');
+
+    const db = getDb();
+    const phase2 = ensureEstatePhase2Run(db, {
+      sessionId: sReq.demoSessionId,
+      parentRunId: req.params.runId,
+      initiatedRole: sReq.actorRole,
+      actorId: sReq.actorId,
+    });
+    if (phase2.created && phase2.auditTaskId) {
+      await runTaskNow(db, sReq.demoSessionId, phase2.auditTaskId);
+    }
+
+    const body: OpenEstatePhase2Response = {
+      parentRunId: phase2.parentRunId,
+      childRunId: phase2.childRunId,
+      auditTaskId: phase2.auditTaskId,
+      deduplicated: !phase2.created,
+    };
+    res.status(phase2.created ? 201 : 200).json(body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** The run's evidence query dead-lettered (all retries failed): queue it again and wait ≤ 3s for it. */
+ticketsRoutes.post('/runs/:runId/rerun-evidence', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'RERUN_EVIDENCE_QUERY');
+    const db = getDb();
+    const runId = String(req.params.runId);
+    const { taskId } = rerunEvidenceQuery(db, {
+      sessionId: sReq.demoSessionId,
+      runId,
+      actorId: sReq.actorId,
+      role: sReq.actorRole,
+    });
+    const task = await runTaskNow(db, sReq.demoSessionId, taskId);
+    const body: RerunEvidenceResponse = { runId, taskId, taskStatus: task?.status ?? 'QUEUED' };
+    res.status(201).json(body);
+  } catch (err) {
+    next(err);
+  }
+});
+
 ticketsRoutes.post('/runs/:runId/escalate-scam', async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
     EscalateSchema.parse(req.body ?? {});
-    if (!can(sReq.actorRole, 'ESCALATE_TO_PB3')) {
-      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.ESCALATE_TO_PB3.deniedReason, {
-        action: 'ESCALATE_TO_PB3',
-        role: sReq.actorRole,
-      });
-    }
+    assertCan(sReq.actorRole, 'ESCALATE_TO_PB3');
 
     const db = getDb();
     const escalation = ensureScamEscalation(db, {

@@ -3,23 +3,44 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { CopilotChatAcceptedResponse } from '@shared/types';
 import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
+import { aiDeadline } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
-import { can, PERMISSION_MATRIX } from '@shared/permissions';
+import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { getRun, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
+import { publishAudit } from '@server/engine/run-events';
 import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
-import { WorkflowError } from '@server/engine/workflow-error';
+import { assertCan } from '@server/engine/workflow-error';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
-import { aiRateLimiter } from '../middleware/rate-limiter';
+import { aiRateLimiter, finqlConsoleRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
 export const copilotRoutes = Router();
+
+/** actor id on the COPILOT_OUT_OF_SCOPE audit row. */
+const COPILOT_AGENT_ID = 'agent-1-copilot';
+/** Spec generation + synthesis of one chat answer, every provider included. */
+export const COPILOT_AI_BUDGET_MS = 25_000;
 
 const ChatSchema = z.object({
   runId: z.string().min(1),
   message: z.string().min(1).max(1000),
 });
+
+/** Vietnamese, user-facing reason for a Copilot query that did not run. No query text or PII. */
+function copilotFailureMessage(errorCode: string): string {
+  switch (errorCode) {
+    case 'ERR_FINQL_OUT_OF_TICKET_SCOPE':
+      return 'Truy vấn nằm ngoài phạm vi ticket (Nghị định 13/2023/NĐ-CP) nên đã bị chặn trước khi đọc dữ liệu. Cảnh báo SOC đã được ghi nhận.';
+    case 'ERR_FINQL_MUTATION_FORBIDDEN':
+      return 'FinQL chỉ cho phép đọc dữ liệu; câu lệnh ghi/xóa đã bị chặn.';
+    case 'ERR_TASK_NOT_FINISHED':
+      return 'Truy vấn chưa hoàn tất trong thời gian chờ. Vui lòng thử lại sau ít giây.';
+    default:
+      return `Không thể thực thi truy vấn (${errorCode}). Vui lòng kiểm tra lại câu hỏi hoặc thử lại.`;
+  }
+}
 
 const FinqlExecuteSchema = z.object({
   runId: z.string().min(1),
@@ -29,6 +50,7 @@ const FinqlExecuteSchema = z.object({
 copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'USE_COPILOT');
     const body = ChatSchema.parse(req.body);
     const db = getDb();
     const runRow = getRun(db, sReq.demoSessionId, body.runId);
@@ -47,6 +69,8 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
     };
     res.status(202).json(ack);
 
+    // One AI budget for the whole answer (spec generation + synthesis).
+    const deadlineAt = aiDeadline(COPILOT_AI_BUDGET_MS);
     void (async () => {
       try {
         sseHub.publish(sReq.demoSessionId, body.runId, {
@@ -64,7 +88,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
         const prompt = ticketRow
           ? `${body.message}\n[Ticket context: ${runRow.playbook_type} ${ticketRow.subject_ref_id}]`
           : body.message;
-        const generated = await generateFinqlSpecFromNaturalLanguage(prompt);
+        const generated = await generateFinqlSpecFromNaturalLanguage(prompt, { deadlineAt });
 
         insertTask(db, {
           sessionId: sReq.demoSessionId,
@@ -94,6 +118,23 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
         // H6: only this request's own task, never the oldest task of another session.
         const targetTask = await runTaskNow(db, sReq.demoSessionId, taskId);
 
+        // A query that did not succeed has no data to ground an answer on. Say so, with the reason,
+        // instead of answering from `{}` and reporting COMPLETED.
+        if (!targetTask || targetTask.status !== 'SUCCEEDED') {
+          const errorCode = targetTask?.error_code ?? 'ERR_TASK_NOT_FINISHED';
+          sseHub.publish(sReq.demoSessionId, body.runId, {
+            type: 'copilot.progress',
+            payload: {
+              runId: body.runId,
+              taskId,
+              stage: 'FAILED',
+              message: copilotFailureMessage(errorCode),
+              errorCode,
+            },
+          });
+          return;
+        }
+
         sseHub.publish(sReq.demoSessionId, body.runId, {
           type: 'copilot.progress',
           payload: {
@@ -104,11 +145,36 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
           },
         });
 
+        const citedTaskIds = [targetTask.task_id];
         const grounded = await answerGroundedCopilotQuestion({
           question: body.message,
-          rawFinqlResult: targetTask?.result_payload ?? {},
-          citedTaskIds: targetTask ? [targetTask.task_id] : [taskId],
+          rawFinqlResult: targetTask.result_payload ?? {},
+          citedTaskIds,
+          deadlineAt,
         });
+
+        if (grounded.outOfScope) {
+          // SOC trail of refused questions. audit_logs is readable by Tier 1: never the question text.
+          try {
+            const audit = appendAuditLog(db, {
+              sessionId: sReq.demoSessionId,
+              runId: body.runId,
+              taskId,
+              actorType: 'AGENT_1',
+              actorId: COPILOT_AGENT_ID,
+              action: 'COPILOT_OUT_OF_SCOPE',
+              detail: {
+                ai_mode: grounded.aiMode,
+                detected_by: grounded.detectedBy,
+                requested_by: sReq.actorId,
+                requested_by_role: sReq.actorRole,
+              },
+            });
+            publishAudit(sReq.demoSessionId, body.runId, audit);
+          } catch (auditErr) {
+            console.error(`[Copilot] COPILOT_OUT_OF_SCOPE audit failed on run ${body.runId} task ${taskId}:`, auditErr);
+          }
+        }
 
         sseHub.publish(sReq.demoSessionId, body.runId, {
           type: 'copilot.progress',
@@ -116,10 +182,10 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             runId: body.runId,
             taskId,
             stage: 'COMPLETED',
-            message: 'Đã soạn xong câu trả lời.',
+            message: grounded.outOfScope ? 'Câu hỏi nằm ngoài phạm vi hỗ trợ.' : 'Hoàn tất tổng hợp câu trả lời.',
             answer: grounded.answer,
-            citedTaskIds: targetTask ? [targetTask.task_id] : [taskId],
             aiMode: grounded.aiMode,
+            ...(grounded.outOfScope ? { outOfScope: true } : { citedTaskIds }),
           },
         });
       } catch (err) {
@@ -144,16 +210,11 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
   }
 });
 
-copilotRoutes.post('/finql/execute', async (req, res, next) => {
+copilotRoutes.post('/finql/execute', finqlConsoleRateLimiter, async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
     const body = FinqlExecuteSchema.parse(req.body);
-    if (!can(sReq.actorRole, 'RUN_FINQL_CONSOLE')) {
-      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.RUN_FINQL_CONSOLE.deniedReason, {
-        action: 'RUN_FINQL_CONSOLE',
-        role: sReq.actorRole,
-      });
-    }
+    assertCan(sReq.actorRole, 'RUN_FINQL_CONSOLE');
     const db = getDb();
     const runRow = getRun(db, sReq.demoSessionId, body.runId);
 

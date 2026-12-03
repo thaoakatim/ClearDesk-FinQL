@@ -1,14 +1,25 @@
 {$APP_DOMAIN} {
-    encode gzip zstd
-
-    reverse_proxy app:3000 {
-        flush_interval -1
-        header_up X-Real-IP {remote_host}
-    }
-
     header {
         X-Frame-Options "DENY"
         X-Content-Type-Options "nosniff"
         Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    # Server-Sent Events: never compressed (gzip/zstd buffer the stream), flushed immediately.
+    @sse path /api/runs/*/stream
+    handle @sse {
+        reverse_proxy app:3000 {
+            flush_interval -1
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    handle {
+        encode gzip zstd
+
+        reverse_proxy app:3000 {
+            flush_interval -1
+            header_up X-Real-IP {remote_host}
+        }
     }
 }

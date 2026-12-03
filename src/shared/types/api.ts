@@ -12,6 +12,7 @@ import type {
   RunStatus,
   SagaStep,
   Task,
+  TaskStatus,
   Ticket,
   TicketChannel,
   TicketSeverity,
@@ -85,6 +86,16 @@ export interface EscalateScamRequest {
   idempotencyKey: string;
 }
 
+/** POST /api/runs/:runId/estate-phase2 (no body). 201 when created, 200 when the parent already had its Phase 2 run. */
+export interface OpenEstatePhase2Response {
+  parentRunId: string;
+  /** PB4 child run (`trigger_source = ESTATE_PHASE2`, `parent_run_id = parentRunId`). */
+  childRunId: string;
+  /** AUDIT ESTATE_CLAIM task queued on the child run (evidence for the Phase 2 policy). */
+  auditTaskId: string | null;
+  deduplicated: boolean;
+}
+
 export interface EscalateScamResponse {
   parentRunId: string;
   escalatedRunId: string;
@@ -101,6 +112,20 @@ export interface ChildRunSummary {
   status: RunStatus;
   trigger_source: string;
   created_at: string;
+}
+
+/** POST /api/runs/:runId/rerun-evidence (no body, 201): the run's failed evidence query, queued again. */
+export interface RerunEvidenceResponse {
+  runId: string;
+  taskId: string;
+  /** Status of the new task after the route waited for it (≤ 3s). */
+  taskStatus: TaskStatus;
+}
+
+/** GET /api/audit/verify: the session's audit hash chain recomputed on the server. */
+export interface AuditVerifyResponse {
+  valid: boolean;
+  count: number;
 }
 
 export interface HandoffCheckPhoneRequest {
@@ -141,6 +166,10 @@ export interface RunDetailResponse {
   estateAdvisory?: HtkhEstateAdvisory | null;
   /** OCR results of this run, oldest first, masked for the viewer role (O2–O6). */
   visionResults?: VisionResult[];
+  /** ROLLED_BACK run: the retry run opened for the same ticket (`retry_of_run_id` = this run). */
+  retryRun?: ChildRunSummary | null;
+  /** True when the evidence query dead-lettered and POST /runs/:id/rerun-evidence would queue it again. */
+  evidenceRerunAvailable?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -309,6 +338,16 @@ export type SseEvent =
         answer?: string;
         citedTaskIds?: string[];
         aiMode?: AiMode;
+        /**
+         * Set on `FAILED` when the cause is known (e.g. `ERR_FINQL_OUT_OF_TICKET_SCOPE`,
+         * `ERR_FINQL_MUTATION_FORBIDDEN`, `ERR_TASK_NOT_FINISHED`). Optional: older clients ignore it.
+         */
+        errorCode?: string;
+        /**
+         * Set to true on `COMPLETED` when Copilot refused an out-of-scope question; `answer` is then a
+         * fixed notice with no citation. Optional: older clients ignore it.
+         */
+        outOfScope?: boolean;
       };
     }
   | { type: 'run.updated'; payload: Run }

@@ -124,6 +124,13 @@ export interface Ticket {
   created_at: string;
 }
 
+/**
+ * `trigger_source` of the PB4 child run that carries Phase 2 (notarized agreement, Tier 1 submission,
+ * Tier 2 signature) of an estate whose Phase 1 run is already COMPLETED. Created by
+ * POST /api/runs/:parentRunId/estate-phase2.
+ */
+export const ESTATE_PHASE2_TRIGGER = 'ESTATE_PHASE2';
+
 export interface Run {
   run_id: string;
   session_id: string;
@@ -137,6 +144,11 @@ export interface Run {
   initiated_role: ActorRole;
   status: RunStatus;
   parent_run_id: string | null;
+  /**
+   * Set on a retry run: the ROLLED_BACK run it replaces (same ticket, playbook, parent and trigger).
+   * A retry is a new attempt, not a child: it owns the ticket exactly like the run it replaces.
+   */
+  retry_of_run_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -163,6 +175,8 @@ export interface Task {
   max_retries: number;
   lease_owner: string | null;
   lease_expires_at: string | null;
+  /** Retry backoff: not claimed before this instant (null = claimable now). Optional for older fixtures. */
+  next_attempt_at?: string | null;
   latency_ms: number | null;
   created_at: string;
   started_at: string | null;
@@ -266,10 +280,14 @@ export interface AuditLog {
 export type EstatePolicyCode =
   | 'ERR_LEGAL_NOTICE_UNDER_15D' // Điều 59 Luật Công chứng 2024
   | 'ERR_LEGAL_SHARE_MISMATCH' // Điều 650–651 BLDS 2015
-  | 'ERR_PENDING_DISPUTE_HOLD'; // Group 4 dispute still open
+  | 'ERR_PENDING_DISPUTE_HOLD' // Group 4 dispute still open
+  | 'ERR_OCR_NOT_CONFIRMED'; // Phase 2 run opened, notarized agreement not yet confirmed by staff
 
-/** Machine code behind a blocker: the PB4 legal codes, or PB1 when the two wallets of a consolidation cannot be told apart. */
-export type PolicyErrorCode = EstatePolicyCode | 'ERR_CONSOLIDATION_PLAN_UNRESOLVED';
+/** PB1 Policy-as-Code codes. */
+export type Pb1PolicyCode = 'ERR_IDENTITY_MATCH_BELOW_75'; // personal-identity match must be > 75%
+
+/** PB1 consolidation needs a personal-identity match strictly above this percentage. */
+export const IDENTITY_MATCH_MIN_EXCLUSIVE = 75;
 
 /** Non-blocking policy findings: PB4 dispute hold, PB2 bill amount that differs from the ledger (O3). */
 export type PolicyWarningCode = EstatePolicyCode | 'AMOUNT_MISMATCH';
@@ -308,11 +326,10 @@ export interface PolicyEvaluationResult {
   deterministicRules: string[];
   recommendedAction: string;
   atoRiskScore?: number;
-  /**
-   * Machine-readable codes for `blockers` (same order), set by the PB4 Phase 2 legal checks and by the PB1 plan
-   * check. The code is shown next to its sentence, never inside it: every blocker is a plain sentence.
-   */
-  errorCodes?: PolicyErrorCode[];
+  /** PB4 / PB1: machine-readable codes for `blockers` (same order). */
+  errorCodes?: Array<EstatePolicyCode | Pb1PolicyCode>;
+  /** PB1: personal-identity match of the cluster, 0–100 (must be > 75 to consolidate). */
+  identityMatchScore?: number;
   /** PB4: non-blocking findings such as ERR_PENDING_DISPUTE_HOLD. */
   warnings?: PolicyWarning[];
   /** PB4 Phase 1: set when POST_MORTEM_DRAINING_ALERT recommends a PB3 child run. */

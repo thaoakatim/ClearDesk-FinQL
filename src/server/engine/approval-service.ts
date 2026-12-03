@@ -29,7 +29,7 @@ import {
   updateTicketStatusForRun,
 } from '@server/db/repositories/workflow.repo';
 import { deriveConsolidationPlan, type ConsolidationPlan } from './policy-engine';
-import { evaluateRunPolicy, latestEvidenceTask, type RunPolicyView } from './run-context';
+import { evaluateRunPolicy, latestEvidenceTask, runOwnsTicket, type RunPolicyView } from './run-context';
 import { publishAudit, publishRunUpdated } from './run-events';
 import {
   buildSagaPlan,
@@ -153,6 +153,8 @@ function planDecision(run: Run, view: RunPolicyView, decision: Decision, submiss
 
 /** `simulateFaultAtStep` of the 1-click scenario that created the run (`trigger_source = SCENARIO:<id>`). */
 function scenarioFaultStep(run: Run): number | undefined {
+  // The demo fault shows the rollback once; the retry run after it must be able to succeed.
+  if (run.retry_of_run_id !== null) return undefined;
   const match = /^SCENARIO:(.+)$/.exec(run.trigger_source);
   if (!match) return undefined;
   const scenarios: Record<string, ScenarioDefinition | undefined> = SCENARIO_DEFINITIONS;
@@ -214,6 +216,34 @@ async function resolveEstateAccount(db: Database.Database, sessionId: string, ru
   return { ok: true, accountId: scope.accountIds[0] };
 }
 
+/**
+ * A repeated approve returns the first approval (and, for PB1, the plaintext Handoff token), so it is
+ * a read of that decision: only the role that made it may replay it. Checked before anything is
+ * returned, so a different role cannot use a replay to bypass `can()`.
+ */
+function assertReplayAllowed(db: Database.Database, actor: StaffActor, run: Run, prior: Approval): void {
+  // The original role may always see its own decision again (even if the phase moved on since).
+  if (actor.role === prior.approver_role) return;
+
+  // Any other role must hold the permission the decision needed (e.g. Tier 2 may replay a Tier 1 PB2 approval).
+  let action: PermissionAction | null = null;
+  try {
+    const view = evaluateRunPolicy(run, listTasks(db, actor.sessionId, { runId: run.run_id }));
+    const submission = findApprovalByDecision(db, actor.sessionId, run.run_id, 'SUBMIT_TO_HQ_LEGAL');
+    action = planDecision(run, view, prior.decision, submission).action;
+  } catch {
+    action = null; // the decision no longer maps to an action: fail closed
+  }
+  if (action !== null && can(actor.role, action)) return;
+
+  throw new WorkflowError(
+    403,
+    'ERR_ROLE_FORBIDDEN',
+    action ? PERMISSION_MATRIX[action].deniedReason : 'Quyết định này đã được ghi nhận bởi một vai trò khác.',
+    { role: actor.role, decision: prior.decision, action, reason: 'REPLAY_ROLE_MISMATCH' },
+  );
+}
+
 function replayResponse(db: Database.Database, sessionId: string, run: Run, prior: Approval): ApproveRunResponse {
   const handoff = run.playbook_type === 'PLAYBOOK_1_CONSOLIDATION' ? getHandoffByRun(db, sessionId, run.run_id) : null;
   return {
@@ -252,10 +282,14 @@ function claimDecision(
         { runId: byKey.run_id, decision: byKey.decision },
       );
     }
+    assertReplayAllowed(db, actor, run, byKey);
     return { kind: 'replay', response: replayResponse(db, sessionId, run, byKey) };
   }
   const prior = findApprovalByDecision(db, sessionId, run.run_id, input.decision);
-  if (prior) return { kind: 'replay', response: replayResponse(db, sessionId, run, prior) };
+  if (prior) {
+    assertReplayAllowed(db, actor, run, prior);
+    return { kind: 'replay', response: replayResponse(db, sessionId, run, prior) };
+  }
 
   const view = evaluateRunPolicy(run, listTasks(db, sessionId, { runId }));
   const submission = findApprovalByDecision(db, sessionId, runId, 'SUBMIT_TO_HQ_LEGAL');
@@ -349,8 +383,8 @@ function claimDecision(
     updateRunStatus(db, sessionId, runId, 'EXECUTING_SAGA', now);
   } else if (input.decision === 'REJECTED') {
     updateRunStatus(db, sessionId, runId, 'COMPLETED', now);
-    if (run.parent_run_id === null) updateTicketStatusForRun(db, sessionId, runId, 'RESOLVED');
-  } else if (input.decision === 'ESCALATE_TO_RISK' && run.parent_run_id === null) {
+    if (runOwnsTicket(run)) updateTicketStatusForRun(db, sessionId, runId, 'RESOLVED');
+  } else if (input.decision === 'ESCALATE_TO_RISK' && runOwnsTicket(run)) {
     updateTicketStatusForRun(db, sessionId, runId, 'ESCALATED');
   }
 
@@ -388,6 +422,22 @@ async function executeSaga(
       });
       return {};
   }
+}
+
+/**
+ * Startup recovery: re-runs the approved Saga of an interrupted run from its stored evidence. Every
+ * adapter write is idempotent by a run-scoped key, so effects that already committed are replayed
+ * from `executed_idempotency_keys`, never applied twice.
+ */
+export async function resumeApprovedSaga(
+  db: Database.Database,
+  sessionId: string,
+  run: Run,
+  planId: SagaPlanId,
+): Promise<void> {
+  const view = evaluateRunPolicy(run, listTasks(db, sessionId, { runId: run.run_id }));
+  const estateAccount = run.playbook_type === 'PLAYBOOK_4_ESTATE' ? await resolveEstateAccount(db, sessionId, run) : null;
+  await executeSaga(db, sessionId, run.run_id, buildSagaInput(run, view, planId, estateAccount));
 }
 
 /**

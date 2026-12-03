@@ -201,9 +201,19 @@ export interface IdentityClusterAccount {
   device_fingerprint: string;
   is_recycled_sim: boolean;
   ato_risk_score: number;
+  /**
+   * Biometric template of the account's Master CIF, used only by the PB1 identity-match guardrail.
+   * Redacted for CSKH_TIER1, Customer Handoff and every LLM prompt (Mask-on-Read, Zero-PII-to-LLM).
+   */
+  biometric_template_hash?: string;
 }
 
 export interface IdentityClusterResult {
   matchedCifIds: string[];
   accounts: IdentityClusterAccount[];
+  /**
+   * Explicit 0–100 identity match that replaces the computed score (unit and policy tests).
+   * The Sandbox never sets it.
+   */
+  identityMatchScore?: number;
 }

@@ -116,4 +116,22 @@ describe('H2 — Playbook 3 EMERGENCY_FREEZE over HTTP', () => {
     expect(replay.body.deduplicated).toBe(true);
     expect(countRows("SELECT COUNT(*) AS n FROM executed_idempotency_keys WHERE session_id = ? AND operation = 'EMERGENCY_FREEZE'", sid)).toBe(1);
   });
+
+  it('a replay is not an RBAC bypass: Tier 1 cannot replay (or read) a Tier 2 freeze, by decision or by key', async () => {
+    const sid = newSession('pb3-replay-rbac');
+    const { runId } = await inject(sid, 'scam-3hop');
+    const key = `approve:${runId}:APPROVED`;
+    const first = await approve(sid, runId, 'RISK_OPS_TIER2', { decision: 'APPROVED', idempotencyKey: key });
+    expect(first.status).toBe(200);
+
+    for (const idempotencyKey of [key, `approve:${runId}:other`]) {
+      const replay = await approve(sid, runId, 'CSKH_TIER1', { decision: 'APPROVED', idempotencyKey });
+      expect(replay.status).toBe(403);
+      expect(replay.body.error).toMatchObject({
+        code: 'ERR_ROLE_FORBIDDEN',
+        details: { action: 'APPROVE_PB3_EMERGENCY_FREEZE', role: 'CSKH_TIER1', reason: 'REPLAY_ROLE_MISMATCH' },
+      });
+    }
+    expect(countRows('SELECT COUNT(*) AS n FROM approvals WHERE session_id = ? AND run_id = ?', sid, runId)).toBe(1);
+  });
 });

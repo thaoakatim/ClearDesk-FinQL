@@ -195,6 +195,7 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
       full_name: string;
       national_id_12: string;
       legacy_cmnd_9: string | null;
+      biometric_template_hash: string;
     }>;
 
     const allAccounts = this.db
@@ -280,6 +281,7 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
         device_fingerprint: acc.device_fingerprint,
         is_recycled_sim: Boolean(acc.is_recycled_sim),
         ato_risk_score: acc.ato_risk_score,
+        biometric_template_hash: cif.biometric_template_hash,
       });
     }
 

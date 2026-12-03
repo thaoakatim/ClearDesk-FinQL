@@ -68,6 +68,37 @@ describe('SQLite Composite FKs, Session Isolation & Audit Hash-Chain', () => {
     expect(verification.count).toBe(10);
     db.close();
   });
+
+  it.each([
+    ['actor_id', "'someone-else'"],
+    ['actor_type', "'HUMAN_STAFF'"],
+    ['task_id', "'TSK-MOVED'"],
+    ['audit_id', "'AUD-FORGED'"],
+    ['action', "'STEP_X'"],
+    ['detail_json', `'{"idx":99}'`],
+  ])('editing %s of one row breaks verifyAuditChain', (column, value) => {
+    const db = createTestDb();
+    ensureSession(db, 'sess-tamper', seedSandboxForSession);
+    for (let i = 0; i < 3; i++) {
+      appendAuditLog(db, {
+        sessionId: 'sess-tamper',
+        runId: 'RUN-T',
+        taskId: 'TSK-T',
+        actorType: 'WORKER_FINQL',
+        actorId: 'worker-01',
+        action: `STEP_${i}`,
+        detail: { idx: i },
+      });
+    }
+    expect(verifyAuditChain(db, 'sess-tamper').valid).toBe(true);
+
+    db.prepare(
+      `UPDATE audit_logs SET ${column} = ${value}
+       WHERE rowid = (SELECT rowid FROM audit_logs WHERE session_id = 'sess-tamper' ORDER BY rowid LIMIT 1 OFFSET 1)`,
+    ).run();
+    expect(verifyAuditChain(db, 'sess-tamper')).toEqual({ valid: false, count: 3 });
+    db.close();
+  });
 });
 
 // Inline minimal seed (independent of seed-data.ts): 1 CIF, 1 wallet account, 1 merchant.

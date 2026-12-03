@@ -36,6 +36,8 @@ export interface CopilotFeedItem {
   stage?: string;
   aiMode?: string;
   failed?: boolean;
+  /** Copilot refused the question as out of scope (fixed notice, no citation). */
+  outOfScope?: boolean;
 }
 
 export type TicketsStatus = 'loading' | 'ready' | 'error';
@@ -172,6 +174,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         stage: p.stage,
         aiMode: p.aiMode,
         failed: p.stage === 'FAILED',
+        outOfScope: p.outOfScope === true,
       }),
     }));
   }, []);

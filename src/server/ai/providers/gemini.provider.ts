@@ -1,5 +1,5 @@
 import { GoogleGenAI, type GenerateContentParameters } from '@google/genai';
-import type { IAiProvider } from '../provider';
+import type { IAiProvider, SynthesizeOptions } from '../provider';
 
 /** Hard per-call limit (AGENTS.md §3.D); the router then moves on to the next provider. */
 const GEMINI_TIMEOUT_MS = 15_000;
@@ -19,7 +19,11 @@ export class GeminiAiProvider implements IAiProvider {
    * One generateContent call with the 15s limit. The timer is always cleared once the call settles,
    * and on timeout the request is aborted so it does not keep running next to the next provider.
    */
-  private async generate(contents: GenerateContentParameters['contents'], json: boolean): Promise<string | undefined> {
+  private async generate(
+    contents: GenerateContentParameters['contents'],
+    json: boolean,
+    extra: { systemInstruction?: string; temperature?: number } = {},
+  ): Promise<string | undefined> {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -33,7 +37,12 @@ export class GeminiAiProvider implements IAiProvider {
         this.ai.models.generateContent({
           model: this.modelId,
           contents,
-          config: { abortSignal: controller.signal, ...(json ? { responseMimeType: 'application/json' } : {}) },
+          config: {
+            abortSignal: controller.signal,
+            ...(json ? { responseMimeType: 'application/json' } : {}),
+            ...(extra.systemInstruction ? { systemInstruction: extra.systemInstruction } : {}),
+            ...(extra.temperature !== undefined ? { temperature: extra.temperature } : {}),
+          },
         }),
         timeout,
       ]);
@@ -72,7 +81,14 @@ export class GeminiAiProvider implements IAiProvider {
     return JSON.parse(text ?? '{}') as T;
   }
 
-  async synthesizeText(prompt: string): Promise<string> {
-    return ((await this.generate(prompt, false)) ?? '').trim();
+  /**
+   * System blocks go to `config.systemInstruction`, never into `contents`. Same temperature as Bedrock
+   * (0.2). No maxOutputTokens: on gemini-2.5-flash the thinking tokens count against it, so a low
+   * limit can leave the answer empty. A safety-blocked answer has no text and becomes ''.
+   */
+  async synthesizeText(prompt: string, options?: SynthesizeOptions): Promise<string> {
+    const blocks = (options?.system ?? []).filter((text) => text.trim() !== '');
+    const systemInstruction = blocks.length > 0 ? blocks.join('\n\n') : undefined;
+    return ((await this.generate(prompt, false, { systemInstruction, temperature: 0.2 })) ?? '').trim();
   }
 }

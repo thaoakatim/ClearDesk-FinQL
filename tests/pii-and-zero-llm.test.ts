@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '@shared/types';
-import { sanitizePayloadForLlm } from '@server/ai/copilot-agent';
+import { answerGroundedCopilotQuestion, sanitizePayloadForLlm } from '@server/ai/copilot-agent';
+import { aiRouter } from '@server/ai/provider';
 import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { createTestDb } from '@server/db/client';
 import { listAuditLogsByRun } from '@server/db/repositories/audit.repo';
@@ -86,5 +87,30 @@ describe('Mask-on-Read & Zero-PII-to-LLM Guards', () => {
     expect(sanitized.national_id).toBe('079******512');
     expect(sanitized.phone).toBe('090****456');
     expect(applyRbacPiiMask(raw, 'CUSTOMER_HANDOFF').device_fingerprint).toBe('REDACTED');
+  });
+
+  it('redacts biometric_template_hash for Tier 1 and the Handoff, keeps it for audited Tier 2, and never sends it to an LLM', async () => {
+    const cluster = {
+      matchedCifIds: ['CIF-1001'],
+      accounts: [{ account_id: 'ACC-OLD-A', cif_id: 'CIF-1001', national_id: '079201004512', biometric_template_hash: 'bio_hash_1001' }],
+    };
+
+    expect(applyRbacPiiMask(cluster, 'CSKH_TIER1').accounts[0].biometric_template_hash).toBe('REDACTED');
+    expect(applyRbacPiiMask(cluster, 'CUSTOMER_HANDOFF').accounts[0].biometric_template_hash).toBe('REDACTED');
+    expect(applyRbacPiiMask(cluster, 'RISK_OPS_TIER2').accounts[0].biometric_template_hash).toBe('bio_hash_1001');
+    expect(sanitizePayloadForLlm(cluster).accounts[0].biometric_template_hash).toBe('REDACTED');
+
+    // The real prompt: the grounded Copilot answer is built from the sanitized context only.
+    const synthesize = vi.spyOn(aiRouter, 'synthesizeText').mockResolvedValue({ data: 'Cụm 1 ví.', aiMode: 'bedrock' });
+    await answerGroundedCopilotQuestion({
+      question: 'Tóm tắt cụm định danh',
+      rawFinqlResult: cluster as unknown as Record<string, unknown>,
+      citedTaskIds: ['TSK-1'],
+    });
+    const prompt = synthesize.mock.calls[0][0];
+    expect(prompt).not.toContain('bio_hash_1001');
+    expect(prompt).not.toContain('079201004512');
+    expect(prompt).toContain('REDACTED');
+    synthesize.mockRestore();
   });
 });

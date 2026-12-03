@@ -1,4 +1,15 @@
-import type { IAiProvider } from '../provider';
+import type { IAiProvider, SynthesizeOptions } from '../provider';
+
+/** Same limit as MAX_SYSTEM_BLOCKS in deploy/lambda-bedrock-proxy/index.mjs. */
+export const MAX_BEDROCK_SYSTEM_BLOCKS = 2;
+
+/** Converse `system` field from the options; undefined when there is no non-empty block. */
+export function toBedrockSystem(options?: SynthesizeOptions): Array<{ text: string }> | undefined {
+  const blocks = (options?.system ?? []).filter((text) => text.trim() !== '');
+  if (blocks.length === 0) return undefined;
+  if (blocks.length > MAX_BEDROCK_SYSTEM_BLOCKS) throw new Error('BEDROCK_TOO_MANY_SYSTEM_BLOCKS');
+  return blocks.map((text) => ({ text }));
+}
 
 interface BedrockConverseProxyResponse {
   output?: {
@@ -128,9 +139,11 @@ export class BedrockAiProvider implements IAiProvider {
     return parseModelJson<T>(text);
   }
 
-  async synthesizeText(prompt: string): Promise<string> {
+  async synthesizeText(prompt: string, options?: SynthesizeOptions): Promise<string> {
+    const system = toBedrockSystem(options);
     const text = await this.invokeConverse({
       modelId: this.modelId,
+      ...(system ? { system } : {}),
       messages: [{ role: 'user', content: [{ text: prompt }] }],
       inferenceConfig: { maxTokens: 600, temperature: 0.2 },
     });

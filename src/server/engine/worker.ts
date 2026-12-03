@@ -15,9 +15,10 @@ import {
 } from './decision-brief';
 import { latestEvidenceTask } from './run-context';
 import { enqueueDecisionSynthesis, onFinqlTaskSucceeded, type FinqlLifecycleResult } from './run-lifecycle';
-import { publishAudit, publishRunUpdated } from './run-events';
-import { compensateSagaFromStep } from './saga-orchestrator';
+import { publishAudit, publishRunUpdated, publishTaskUpdated } from './run-events';
+import { expireDueHandoffs } from './handoff-service';
 import { sseHub } from './sse-hub';
+import { registerTaskRunner } from './task-runner';
 
 type TaskRow = Omit<Task, 'ai_spec_json' | 'input_payload' | 'result_payload'> & {
   ai_spec_json: string | null;
@@ -82,8 +83,10 @@ function claimTask(db: Database.Database, sessionId: string, taskId: string, wor
            lease_owner = ?,
            lease_expires_at = ?,
            attempt_count = attempt_count + 1,
+           next_attempt_at = NULL,
            started_at = COALESCE(started_at, ?)
        WHERE session_id = ? AND task_id = ? AND status = 'QUEUED'
+         AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
          AND (
            depends_on_task_id IS NULL
            OR EXISTS (
@@ -92,28 +95,52 @@ function claimTask(db: Database.Database, sessionId: string, taskId: string, wor
            )
          )`,
     )
-    .run(workerId, new Date(Date.now() + LEASE_MS).toISOString(), nowIso, sessionId, taskId);
+    .run(workerId, new Date(Date.now() + LEASE_MS).toISOString(), nowIso, sessionId, taskId, nowIso);
   if (claimed.changes === 0) return null;
   return db.prepare('SELECT * FROM tasks WHERE task_id = ?').get(taskId) as TaskRow;
 }
 
 /** Background poll: the oldest runnable task of ANY session. Routes must use processTaskById. */
-export async function processNextQueuedTask(db: Database.Database, workerId = 'worker-01'): Promise<boolean> {
-  // Reclaim expired zombie tasks first
+/**
+ * Expired leases (the holder crashed or hung). A worker task is re-queued while it has attempts left,
+ * then dead-lettered. An OCR task is never re-run (the image is not stored): it is dead-lettered with
+ * ERR_VISION_INTERRUPTED and staff simply read the document again.
+ */
+export function reclaimExpiredLeases(db: Database.Database, now = new Date()): void {
+  const nowIso = now.toISOString();
+  db.prepare(
+    `UPDATE tasks
+     SET status = 'DEAD_LETTERED',
+         error_code = 'ERR_VISION_INTERRUPTED',
+         error_message = 'OCR request was interrupted before it finished; read the document again.',
+         lease_owner = NULL,
+         lease_expires_at = NULL,
+         completed_at = ?
+     WHERE task_type = 'VISION_FORENSICS'
+       AND status = 'RUNNING'
+       AND lease_expires_at IS NOT NULL
+       AND lease_expires_at < ?`,
+  ).run(nowIso, nowIso);
   db.prepare(
     `UPDATE tasks
      SET status = CASE WHEN attempt_count < max_retries THEN 'QUEUED' ELSE 'DEAD_LETTERED' END,
          lease_owner = NULL,
          lease_expires_at = NULL
-     WHERE status IN ('VALIDATING', 'RUNNING')
+     WHERE task_type != 'VISION_FORENSICS'
+       AND status IN ('VALIDATING', 'RUNNING')
        AND lease_expires_at IS NOT NULL
        AND lease_expires_at < ?`,
-  ).run(new Date().toISOString());
+  ).run(nowIso);
+}
+
+export async function processNextQueuedTask(db: Database.Database, workerId = 'worker-01'): Promise<boolean> {
+  reclaimExpiredLeases(db);
 
   const candidate = db
     .prepare(
       `SELECT t.session_id, t.task_id FROM tasks t
        WHERE t.status = 'QUEUED'
+         AND (t.next_attempt_at IS NULL OR t.next_attempt_at <= ?)
          AND (
            t.depends_on_task_id IS NULL
            OR EXISTS (
@@ -124,7 +151,7 @@ export async function processNextQueuedTask(db: Database.Database, workerId = 'w
        ORDER BY t.created_at ASC, t.rowid ASC
        LIMIT 1`,
     )
-    .get() as { session_id: string; task_id: string } | undefined;
+    .get(new Date().toISOString()) as { session_id: string; task_id: string } | undefined;
 
   if (!candidate) {
     return false;
@@ -197,6 +224,9 @@ export async function runTaskNow(
   return getTask(db, sessionId, taskId);
 }
 
+// The Saga compensation starts the retry run's evidence query through this hook (see task-runner.ts).
+registerTaskRunner(runTaskNow);
+
 /**
  * The worker executes FINQL_QUERY and COPILOT_SYNTHESIS only. Any other type that reaches QUEUED is
  * rejected (never marked SUCCEEDED without doing anything). VISION_FORENSICS rows are written by the
@@ -213,7 +243,7 @@ async function executeClaimedTask(db: Database.Database, candidate: TaskRow, wor
   }
 }
 
-/** Terminal FAILED_VALIDATION: retrying cannot help. */
+/** Terminal FAILED_VALIDATION: retrying cannot help. Also pushed to the UI as task.updated. */
 function rejectTask(db: Database.Database, task: TaskRow, errorCode: string, errorMessage: string): void {
   console.warn(`[Worker] Task ${task.task_id} (${task.task_type}) rejected: ${errorCode}`);
   db.prepare(
@@ -226,36 +256,59 @@ function rejectTask(db: Database.Database, task: TaskRow, errorCode: string, err
          completed_at = ?
      WHERE task_id = ?`,
   ).run(errorCode, errorMessage, new Date().toISOString(), task.task_id);
+  publishTaskUpdated(db, task.session_id, task.run_id, task.task_id);
 }
 
-/** FinQL validation errors are terminal; anything else is retried, then dead-lettered. */
-function failTask(db: Database.Database, task: TaskRow, err: unknown): void {
+/** First retry waits 1s, then 2s, 4s… (+ up to 250ms jitter so a burst of failures spreads out). */
+const RETRY_BASE_MS = 1_000;
+const RETRY_JITTER_MS = 250;
+
+export function retryDelayMs(attempt: number, random: () => number = Math.random): number {
+  return RETRY_BASE_MS * 2 ** Math.max(0, attempt - 1) + Math.floor(random() * RETRY_JITTER_MS);
+}
+
+/**
+ * FinQL validation errors are terminal; anything else is retried with exponential backoff, then
+ * dead-lettered. Only the lease holder may write the outcome (a reclaimed lease drops it).
+ */
+function failTask(db: Database.Database, task: TaskRow, err: unknown, workerId: string): void {
   const isValidationError = err instanceof FinQLError;
   const errorCode = isValidationError ? err.code : 'ERR_WORKER_EXECUTION';
   const errorMessage = err instanceof Error ? err.message : 'Unknown worker error';
-  const nextStatus = isValidationError
-    ? 'FAILED_VALIDATION'
-    : task.attempt_count + 1 < task.max_retries
-      ? 'RETRYING'
-      : 'DEAD_LETTERED';
+  // claimTask already counted this attempt, so max_retries = 3 means 3 attempts in total.
+  const retry = !isValidationError && task.attempt_count < task.max_retries;
+  const nextStatus = isValidationError ? 'FAILED_VALIDATION' : retry ? 'QUEUED' : 'DEAD_LETTERED';
   if (!isValidationError) {
     console.error(`[Worker] Task ${task.task_id} (${task.task_type}) failed, next status ${nextStatus}:`, err);
   }
 
-  db.prepare(
-    `UPDATE tasks
-     SET status = ?,
-         error_code = ?,
-         error_message = ?,
-         lease_owner = NULL,
-         lease_expires_at = NULL,
-         completed_at = ?
-     WHERE task_id = ?`,
-  ).run(nextStatus, errorCode, errorMessage, new Date().toISOString(), task.task_id);
-
-  if (nextStatus === 'RETRYING') {
-    db.prepare("UPDATE tasks SET status = 'QUEUED' WHERE task_id = ?").run(task.task_id);
+  const now = Date.now();
+  const changes = db
+    .prepare(
+      `UPDATE tasks
+       SET status = ?,
+           error_code = ?,
+           error_message = ?,
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           next_attempt_at = ?,
+           completed_at = ?
+       WHERE task_id = ? AND lease_owner = ? AND status IN ('VALIDATING', 'RUNNING')`,
+    )
+    .run(
+      nextStatus,
+      errorCode,
+      errorMessage,
+      retry ? new Date(now + retryDelayMs(task.attempt_count)).toISOString() : null,
+      retry ? null : new Date(now).toISOString(),
+      task.task_id,
+      workerId,
+    ).changes;
+  if (changes === 0) {
+    console.warn(`[Worker] Task ${task.task_id} is no longer leased by ${workerId}; failure not recorded.`);
+    return;
   }
+  publishTaskUpdated(db, task.session_id, task.run_id, task.task_id);
 }
 
 async function executeFinqlTask(db: Database.Database, candidate: TaskRow, workerId: string): Promise<void> {
@@ -266,8 +319,15 @@ async function executeFinqlTask(db: Database.Database, candidate: TaskRow, worke
   }
 
   const startMs = Date.now();
+  let committed = false;
   try {
-    db.prepare("UPDATE tasks SET status = 'RUNNING' WHERE task_id = ?").run(candidate.task_id);
+    const started = db
+      .prepare("UPDATE tasks SET status = 'RUNNING' WHERE task_id = ? AND status = 'VALIDATING' AND lease_owner = ?")
+      .run(candidate.task_id, workerId).changes;
+    if (started !== 1) {
+      console.warn(`[Worker] Task ${candidate.task_id} is no longer leased by ${workerId}; not executed.`);
+      return;
+    }
     const output = await executeFinQL(
       db,
       {
@@ -283,32 +343,47 @@ async function executeFinqlTask(db: Database.Database, candidate: TaskRow, worke
     const completedAt = new Date().toISOString();
     const latencyMs = Date.now() - startMs;
 
-    db.prepare(
-      `UPDATE tasks
-       SET status = 'SUCCEEDED',
-           sensitivity_level = ?,
-           result_payload = ?,
-           lease_owner = NULL,
-           lease_expires_at = NULL,
-           latency_ms = ?,
-           completed_at = ?
-       WHERE task_id = ?`,
-    ).run(output.sensitivityLevel, JSON.stringify(output.rawResult), latencyMs, completedAt, candidate.task_id);
-
-    appendAuditLog(db, {
-      sessionId: candidate.session_id,
-      runId: candidate.run_id,
-      taskId: candidate.task_id,
-      actorType: 'WORKER_FINQL',
-      actorId: workerId,
-      action: 'FINQL_EXECUTED',
-      // audit_logs is readable by CSKH_TIER1: raw phone/CCCD literals must never land here.
-      detail: { compiled_finql: maskFinqlLiterals(compiledFinql), latency_ms: latencyMs },
-    });
+    // Only the lease holder commits: after a lease reclaim the same query may already have been
+    // re-run elsewhere, and the result and FINQL_EXECUTED row must exist once.
+    const audit = db.transaction(() => {
+      const changes = db
+        .prepare(
+          `UPDATE tasks
+           SET status = 'SUCCEEDED',
+               sensitivity_level = ?,
+               result_payload = ?,
+               lease_owner = NULL,
+               lease_expires_at = NULL,
+               latency_ms = ?,
+               completed_at = ?
+           WHERE task_id = ? AND status = 'RUNNING' AND lease_owner = ?`,
+        )
+        .run(output.sensitivityLevel, JSON.stringify(output.rawResult), latencyMs, completedAt, candidate.task_id, workerId)
+        .changes;
+      if (changes !== 1) return null;
+      return appendAuditLog(db, {
+        sessionId: candidate.session_id,
+        runId: candidate.run_id,
+        taskId: candidate.task_id,
+        actorType: 'WORKER_FINQL',
+        actorId: workerId,
+        action: 'FINQL_EXECUTED',
+        // audit_logs is readable by CSKH_TIER1: raw phone/CCCD literals must never land here.
+        detail: { compiled_finql: maskFinqlLiterals(compiledFinql), latency_ms: latencyMs },
+      });
+    })();
+    if (!audit) {
+      console.warn(`[Worker] Task ${candidate.task_id} lost its lease while running; result dropped.`);
+      return;
+    }
+    committed = true;
+    publishAudit(candidate.session_id, candidate.run_id, audit);
+    publishTaskUpdated(db, candidate.session_id, candidate.run_id, candidate.task_id);
   } catch (err) {
-    failTask(db, candidate, err);
+    failTask(db, candidate, err, workerId);
     return;
   }
+  if (!committed) return;
 
   // Kept outside the try above: a lifecycle error must never flip a SUCCEEDED task to RETRYING.
   let lifecycle: FinqlLifecycleResult = { followUpTaskIds: [], synthesisTaskId: null };
@@ -414,7 +489,7 @@ async function executeSynthesisTask(db: Database.Database, candidate: TaskRow, w
       return { briefWritten: current };
     })();
   } catch (err) {
-    failTask(db, candidate, err);
+    failTask(db, candidate, err, workerId);
     return;
   }
 
@@ -446,35 +521,23 @@ async function executeSynthesisTask(db: Database.Database, candidate: TaskRow, w
   }
 }
 
-export async function runTtlReaperOnce(db: Database.Database): Promise<number> {
-  const nowIso = new Date().toISOString();
-  const expired = db
-    .prepare(
-      `SELECT handoff_id, session_id, run_id
-       FROM customer_handoffs
-       WHERE status = 'PENDING' AND expires_at <= ?`,
-    )
-    .all(nowIso) as Array<{ handoff_id: string; session_id: string; run_id: string }>;
+/** Expires due Customer Handoffs and rolls their Saga back (serialized, see handoff-service.ts). */
+export function runTtlReaperOnce(db: Database.Database): Promise<number> {
+  return expireDueHandoffs(db);
+}
 
-  for (const item of expired) {
-    db.prepare("UPDATE customer_handoffs SET status = 'EXPIRED', completed_at = ? WHERE handoff_id = ?").run(
-      nowIso,
-      item.handoff_id,
-    );
-
-    appendAuditLog(db, {
-      sessionId: item.session_id,
-      runId: item.run_id,
-      actorType: 'TTL_REAPER',
-      actorId: 'ttl-reaper',
-      action: 'HANDOFF_TTL_EXPIRED',
-      detail: { handoff_id: item.handoff_id },
-    });
-
-    await compensateSagaFromStep(db, item.session_id, item.run_id, 5, 'Customer Handoff TTL expired');
+/**
+ * Session Janitor tick: drops sessions idle past the TTL (their Sandbox cascades), then checkpoints
+ * the WAL into the main file and truncates it, so `-wal` does not keep growing between restarts.
+ */
+export function runJanitorOnce(db: Database.Database, sessionTtlHours = 24): { purged: number; walBusy: boolean } {
+  const purged = purgeExpiredSessions(db, sessionTtlHours);
+  const [checkpoint] = db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ busy: number; log: number; checkpointed: number }>;
+  const walBusy = (checkpoint?.busy ?? 0) !== 0;
+  if (purged > 0 || walBusy) {
+    console.info(`[Session Janitor] purged=${purged} wal_checkpoint=${walBusy ? 'busy (retried next tick)' : 'truncated'}`);
   }
-
-  return expired.length;
+  return { purged, walBusy };
 }
 
 export function startBackgroundWorker(db: Database.Database, sessionTtlHours = 24): void {
@@ -506,7 +569,7 @@ export function startBackgroundWorker(db: Database.Database, sessionTtlHours = 2
 
   janitorTimer = setInterval(() => {
     try {
-      purgeExpiredSessions(db, sessionTtlHours);
+      runJanitorOnce(db, sessionTtlHours);
     } catch (err) {
       console.error('[Session Janitor] Error:', err);
     }

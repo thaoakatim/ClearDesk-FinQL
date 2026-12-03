@@ -16,6 +16,7 @@ import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { insertOutboxDraft, releaseOutboxForRun } from '@server/db/repositories/outbox.repo';
 import {
   getRun,
+  getTicket,
   insertCustomerHandoff,
   insertSagaStep,
   listSagaSteps,
@@ -25,7 +26,10 @@ import {
 } from '@server/db/repositories/workflow.repo';
 import { buildBalanceConfirmation, buildFamilyNotice, buildSettlementNotice } from './estate-documents';
 import { computeEstateSettlementPlan, decideReconcileAction, freezeCandidates } from './policy-engine';
+import { openRetryRunInTx } from './retry-service';
+import { runOwnsTicket } from './run-context';
 import { publishAudit, publishRunUpdated, publishSagaStep } from './run-events';
+import { runQueuedTask } from './task-runner';
 
 const SAGA_ACTOR = 'saga-orchestrator';
 
@@ -210,7 +214,11 @@ async function failSaga(
   await compensateSagaFromStep(db, sessionId, runId, failedStepIndex, reason);
 }
 
-/** Final run status; only a root run moves its ticket (child runs share the parent's ticket). */
+/**
+ * Final run status; only a run that owns its ticket moves it (see `runOwnsTicket`: root runs and the
+ * PB4 Phase 2 run). A completed PB3 child closes the ticket its PB1 parent handed over to it
+ * (parent ESCALATED_SCAM, ticket ESCALATED): nothing else is left to decide on that ticket.
+ */
 function finishRun(
   db: Database.Database,
   sessionId: string,
@@ -218,11 +226,67 @@ function finishRun(
   runStatus: RunStatus,
   ticketStatus: TicketStatus,
 ): void {
-  updateRunStatus(db, sessionId, runId, runStatus, new Date().toISOString());
-  if (getRun(db, sessionId, runId)?.parent_run_id === null) {
-    updateTicketStatusForRun(db, sessionId, runId, ticketStatus);
-  }
+  db.transaction(() => {
+    updateRunStatus(db, sessionId, runId, runStatus, new Date().toISOString());
+    const finishedRun = getRun(db, sessionId, runId);
+    if (!finishedRun) return;
+    if (runOwnsTicket(finishedRun)) {
+      updateTicketStatusForRun(db, sessionId, runId, ticketStatus);
+    } else if (
+      finishedRun.playbook_type === 'PLAYBOOK_3_SCAM_FREEZE' &&
+      runStatus === 'COMPLETED' &&
+      finishedRun.parent_run_id !== null &&
+      getRun(db, sessionId, finishedRun.parent_run_id)?.status === 'ESCALATED_SCAM' &&
+      getTicket(db, sessionId, finishedRun.ticket_id)?.status === 'ESCALATED'
+    ) {
+      updateTicketStatusForRun(db, sessionId, runId, 'RESOLVED');
+    }
+  })();
   publishRunUpdated(db, sessionId, runId);
+}
+
+// =============================================================================
+// Startup recovery support (see saga-recovery.ts)
+// =============================================================================
+
+interface PlanOutcome {
+  /** Last step the staff-approved part of the plan runs (PB1 stops at 4; the customer does 5–7). */
+  lastStaffStep: number;
+  runStatus: RunStatus;
+  ticketStatus: TicketStatus;
+  compensable: boolean;
+}
+
+const PLAN_OUTCOMES: Readonly<Record<SagaPlanId, PlanOutcome>> = {
+  PB1_CONSOLIDATION: { lastStaffStep: 4, runStatus: 'WAITING_CUSTOMER', ticketStatus: 'WAITING_CUSTOMER', compensable: true },
+  PB2_RETRY_OR_REFUND: { lastStaffStep: 2, runStatus: 'COMPLETED', ticketStatus: 'RESOLVED', compensable: false },
+  PB2_FAKE_BILL: { lastStaffStep: 2, runStatus: 'COMPLETED', ticketStatus: 'RESOLVED', compensable: false },
+  PB3_EMERGENCY_FREEZE: { lastStaffStep: 2, runStatus: 'COMPLETED', ticketStatus: 'RESOLVED', compensable: false },
+  PB4_PHASE1_HOLD: { lastStaffStep: 4, runStatus: 'COMPLETED', ticketStatus: 'WAITING_CUSTOMER', compensable: true },
+  PB4_PHASE2_SETTLE: { lastStaffStep: 4, runStatus: 'COMPLETED', ticketStatus: 'RESOLVED', compensable: false },
+};
+
+/** Plan a run's stored steps belong to (each plan has a distinct Step 1), or null without steps. */
+export function sagaPlanOf(steps: readonly SagaStep[]): SagaPlanId | null {
+  const first = steps.find((s) => s.step_index === 1)?.action_name;
+  if (!first) return null;
+  const match = (Object.keys(SAGA_PLANS) as SagaPlanId[]).find((id) => SAGA_PLANS[id][0].actionName === first);
+  return match ?? null;
+}
+
+export function planOutcome(planId: SagaPlanId): PlanOutcome {
+  return PLAN_OUTCOMES[planId];
+}
+
+/** Records the plan's final run/ticket status for a Saga whose staff steps all SUCCEEDED. */
+export function finishRecoveredSaga(db: Database.Database, sessionId: string, runId: string, planId: SagaPlanId): void {
+  const outcome = PLAN_OUTCOMES[planId];
+  finishRun(db, sessionId, runId, outcome.runStatus, outcome.ticketStatus);
+}
+
+/** Marks a step SUCCEEDED (startup recovery: the effect committed but the step write did not). */
+export function markStepSucceeded(db: Database.Database, sessionId: string, runId: string, stepIndex: number): void {
+  updateSagaStep(db, sessionId, { runId, stepIndex }, { status: 'SUCCEEDED', completedAt: new Date().toISOString() });
 }
 
 function sagaAudit(
@@ -291,17 +355,35 @@ export async function compensateSagaFromStep(
     publishSagaStep(db, sessionId, runId, step.step_id);
   }
 
-  updateRunStatus(db, sessionId, runId, 'ROLLED_BACK', new Date().toISOString());
-  // Everything is restored, so the root ticket needs a staff decision again.
-  if (getRun(db, sessionId, runId)?.parent_run_id === null) {
-    updateTicketStatusForRun(db, sessionId, runId, 'WAITING_HUMAN');
-  }
-  sagaAudit(db, sessionId, runId, 'SAGA_ROLLED_BACK', {
-    reason,
-    failed_step: failedStepIndex,
-    compensatedSteps: succeededBefore.map((s) => s.action_name),
-  });
+  // ROLLED_BACK, its audit row and the retry run commit together: a rolled-back run always has a way on.
+  const { retry, audits } = db
+    .transaction(() => {
+      updateRunStatus(db, sessionId, runId, 'ROLLED_BACK', new Date().toISOString());
+      const rolledBack = getRun(db, sessionId, runId);
+      const rollbackAudit = appendAuditLog(db, {
+        sessionId,
+        runId,
+        actorType: 'AGENT_2_SAGA',
+        actorId: SAGA_ACTOR,
+        action: 'SAGA_ROLLED_BACK',
+        detail: { reason, failed_step: failedStepIndex, compensatedSteps: succeededBefore.map((s) => s.action_name) },
+      });
+      const opened = rolledBack ? openRetryRunInTx(db, sessionId, rolledBack) : null;
+      // Everything is restored. The retry run re-reads the evidence (INVESTIGATING → WAITING_HUMAN);
+      // without one, the ticket simply needs a staff decision again.
+      if (rolledBack && runOwnsTicket(rolledBack)) {
+        updateTicketStatusForRun(db, sessionId, runId, opened ? 'INVESTIGATING' : 'WAITING_HUMAN');
+      }
+      return { retry: opened, audits: [rollbackAudit, ...(opened?.audits ?? [])] };
+    })
+    .immediate();
+
+  for (const audit of audits) publishAudit(sessionId, audit.run_id, audit);
   publishRunUpdated(db, sessionId, runId);
+  if (retry?.created) {
+    publishRunUpdated(db, sessionId, retry.retryRunId);
+    if (retry.evidenceTaskId) await runQueuedTask(db, sessionId, retry.evidenceTaskId);
+  }
 }
 
 // =============================================================================

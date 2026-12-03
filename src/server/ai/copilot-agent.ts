@@ -11,19 +11,10 @@ import type {
   Transaction3WayResult,
 } from '@shared/types';
 import { applyRbacPiiMask, maskNationalId } from '@server/finql/pii-masker';
-import {
-  BANK_SWITCH_WORDS,
-  describeMaskedDevice,
-  describeMoneyDirection,
-  describeReconcileState,
-  MERCHANT_ACK_WORDS,
-  OBLIGATION_GROUP_NAMES,
-  OBLIGATION_STATUS_WORDS,
-  WALLET_LEDGER_WORDS,
-  WALLET_STATUS_WORDS,
-  wordsOf,
-} from './plain-terms';
+import { detectOutOfScope, matchesOutOfScopeKeywords } from './copilot-scope';
+import { capText, normalizePlainText } from './output-format';
 import { aiRouter } from './provider';
+import { COPILOT_OUT_OF_SCOPE_MESSAGE, promptBlock, systemPromptFor } from './system-prompts';
 
 /**
  * Enforces Zero-PII-to-LLM: always masks any raw FinQL payload with CSKH_TIER1
@@ -115,19 +106,11 @@ export interface DecisionBriefRequest {
   citedTaskIds: string[];
   /** PB4: phase the policy was evaluated for. Defaults to Phase 2 when the policy carries legal error codes. */
   estatePhase?: EstateBriefPhase;
+  /** Overall AI deadline of the caller (epoch ms), see AiCallOptions. */
+  deadlineAt?: number;
 }
 
-/** The fixed texts of a brief. Each of `summary`, `explanation` and `reassurance` is the fallback of its own model call. */
-export interface FixedBrief {
-  summary: string;
-  keyFindings: string[];
-  recommendedAction: string;
-  customerDraftMessage?: string;
-  /** PB3 only: what happened and what the system proposes and why. */
-  explanation?: string;
-  /** PB1 and PB3: the suggested message to the customer (the same text as `customerDraftMessage`). */
-  reassurance?: string;
-}
+type BriefDraft = Omit<DecisionBrief, 'citedTaskIds' | 'aiMode'>;
 
 const MAX_KEY_FINDINGS = 5;
 export const MAX_BRIEF_SUMMARY_CHARS = 1200;
@@ -540,129 +523,60 @@ function briefFactsForLlm(p: Record<string, unknown>): Record<string, unknown> {
   return {};
 }
 
-/** The policy as the model reads it: a verdict and sentences, no tier or code. */
-function policyFactsForLlm(policy: PolicyEvaluationResult | null): Record<string, unknown> | null {
-  if (!policy) return null;
-  return {
-    ketLuan: policy.allowedToExecute ? 'Được phép thực hiện sau khi nhân viên ký duyệt' : 'Chưa đủ điều kiện',
-    dieuKienChuaDat: policy.blockers,
-    luuY: (policy.warnings ?? []).map((w) => w.message),
-    quyTacApDung: policy.deterministicRules,
-    deXuat: policy.recommendedAction,
-  };
-}
-
-function decisionBriefPrompt(req: DecisionBriefRequest, sanitized: Record<string, unknown>, fixed: FixedBrief): string {
+function decisionBriefPrompt(req: DecisionBriefRequest, sanitized: Record<string, unknown>, draft: BriefDraft): string {
+  const policy = req.policy
+    ? {
+        tier: req.policy.tier,
+        allowedToExecute: req.policy.allowedToExecute,
+        blockers: req.policy.blockers,
+        warnings: (req.policy.warnings ?? []).map((w) => w.message),
+        deterministicRules: req.policy.deterministicRules,
+        recommendedAction: req.policy.recommendedAction,
+      }
+    : null;
+  // Instructions live in the DECISION_BRIEF system prompt; the user message carries data only.
   return redactLongDigitRuns(
-    'Bạn là trợ lý của nhân viên vận hành ví điện tử MoMo.\n' +
-      'Nhiệm vụ: viết bản tóm tắt 2–4 câu về ticket dưới đây (chuyện gì đang xảy ra và hệ thống đề xuất gì).\n' +
-      `${PLAIN_STYLE_RULES}\n` +
-      `Loại ticket: ${PLAYBOOK_TOPIC[req.playbook]}\n` +
-      `Kết quả kiểm tra điều kiện: ${JSON.stringify(policyFactsForLlm(req.policy))}\n` +
-      `Dữ kiện đã che thông tin cá nhân: ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
-      `Bản tóm tắt theo mẫu (tham khảo, hãy viết lại cho dễ đọc): ${fixed.summary}`,
+    promptBlock(
+      'du_lieu',
+      `Playbook: ${req.playbook}\n` +
+        `Kết quả Policy: ${JSON.stringify(policy)}\n` +
+        `Dữ kiện FinQL (đã che PII): ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
+        `Bản tóm tắt theo quy tắc: ${draft.summary}`,
+    ),
   );
-}
-
-/** PB3: explain to the staff what happened to the money and what the system proposes and why. */
-function explanationPrompt(req: DecisionBriefRequest, sanitized: Record<string, unknown>, template: string): string {
-  return redactLongDigitRuns(
-    'Bạn là trợ lý của nhân viên vận hành ví điện tử MoMo.\n' +
-      'Nhiệm vụ: giải thích cho nhân viên về vụ việc dưới đây, gồm: chuyện gì đã xảy ra với dòng tiền, hệ thống đề xuất làm gì và vì sao. Viết 2–4 câu.\n' +
-      `${PLAIN_STYLE_RULES}\n` +
-      `Đề xuất của hệ thống: ${req.policy?.recommendedAction ?? ''}\n` +
-      `Dữ kiện dòng tiền đã che thông tin cá nhân: ${JSON.stringify(briefFactsForLlm(sanitized))}\n` +
-      `Giải thích theo mẫu (tham khảo, hãy viết lại cho dễ đọc): ${template}`,
-  );
-}
-
-/** PB3: a warm message the staff may send to the customer who reported the scam. */
-function scamReassurancePrompt(sanitized: Record<string, unknown>, template: string): string {
-  const graph = asMoneyTrail(sanitized);
-  const facts = graph ? scamFacts(graph) : null;
-  const counts = {
-    transferCount: facts?.edges.length ?? 0,
-    highRiskWalletCount: facts?.targets.length ?? 0,
-    amountLeftCustomerWallet: vnd(facts?.outflowVnd ?? 0),
-  };
-  return redactLongDigitRuns(
-    'Bạn là chuyên viên chăm sóc khách hàng của ví điện tử MoMo.\n' +
-      'Nhiệm vụ: soạn lời trấn an gửi khách hàng vừa báo bị lừa tiền, để nhân viên tham khảo. Viết 2–4 câu.\n' +
-      'Nội dung phải có: ghi nhận sự việc của khách; việc MoMo đang làm (truy vết dòng tiền, và đề xuất khóa các ví nhận tiền nếu có ví nguy cơ cao); ' +
-      'nhắc khách tuyệt đối không chia sẻ mã OTP hay mật khẩu cho bất kỳ ai. Không hứa chắc chắn thu hồi được tiền.\n' +
-      `${CUSTOMER_STYLE_RULES}\n` +
-      `Dữ kiện đã che thông tin cá nhân: ${JSON.stringify(counts)}\n` +
-      `Lời trấn an theo mẫu (tham khảo, hãy viết lại cho tự nhiên): ${template}`,
-  );
-}
-
-/** PB1: a short message to the customer about the consolidation request. */
-function consolidationMessagePrompt(req: DecisionBriefRequest, template: string): string {
-  const policy = req.policy;
-  const situation =
-    policy?.tier === 'AUTO_ESCALATE_ATO'
-      ? 'MoMo tạm dừng yêu cầu hợp nhất ví để bảo vệ tài khoản vì phát hiện thao tác từ thiết bị lạ'
-      : policy?.allowedToExecute
-        ? 'yêu cầu hợp nhất ví hợp lệ; sau khi nhân viên ký duyệt, khách nhận một liên kết bảo mật có hiệu lực 30 phút để gắn số điện thoại chính chủ mới'
-        : 'yêu cầu hợp nhất ví chưa thể thực hiện (còn dư nợ Ví Trả Sau, lệnh rút Túi Thần Tài đang chờ, hoặc cần kiểm tra thêm)';
-  return redactLongDigitRuns(
-    'Bạn là chuyên viên chăm sóc khách hàng của ví điện tử MoMo.\n' +
-      'Nhiệm vụ: soạn tin nhắn gợi ý gửi khách hàng về yêu cầu hợp nhất ví của họ, để nhân viên tham khảo. Viết 2–4 câu.\n' +
-      `Tình huống: ${situation}.\n` +
-      'Nhắc khách tuyệt đối không chia sẻ mã OTP cho bất kỳ ai.\n' +
-      `${CUSTOMER_STYLE_RULES}\n` +
-      `Tin nhắn theo mẫu (tham khảo, hãy viết lại cho tự nhiên): ${template}`,
-  );
-}
-
-function capText(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
 /**
- * One model request for one part of the brief. A fallback answer or an empty one gives the part's own fixed text
- * (mode `fallback`); a real answer is masked for digit runs, capped, and keeps the mode of the provider that wrote it.
+ * Model text → one clean paragraph: markdown stripped, digit runs masked, length capped. Returns ''
+ * when nothing usable is left (empty answer, or a stray OUT_OF_SCOPE code), so the caller uses the
+ * deterministic text instead.
  */
-async function writePart(prompt: string, fixed: string, maxChars: number): Promise<BriefPart> {
-  const res = await aiRouter.synthesizeText(prompt);
-  const modelText = res.aiMode === 'fallback' ? '' : res.data.trim();
-  if (modelText === '') return { text: fixed, aiMode: 'fallback' };
-  return { text: capText(redactLongDigitRuns(modelText), maxChars), aiMode: res.aiMode };
+function cleanModelProse(text: string, max: number): string {
+  if (detectOutOfScope(text)) return '';
+  const prose = normalizePlainText(text, 'prose');
+  return prose === '' ? '' : capText(redactLongDigitRuns(prose), max);
 }
 
 /**
- * Builds the ticket's Decision Brief from the policy result. Zero-PII-to-LLM: every prompt holds only policy texts and
- * facts taken from `sanitizePayloadForLlm(raw)`. The summary, and for PB3 the explanation and the reassurance (PB1: the
- * message to the customer), are three separate requests that run side by side, so a brief takes as long as the slowest
- * one. Each falls back to its own fixed text; `aiMode` of the brief is the mode of the summary.
+ * Builds the ticket's Decision Brief from the policy result. Zero-PII-to-LLM: the prompt holds only
+ * policy texts and facts taken from `sanitizePayloadForLlm(raw)`. With a real model answer only the
+ * summary comes from the model; in fallback mode the whole brief is the deterministic template.
  */
 export async function synthesizeDecisionBrief(req: DecisionBriefRequest): Promise<DecisionBrief> {
   const sanitized = sanitizePayloadForLlm(req.rawFinqlResult);
   const fixed = fixedBrief(req, sanitized);
 
-  const [summary, explanation, reassurance] = await Promise.all([
-    writePart(decisionBriefPrompt(req, sanitized, fixed), fixed.summary, MAX_BRIEF_SUMMARY_CHARS),
-    fixed.explanation === undefined
-      ? undefined
-      : writePart(explanationPrompt(req, sanitized, fixed.explanation), fixed.explanation, MAX_BRIEF_PART_CHARS),
-    fixed.reassurance === undefined
-      ? undefined
-      : writePart(
-          req.playbook === 'PLAYBOOK_3_SCAM_FREEZE'
-            ? scamReassurancePrompt(sanitized, fixed.reassurance)
-            : consolidationMessagePrompt(req, fixed.reassurance),
-          fixed.reassurance,
-          MAX_BRIEF_PART_CHARS,
-        ),
-  ]);
-
+  const res = await aiRouter.synthesizeText(decisionBriefPrompt(req, sanitized, draft), {
+    system: systemPromptFor('DECISION_BRIEF'),
+    deadlineAt: req.deadlineAt,
+  });
+  const modelSummary = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_MODEL_SUMMARY_CHARS);
+  if (modelSummary === '') {
+    return { ...draft, citedTaskIds: [...req.citedTaskIds], aiMode: 'fallback' };
+  }
   return {
-    summary: summary.text,
-    keyFindings: fixed.keyFindings,
-    recommendedAction: fixed.recommendedAction,
-    ...(fixed.customerDraftMessage === undefined ? {} : { customerDraftMessage: fixed.customerDraftMessage }),
-    ...(explanation ? { explanation } : {}),
-    ...(reassurance ? { reassurance } : {}),
+    ...draft,
+    summary: modelSummary,
     citedTaskIds: [...req.citedTaskIds],
     aiMode: summary.aiMode,
   };
@@ -700,31 +614,82 @@ function describeFinqlResult(p: Record<string, unknown>): string {
     const open = openObligations(audit);
     return `Hồ sơ thừa kế (ngày mất ${viDate(audit.effectiveDate)}): Ví ${vnd(audit.walletBalanceVnd)}, Túi Thần Tài ${vnd(audit.savingsBalanceVnd)}, ${open.length} nghĩa vụ còn hiệu lực (tổng ${vnd(sum(open.map((o) => o.amount_vnd)))}), ${audit.postDateTransactions.length} giao dịch phát sinh sau ngày mất.`;
   }
-  return 'Việc tra cứu chưa trả về dữ liệu để trả lời câu hỏi này; vui lòng kiểm tra trạng thái trong Tasks & Audit log.';
+  return 'Truy vấn FinQL chưa trả về dữ liệu để trả lời câu hỏi này; vui lòng kiểm tra trạng thái task trong Task Trace.';
+}
+
+/** Cap on the model-written part of a Copilot answer (the source line is added after it). */
+export const MAX_COPILOT_ANSWER_CHARS = 1500;
+
+/** Cap on the model-written family condolence body. */
+export const MAX_FAMILY_BODY_CHARS = 800;
+
+/** How an out-of-scope question was recognised: the model's OUT_OF_SCOPE code or the fallback keyword list. */
+export type OutOfScopeDetection = 'MODEL' | 'KEYWORD';
+
+export interface GroundedCopilotAnswer {
+  answer: string;
+  aiMode: AiMode;
+  sanitizedContext: Record<string, unknown>;
+  /** True when the question was refused; `answer` is then COPILOT_OUT_OF_SCOPE_MESSAGE with no source line. */
+  outOfScope: boolean;
+  detectedBy: OutOfScopeDetection | null;
+}
+
+function sourceLine(citedTaskIds: readonly string[]): string {
+  return citedTaskIds.length > 0 ? `\n\nNguồn: FinQL task ${citedTaskIds.join(', ')}` : '';
+}
+
+/** Copilot user message: the typed question and the masked FinQL result as two tagged data blocks. */
+function copilotUserPrompt(question: string, sanitizedContext: Record<string, unknown>, citedTaskIds: readonly string[]): string {
+  // The typed question and free-text fields are not covered by the field masker: redact digit runs.
+  return redactLongDigitRuns(
+    `${promptBlock('cau_hoi', question)}\n` +
+      promptBlock('du_lieu', `Task FinQL: ${citedTaskIds.join(', ')}\n${JSON.stringify(sanitizedContext)}`),
+  );
 }
 
 export async function answerGroundedCopilotQuestion(params: {
   question: string;
   rawFinqlResult: Record<string, unknown>;
   citedTaskIds: string[];
-}): Promise<{ answer: string; aiMode: AiMode; sanitizedContext: Record<string, unknown> }> {
+  /** Overall AI deadline of the chat request (epoch ms). */
+  deadlineAt?: number;
+}): Promise<GroundedCopilotAnswer> {
   const sanitizedContext = sanitizePayloadForLlm(params.rawFinqlResult);
-  // The typed question and free-text fields are not covered by the field masker: redact digit runs.
-  const prompt = redactLongDigitRuns(
-    'Bạn là trợ lý của nhân viên vận hành ví điện tử MoMo. Trả lời câu hỏi dưới đây bằng tiếng Việt dễ hiểu cho nhân viên hành chính, ' +
-      'tối đa 4 câu, tránh thuật ngữ kỹ thuật và không chép nguyên các mã viết hoa có gạch dưới. ' +
-      `Chỉ dựa trên dữ liệu đã che thông tin cá nhân dưới đây, không bịa số liệu, và ghi nguồn là kết quả tra cứu ${params.citedTaskIds.join(', ')}.\n` +
-      `Câu hỏi: ${params.question}\nDữ liệu: ${JSON.stringify(sanitizedContext)}`,
-  );
+  const prompt = copilotUserPrompt(params.question, sanitizedContext, params.citedTaskIds);
+  const refused = (aiMode: AiMode, detectedBy: OutOfScopeDetection): GroundedCopilotAnswer => ({
+    answer: COPILOT_OUT_OF_SCOPE_MESSAGE,
+    aiMode,
+    sanitizedContext,
+    outOfScope: true,
+    detectedBy,
+  });
 
-  const res = await aiRouter.synthesizeText(prompt);
-  const modelAnswer = res.aiMode === 'fallback' ? '' : res.data.trim();
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('COPILOT_ANSWER'),
+    deadlineAt: params.deadlineAt,
+  });
+  if (res.aiMode !== 'fallback' && detectOutOfScope(res.data)) return refused(res.aiMode, 'MODEL');
+
+  const modelAnswer = res.aiMode === 'fallback' ? '' : normalizePlainText(res.data, 'list');
   if (modelAnswer === '') {
-    const source =
-      params.citedTaskIds.length > 0 ? ` Nguồn: kết quả tra cứu ${params.citedTaskIds.join(', ')} (xem trong Tasks & Audit log).` : '';
-    return { answer: `${describeFinqlResult(sanitizedContext)}${source}`, aiMode: 'fallback', sanitizedContext };
+    // Deterministic path (no model, or an empty model answer): only the keyword list can refuse here.
+    if (matchesOutOfScopeKeywords(params.question)) return refused('fallback', 'KEYWORD');
+    return {
+      answer: `${describeFinqlResult(sanitizedContext)}${sourceLine(params.citedTaskIds)}`,
+      aiMode: 'fallback',
+      sanitizedContext,
+      outOfScope: false,
+      detectedBy: null,
+    };
   }
-  return { answer: redactLongDigitRuns(modelAnswer), aiMode: res.aiMode, sanitizedContext };
+  return {
+    answer: `${capText(redactLongDigitRuns(modelAnswer), MAX_COPILOT_ANSWER_CHARS)}${sourceLine(params.citedTaskIds)}`,
+    aiMode: res.aiMode,
+    sanitizedContext,
+    outOfScope: false,
+    detectedBy: null,
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -785,19 +750,21 @@ export function buildFamilyNoticeTemplate(audit: EstateAuditResult): Omit<Family
  * `buildFamilyDraftContext`. In fallback mode (no provider, 429/5xx, timeout) the body is a
  * deterministic Vietnamese template, never the generic fallback summary string.
  */
-export async function synthesizeFamilyCondolenceDraft(audit: EstateAuditResult): Promise<FamilyCondolenceDraft> {
+export async function synthesizeFamilyCondolenceDraft(
+  audit: EstateAuditResult,
+  options: { deadlineAt?: number } = {},
+): Promise<FamilyCondolenceDraft> {
   const context = buildFamilyDraftContext(audit);
 
-  const prompt =
-    'Bạn là chuyên viên Hỗ trợ Khách hàng của ví điện tử MoMo. Viết phần thân (2–4 câu) của thư chia buồn gửi gia đình ' +
-    'người dùng đã mất bằng tiếng Việt, giọng văn nhân văn, chuẩn mực, dễ hiểu. Không nêu tên, số tiền, số định danh hay số điện thoại. ' +
-    'Chỉ nói rằng ví đã được tạm giữ để bảo vệ di sản và các lệnh trích nợ tự động (nếu có) đã được tạm dừng. ' +
-    'Không hứa thời điểm chi trả. Không viết lời chào đầu thư hay danh sách các bước.\n' +
-    `Dữ liệu đã che thông tin cá nhân: ${JSON.stringify(context)}`;
+  // Instructions live in the FAMILY_DRAFT system prompt; the user message carries data only.
+  const prompt = redactLongDigitRuns(promptBlock('du_lieu', `Dữ liệu đã che PII: ${JSON.stringify(context)}`));
 
-  const res = await aiRouter.synthesizeText(prompt);
-  const aiBody = res.data.trim();
-  if (res.aiMode === 'fallback' || aiBody === '') {
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('FAMILY_DRAFT'),
+    deadlineAt: options.deadlineAt,
+  });
+  const aiBody = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_FAMILY_BODY_CHARS);
+  if (aiBody === '') {
     return { ...buildFamilyNoticeTemplate(audit), aiMode: 'fallback' };
   }
   return { greeting: FAMILY_GREETING, body: aiBody, nextSteps: [...FAMILY_NEXT_STEPS], aiMode: res.aiMode };

@@ -10,11 +10,32 @@ export class SessionCapacityError extends Error {
   }
 }
 
+/** Thrown when one client creates too many NEW demo sessions in the rate-limit window. */
+export class SessionCreationRateError extends Error {
+  readonly code = 'ERR_RATE_LIMIT_NEW_SESSION' as const;
+
+  constructor() {
+    super('ERR_RATE_LIMIT_NEW_SESSION: too many new demo sessions from this client.');
+    this.name = 'SessionCreationRateError';
+  }
+}
+
+export interface EnsureSessionOptions {
+  maxSessions?: number;
+  /**
+   * At the cap, the least recently active session idle for at least this long is deleted to make
+   * room (its data is synthetic). Without it, or when every session is busier, the cap refuses.
+   */
+  evictIdleMs?: number;
+  /** Asked only when the session is NEW (e.g. the per-IP creation limit); false refuses it. */
+  allowCreate?: () => boolean;
+}
+
 export function ensureSession(
   db: Database.Database,
   sessionId: string,
   seedFn: (database: Database.Database, sid: string) => void,
-  options: { maxSessions?: number } = {},
+  options: EnsureSessionOptions = {},
 ): void {
   const tx = db.transaction((sid: string) => {
     const existing = db
@@ -27,9 +48,25 @@ export function ensureSession(
       return;
     }
 
+    if (options.allowCreate && !options.allowCreate()) throw new SessionCreationRateError();
+
     if (options.maxSessions !== undefined) {
       const { active } = db.prepare('SELECT COUNT(*) AS active FROM demo_sessions').get() as { active: number };
-      if (active >= options.maxSessions) throw new SessionCapacityError(options.maxSessions);
+      if (active >= options.maxSessions) {
+        const idleBefore =
+          options.evictIdleMs !== undefined ? new Date(Date.now() - options.evictIdleMs).toISOString() : null;
+        const victim = idleBefore
+          ? (db
+              .prepare(
+                'SELECT session_id FROM demo_sessions WHERE last_active_at < ? ORDER BY last_active_at ASC, rowid ASC LIMIT 1',
+              )
+              .get(idleBefore) as { session_id: string } | undefined)
+          : undefined;
+        if (!victim) throw new SessionCapacityError(options.maxSessions);
+        // ON DELETE CASCADE removes the whole Sandbox of the evicted session.
+        db.prepare('DELETE FROM demo_sessions WHERE session_id = ?').run(victim.session_id);
+        console.warn(`[Session] Cap ${options.maxSessions} reached: evicted idle session ${victim.session_id.slice(0, 13)}…`);
+      }
     }
 
     db.prepare(
