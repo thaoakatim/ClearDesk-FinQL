@@ -99,6 +99,9 @@ export function insertTicket(db: Database.Database, input: InsertTicketInput): v
   );
 }
 
+const RUN_COLUMNS = `run_id, session_id, ticket_id, playbook_type, trigger_source,
+              initiated_role, status, parent_run_id, retry_of_run_id, created_at, updated_at`;
+
 export interface InsertRunInput {
   sessionId: string;
   runId: string;
@@ -108,6 +111,8 @@ export interface InsertRunInput {
   initiatedRole: Run['initiated_role'];
   status: Run['status'];
   parentRunId?: string | null;
+  /** Retry run: the ROLLED_BACK run it replaces. */
+  retryOfRunId?: string | null;
   createdAt: string;
 }
 
@@ -117,11 +122,14 @@ export function insertRun(db: Database.Database, input: InsertRunInput): void {
     if (input.parentRunId) {
       assertRunInSession(db, input.sessionId, input.parentRunId);
     }
+    if (input.retryOfRunId) {
+      assertRunInSession(db, input.sessionId, input.retryOfRunId, input.ticketId);
+    }
     db.prepare(
       `INSERT INTO runs (
          run_id, session_id, ticket_id, playbook_type, trigger_source,
-         initiated_role, status, parent_run_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         initiated_role, status, parent_run_id, retry_of_run_id, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.runId,
       input.sessionId,
@@ -131,6 +139,7 @@ export function insertRun(db: Database.Database, input: InsertRunInput): void {
       input.initiatedRole,
       input.status,
       input.parentRunId ?? null,
+      input.retryOfRunId ?? null,
       input.createdAt,
       input.createdAt,
     );
@@ -180,6 +189,46 @@ export function insertTask(db: Database.Database, input: InsertTaskInput): void 
     );
   });
   tx();
+}
+
+/**
+ * Copies a finished task (status, sensitivity, payloads) to another run of the same session and
+ * ticket. Used to carry human-confirmed OCR evidence over to a retry run.
+ */
+export function cloneTaskToRun(
+  db: Database.Database,
+  sessionId: string,
+  source: Task,
+  target: { taskId: string; runId: string; idempotencyKey: string; createdAt: string },
+): void {
+  assertRunInSession(db, sessionId, target.runId, source.ticket_id);
+  db.prepare(
+    `INSERT INTO tasks (
+       task_id, session_id, run_id, ticket_id, task_type, step_order, status, requested_by_role,
+       sensitivity_level, idempotency_key, ai_spec_json, compiled_finql, input_payload, result_payload,
+       attempt_count, latency_ms, created_at, started_at, completed_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    target.taskId,
+    sessionId,
+    target.runId,
+    source.ticket_id,
+    source.task_type,
+    source.step_order,
+    source.status,
+    source.requested_by_role,
+    source.sensitivity_level,
+    target.idempotencyKey,
+    source.ai_spec_json ? JSON.stringify(source.ai_spec_json) : null,
+    source.compiled_finql,
+    JSON.stringify({ ...(source.input_payload ?? {}), carriedOverFromTaskId: source.task_id }),
+    source.result_payload ? JSON.stringify(source.result_payload) : null,
+    source.attempt_count,
+    source.latency_ms,
+    target.createdAt,
+    source.started_at,
+    source.completed_at,
+  );
 }
 
 export interface InsertDependentTaskInput extends InsertTaskInput {
@@ -466,14 +515,26 @@ export function getTicket(db: Database.Database, sessionId: string, ticketId: st
 export function getRun(db: Database.Database, sessionId: string, runId: string): Run | null {
   const row = db
     .prepare(
-      `SELECT run_id, session_id, ticket_id, playbook_type, trigger_source,
-              initiated_role, status, parent_run_id, created_at, updated_at
+      `SELECT ${RUN_COLUMNS}
        FROM runs
        WHERE session_id = ? AND run_id = ?`,
     )
     .get(sessionId, runId) as Run | undefined;
 
   return row ?? null;
+}
+
+/** The retry run opened for `runId` after it rolled back (at most one, see idx_runs_retry_of). */
+export function findRetryRun(db: Database.Database, sessionId: string, runId: string): Run | null {
+  const row = db
+    .prepare(`SELECT ${RUN_COLUMNS} FROM runs WHERE session_id = ? AND retry_of_run_id = ?`)
+    .get(sessionId, runId) as Run | undefined;
+  return row ?? null;
+}
+
+/** Runs of one status across every session (startup recovery). */
+export function listRunsByStatus(db: Database.Database, status: Run['status']): Run[] {
+  return db.prepare(`SELECT ${RUN_COLUMNS} FROM runs WHERE status = ? ORDER BY rowid ASC`).all(status) as Run[];
 }
 
 /** Child runs opened from `parentRunId` (e.g. the PB3 run of a PB1 ATO case), oldest first. */
@@ -488,6 +549,7 @@ export function listChildRuns(db: Database.Database, sessionId: string, parentRu
     .all(sessionId, parentRunId) as ChildRunSummary[];
 }
 
+/** Latest child of that playbook: after a child rolled back, its retry run is the current one. */
 export function findChildRun(
   db: Database.Database,
   sessionId: string,
@@ -496,11 +558,10 @@ export function findChildRun(
 ): Run | null {
   const row = db
     .prepare(
-      `SELECT run_id, session_id, ticket_id, playbook_type, trigger_source,
-              initiated_role, status, parent_run_id, created_at, updated_at
+      `SELECT ${RUN_COLUMNS}
        FROM runs
        WHERE session_id = ? AND parent_run_id = ? AND playbook_type = ?
-       ORDER BY rowid ASC
+       ORDER BY rowid DESC
        LIMIT 1`,
     )
     .get(sessionId, parentRunId, playbookType) as Run | undefined;

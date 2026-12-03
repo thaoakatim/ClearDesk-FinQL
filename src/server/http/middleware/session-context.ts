@@ -4,7 +4,8 @@ import type { StaffRole } from '@shared/types';
 import { defaultPersonaForRole, findPersona } from '@shared/personas';
 import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { getDb } from '@server/db/client';
-import { ensureSession, SessionCapacityError } from '@server/db/repositories/session.repo';
+import { ensureSession, SessionCapacityError, SessionCreationRateError } from '@server/db/repositories/session.repo';
+import { allowNewSession, clientIp, MAX_NEW_SESSIONS_PER_IP } from './rate-limiter';
 
 const VALID_STAFF_ROLES = new Set<StaffRole>(['CSKH_TIER1', 'RISK_OPS_TIER2']);
 
@@ -13,6 +14,8 @@ const VALID_STAFF_ROLES = new Set<StaffRole>(['CSKH_TIER1', 'RISK_OPS_TIER2']);
  * The 5-minute Session Janitor frees slots after 24h idle.
  */
 export const MAX_ACTIVE_SESSIONS = 500;
+/** At the cap, a session idle this long gives its slot to a new one. */
+export const EVICT_IDLE_SESSION_MS = 30 * 60 * 1000;
 
 export interface ResolvedActor {
   /** Persona id: audit_logs.actor_id, approvals.approver_id, PII_UNMASKED_VIEW viewer. */
@@ -123,8 +126,22 @@ export function attachSessionContext(req: Request, res: Response, next: NextFunc
   const sessionId = readSessionId(req, () => `sess-${crypto.randomUUID()}`);
   const db = getDb();
   try {
-    ensureSession(db, sessionId, seedSandboxForSession, { maxSessions: MAX_ACTIVE_SESSIONS });
+    ensureSession(db, sessionId, seedSandboxForSession, {
+      maxSessions: MAX_ACTIVE_SESSIONS,
+      evictIdleMs: EVICT_IDLE_SESSION_MS,
+      allowCreate: () => allowNewSession(clientIp(req)),
+    });
   } catch (err) {
+    if (err instanceof SessionCreationRateError) {
+      res.setHeader('Retry-After', '600');
+      res.status(429).json({
+        error: {
+          code: err.code,
+          message: `Máy của bạn đã tạo quá ${MAX_NEW_SESSIONS_PER_IP} phiên demo mới trong 10 phút. Vui lòng dùng lại phiên hiện tại.`,
+        },
+      });
+      return;
+    }
     if (err instanceof SessionCapacityError) {
       res.setHeader('Retry-After', '60');
       res.status(503).json({

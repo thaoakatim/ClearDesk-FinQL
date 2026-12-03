@@ -2,6 +2,7 @@ import { aiRouter } from './ai/provider';
 import { createApp } from './app';
 import { aiConfigWarnings, loadEnv } from './config/env';
 import { closeDb, initDb } from './db/client';
+import { recoverInterruptedSagas } from './engine/saga-recovery';
 import { startBackgroundWorker, stopBackgroundWorker } from './engine/worker';
 import { createGracefulShutdown } from './shutdown';
 
@@ -14,6 +15,8 @@ console.log(
 );
 
 const db = initDb(env.SQLITE_DB_PATH);
+// Before the worker and the HTTP server: interrupted Sagas get a final, valid state first.
+await recoverInterruptedSagas(db);
 startBackgroundWorker(db, env.SESSION_TTL_HOURS);
 
 const app = createApp();

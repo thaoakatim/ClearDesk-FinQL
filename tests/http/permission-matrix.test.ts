@@ -2,7 +2,7 @@ import type { Response } from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { can, PERMISSION_ACTIONS, type PermissionAction } from '@shared/permissions';
 import type { ScenarioId, StaffRole } from '@shared/types';
-import { approve, closeHttp, confirmEstateEvidence, http, inject, newSession, NOTARIZED_SAMPLE, runDetail, staff } from './helpers';
+import { approve, closeHttp, confirmEstateEvidence, db, http, inject, newSession, NOTARIZED_SAMPLE, runDetail, staff } from './helpers';
 
 afterAll(closeHttp);
 
@@ -54,6 +54,31 @@ const CALLS: Record<Exclude<PermissionAction, 'VIEW_UNMASKED_PII'>, (sid: string
       .send({ target: 'PB2_BILL', sampleId: 'fake-bill-edited' });
   },
   RESET_SANDBOX: async (sid, role) => http().post('/api/sandbox/reset').set(staff(sid, role)),
+  OPEN_ESTATE_PHASE2: async (sid, role) => {
+    const runId = await runOf(sid, 'estate-phase1-postmortem-fraud');
+    expect((await approve(sid, runId, 'CSKH_TIER1', { decision: 'APPROVED' })).body.runStatus).toBe('COMPLETED');
+    return http().post(`/api/runs/${runId}/estate-phase2`).set(staff(sid, role));
+  },
+  INJECT_SCENARIO: async (sid, role) => http().post('/api/sandbox/inject/duplicate-clean').set(staff(sid, role)),
+  CREATE_TICKET: async (sid, role) =>
+    http().post('/api/tickets').set(staff(sid, role)).send({
+      playbook_type: 'PLAYBOOK_1_CONSOLIDATION',
+      channel: 'HOTLINE',
+      severity: 'P1_CONSOLIDATION',
+      subject_ref_id: 'CIF-1001',
+      title: 'Khách xin gộp 2 ví',
+      description: 'Khách CIF-1001 có 2 ví, muốn gộp về ví mới.',
+    }),
+  USE_COPILOT: async (sid, role) => {
+    const runId = await runOf(sid, 'duplicate-clean');
+    return http().post('/api/copilot/chat').set(staff(sid, role)).send({ runId, message: 'Tóm tắt 2 ví của khách' });
+  },
+  RERUN_EVIDENCE_QUERY: async (sid, role) => {
+    const { runId, taskId } = await inject(sid, 'duplicate-clean');
+    // The evidence query failed after every retry: no result, so no policy.
+    db().prepare("UPDATE tasks SET status = 'DEAD_LETTERED', result_payload = NULL, error_code = 'ERR_WORKER_EXECUTION' WHERE task_id = ?").run(taskId);
+    return http().post(`/api/runs/${runId}/rerun-evidence`).set(staff(sid, role));
+  },
 };
 
 describe('H14 — every (role × action) pair over HTTP matches src/shared/permissions.ts', () => {

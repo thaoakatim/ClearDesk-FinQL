@@ -4,12 +4,53 @@ import { BedrockAiProvider } from './providers/bedrock.provider';
 import { FallbackAiProvider } from './providers/fallback.provider';
 import { GeminiAiProvider } from './providers/gemini.provider';
 
-export interface SynthesizeOptions {
+export interface AiCallOptions {
+  /**
+   * Epoch ms by which the whole call (every provider down the chain) must answer. A provider gets
+   * only the time left; under MIN_PROVIDER_BUDGET_MS the router goes straight to the deterministic
+   * fallback. Without it each provider keeps its own 15s limit.
+   */
+  deadlineAt?: number;
+}
+
+export interface SynthesizeOptions extends AiCallOptions {
   /**
    * System prompt blocks (see system-prompts.ts), sent as Bedrock `system` and Gemini
    * `systemInstruction`. At most 2 blocks (Lambda proxy limit). Static text only, never PII.
    */
   system?: readonly string[];
+}
+
+/** A model call with less time than this left would almost certainly time out: skip it. */
+export const MIN_PROVIDER_BUDGET_MS = 2_000;
+
+/** NL → FinQL spec of a route that answers synchronously (ticket creation, scenario inject). */
+export const SPEC_AI_BUDGET_MS = 20_000;
+
+/** One deadline for a whole request that makes several AI calls. */
+export function aiDeadline(budgetMs: number): number {
+  return Date.now() + budgetMs;
+}
+
+class AiDeadlineError extends Error {
+  constructor() {
+    super('AI_DEADLINE_EXCEEDED');
+    this.name = 'AiDeadlineError';
+  }
+}
+
+async function withinDeadline<T>(work: Promise<T>, remainingMs: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AiDeadlineError()), remainingMs);
+  });
+  // A provider call that loses the race keeps running until its own 15s limit; its result is ignored.
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface IAiProvider {
@@ -123,10 +164,20 @@ export class AiProviderRouter {
    * one rejected (429/5xx/timeout/bad JSON). Each provider enforces its own 15s limit, so a call takes
    * at most ~15s per model provider before the deterministic fallback answers.
    */
-  private async route<T>(operation: string, call: (provider: IAiProvider) => Promise<T>): Promise<AiCallResult<T>> {
+  private async route<T>(
+    operation: string,
+    call: (provider: IAiProvider) => Promise<T>,
+    deadlineAt?: number,
+  ): Promise<AiCallResult<T>> {
     for (const [index, provider] of this.providers.entries()) {
+      const remaining = deadlineAt === undefined ? Infinity : deadlineAt - Date.now();
+      if (remaining < MIN_PROVIDER_BUDGET_MS) {
+        this.log(`[AI] ${provider.providerName} -> fallback op=${operation} reason=DEADLINE_EXCEEDED`);
+        break;
+      }
       try {
-        const data = await call(provider);
+        const work = call(provider);
+        const data = Number.isFinite(remaining) ? await withinDeadline(work, remaining) : await work;
         return this.answered(provider.providerName, data);
       } catch (err) {
         const next = this.providers[index + 1]?.providerName ?? 'fallback';
@@ -143,8 +194,8 @@ export class AiProviderRouter {
     return { data, aiMode };
   }
 
-  async generateStructuredSpec<T>(prompt: string, schema: object): Promise<AiCallResult<T>> {
-    return this.route('generateStructuredSpec', (p) => p.generateStructuredSpec<T>(prompt, schema));
+  async generateStructuredSpec<T>(prompt: string, schema: object, options?: AiCallOptions): Promise<AiCallResult<T>> {
+    return this.route('generateStructuredSpec', (p) => p.generateStructuredSpec<T>(prompt, schema), options?.deadlineAt);
   }
 
   async analyzeImage<T>(
@@ -152,13 +203,14 @@ export class AiProviderRouter {
     mimeType: string,
     prompt: string,
     schema: object,
+    options?: AiCallOptions,
   ): Promise<AiCallResult<T>> {
-    return this.route('analyzeImage', (p) => p.analyzeImage<T>(imageBuffer, mimeType, prompt, schema));
+    return this.route('analyzeImage', (p) => p.analyzeImage<T>(imageBuffer, mimeType, prompt, schema), options?.deadlineAt);
   }
 
   /** Every provider down the chain gets the same prompt and the same system blocks. */
   async synthesizeText(prompt: string, options?: SynthesizeOptions): Promise<AiCallResult<string>> {
-    return this.route('synthesizeText', (p) => p.synthesizeText(prompt, options));
+    return this.route('synthesizeText', (p) => p.synthesizeText(prompt, options), options?.deadlineAt);
   }
 }
 

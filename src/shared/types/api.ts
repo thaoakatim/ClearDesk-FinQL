@@ -12,6 +12,7 @@ import type {
   RunStatus,
   SagaStep,
   Task,
+  TaskStatus,
   Ticket,
   TicketChannel,
   TicketSeverity,
@@ -113,6 +114,20 @@ export interface ChildRunSummary {
   created_at: string;
 }
 
+/** POST /api/runs/:runId/rerun-evidence (no body, 201): the run's failed evidence query, queued again. */
+export interface RerunEvidenceResponse {
+  runId: string;
+  taskId: string;
+  /** Status of the new task after the route waited for it (≤ 3s). */
+  taskStatus: TaskStatus;
+}
+
+/** GET /api/audit/verify: the session's audit hash chain recomputed on the server. */
+export interface AuditVerifyResponse {
+  valid: boolean;
+  count: number;
+}
+
 export interface HandoffCheckPhoneRequest {
   phone: string;
 }
@@ -151,6 +166,10 @@ export interface RunDetailResponse {
   estateAdvisory?: HtkhEstateAdvisory | null;
   /** OCR results of this run, oldest first, masked for the viewer role (O2–O6). */
   visionResults?: VisionResult[];
+  /** ROLLED_BACK run: the retry run opened for the same ticket (`retry_of_run_id` = this run). */
+  retryRun?: ChildRunSummary | null;
+  /** True when the evidence query dead-lettered and POST /runs/:id/rerun-evidence would queue it again. */
+  evidenceRerunAvailable?: boolean;
 }
 
 // -----------------------------------------------------------------------------

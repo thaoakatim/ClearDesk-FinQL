@@ -3,23 +3,25 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { CopilotChatAcceptedResponse } from '@shared/types';
 import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
+import { aiDeadline } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
-import { can, PERMISSION_MATRIX } from '@shared/permissions';
 import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { getRun, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
 import { publishAudit } from '@server/engine/run-events';
 import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
-import { WorkflowError } from '@server/engine/workflow-error';
+import { assertCan } from '@server/engine/workflow-error';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
-import { aiRateLimiter } from '../middleware/rate-limiter';
+import { aiRateLimiter, finqlConsoleRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
 export const copilotRoutes = Router();
 
 /** actor id on the COPILOT_OUT_OF_SCOPE audit row. */
 const COPILOT_AGENT_ID = 'agent-1-copilot';
+/** Spec generation + synthesis of one chat answer, every provider included. */
+export const COPILOT_AI_BUDGET_MS = 25_000;
 
 const ChatSchema = z.object({
   runId: z.string().min(1),
@@ -48,6 +50,7 @@ const FinqlExecuteSchema = z.object({
 copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'USE_COPILOT');
     const body = ChatSchema.parse(req.body);
     const db = getDb();
     const runRow = getRun(db, sReq.demoSessionId, body.runId);
@@ -66,6 +69,8 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
     };
     res.status(202).json(ack);
 
+    // One AI budget for the whole answer (spec generation + synthesis).
+    const deadlineAt = aiDeadline(COPILOT_AI_BUDGET_MS);
     void (async () => {
       try {
         sseHub.publish(sReq.demoSessionId, body.runId, {
@@ -83,7 +88,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
         const prompt = ticketRow
           ? `${body.message}\n[Ticket context: ${runRow.playbook_type} ${ticketRow.subject_ref_id}]`
           : body.message;
-        const generated = await generateFinqlSpecFromNaturalLanguage(prompt);
+        const generated = await generateFinqlSpecFromNaturalLanguage(prompt, { deadlineAt });
 
         insertTask(db, {
           sessionId: sReq.demoSessionId,
@@ -145,6 +150,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
           question: body.message,
           rawFinqlResult: targetTask.result_payload ?? {},
           citedTaskIds,
+          deadlineAt,
         });
 
         if (grounded.outOfScope) {
@@ -204,16 +210,11 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
   }
 });
 
-copilotRoutes.post('/finql/execute', async (req, res, next) => {
+copilotRoutes.post('/finql/execute', finqlConsoleRateLimiter, async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
     const body = FinqlExecuteSchema.parse(req.body);
-    if (!can(sReq.actorRole, 'RUN_FINQL_CONSOLE')) {
-      throw new WorkflowError(403, 'ERR_ROLE_FORBIDDEN', PERMISSION_MATRIX.RUN_FINQL_CONSOLE.deniedReason, {
-        action: 'RUN_FINQL_CONSOLE',
-        role: sReq.actorRole,
-      });
-    }
+    assertCan(sReq.actorRole, 'RUN_FINQL_CONSOLE');
     const db = getDb();
     const runRow = getRun(db, sReq.demoSessionId, body.runId);
 

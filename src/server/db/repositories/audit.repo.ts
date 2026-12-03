@@ -15,17 +15,40 @@ export interface AppendAuditInput {
 /** `prev_hash` of the first audit row in every session (64 zeros). */
 export const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 
-function computeEntryHash(
-  prevHash: string,
-  sessionId: string,
-  runId: string,
-  action: string,
-  detailJson: string,
-  createdAt: string,
-): string {
+interface HashedAuditFields {
+  prevHash: string;
+  auditId: string;
+  sessionId: string;
+  runId: string;
+  taskId: string | null;
+  actorType: string;
+  actorId: string;
+  action: string;
+  detailJson: string;
+  createdAt: string;
+}
+
+/**
+ * Every column that says who did what, where and when is hashed, so changing the actor or moving a
+ * row to another task breaks `verifyAuditChain`. JSON-encoded as an array: no separator ambiguity.
+ */
+function computeEntryHash(f: HashedAuditFields): string {
   return crypto
     .createHash('sha256')
-    .update(`${prevHash}|${sessionId}|${runId}|${action}|${detailJson}|${createdAt}`)
+    .update(
+      JSON.stringify([
+        f.prevHash,
+        f.auditId,
+        f.sessionId,
+        f.runId,
+        f.taskId ?? '',
+        f.actorType,
+        f.actorId,
+        f.action,
+        f.detailJson,
+        f.createdAt,
+      ]),
+    )
     .digest('hex');
 }
 
@@ -48,14 +71,18 @@ export function appendAuditLog(db: Database.Database, input: AppendAuditInput): 
     const createdAt = new Date().toISOString();
     const auditId = `AUD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const detailJson = JSON.stringify(payload.detail);
-    const entryHash = computeEntryHash(
+    const entryHash = computeEntryHash({
       prevHash,
-      payload.sessionId,
-      payload.runId,
-      payload.action,
+      auditId,
+      sessionId: payload.sessionId,
+      runId: payload.runId,
+      taskId: payload.taskId ?? null,
+      actorType: payload.actorType,
+      actorId: payload.actorId,
+      action: payload.action,
       detailJson,
       createdAt,
-    );
+    });
 
     db.prepare(
       `INSERT INTO audit_logs (
@@ -131,14 +158,19 @@ export function listAuditLogsByRun(
 export function verifyAuditChain(db: Database.Database, sessionId: string): { valid: boolean; count: number } {
   const rows = db
     .prepare(
-      `SELECT session_id, run_id, action, detail_json, prev_hash, entry_hash, created_at
+      `SELECT audit_id, session_id, run_id, task_id, actor_type, actor_id, action, detail_json,
+              prev_hash, entry_hash, created_at
        FROM audit_logs
        WHERE session_id = ?
        ORDER BY rowid ASC`,
     )
     .all(sessionId) as Array<{
+    audit_id: string;
     session_id: string;
     run_id: string;
+    task_id: string | null;
+    actor_type: string;
+    actor_id: string;
     action: string;
     detail_json: string;
     prev_hash: string;
@@ -151,14 +183,18 @@ export function verifyAuditChain(db: Database.Database, sessionId: string): { va
     if (row.prev_hash !== expectedPrev) {
       return { valid: false, count: rows.length };
     }
-    const recomputed = computeEntryHash(
-      row.prev_hash,
-      row.session_id,
-      row.run_id,
-      row.action,
-      row.detail_json,
-      row.created_at,
-    );
+    const recomputed = computeEntryHash({
+      prevHash: row.prev_hash,
+      auditId: row.audit_id,
+      sessionId: row.session_id,
+      runId: row.run_id,
+      taskId: row.task_id,
+      actorType: row.actor_type,
+      actorId: row.actor_id,
+      action: row.action,
+      detailJson: row.detail_json,
+      createdAt: row.created_at,
+    });
     if (recomputed !== row.entry_hash) {
       return { valid: false, count: rows.length };
     }

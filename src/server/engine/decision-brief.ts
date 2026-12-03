@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import type { DecisionBrief, EstateAuditResult, HtkhEstateAdvisory, Task } from '@shared/types';
 import { synthesizeDecisionBrief } from '@server/ai/copilot-agent';
+import { aiDeadline } from '@server/ai/provider';
 import { getRun, listTasks } from '@server/db/repositories/workflow.repo';
 import { buildHtkhEstateAdvisory } from './policy-engine';
 import { evaluateRunPolicy, latestEvidenceTask } from './run-context';
@@ -10,6 +11,9 @@ import { evaluateRunPolicy, latestEvidenceTask } from './run-context';
  * H5: COPILOT_SYNTHESIS turns a run's playbook evidence (its latest FinQL result) into the ticket's
  * Decision Brief and, for PB4, the 3-block HTKH advisory. Results are stored; GET routes only read them.
  */
+
+/** AI budget of one synthesis (brief + PB4 family draft); the task lease is 120s. */
+export const SYNTHESIS_AI_BUDGET_MS = 60_000;
 
 /** actor id recorded on the synthesis task and on its DECISION_BRIEF_READY audit row. */
 export const SYNTHESIS_ACTOR_ID = 'agent-copilot-synthesis';
@@ -55,16 +59,19 @@ export async function synthesizeRunDecision(
   // A newer FinQL result replaced this evidence before we started; its own synthesis writes the brief.
   if (!evidence?.result_payload || evidence.task_id !== ref.evidenceTaskId) return skipped;
 
+  // Brief + PB4 family draft share one budget, well inside the 120s synthesis lease.
+  const deadlineAt = aiDeadline(SYNTHESIS_AI_BUDGET_MS);
   const decisionBrief = await synthesizeDecisionBrief({
     playbook: run.playbook_type,
     rawFinqlResult: evidence.result_payload,
     policy: view.policy,
     citedTaskIds: view.estateEvidence ? [evidence.task_id, view.estateEvidence.taskId] : [evidence.task_id],
     ...(view.estatePhase ? { estatePhase: view.estatePhase } : {}),
+    deadlineAt,
   });
 
   const audit = run.playbook_type === 'PLAYBOOK_4_ESTATE' ? asEstateAudit(evidence.result_payload) : null;
-  const estateAdvisory = audit ? await buildHtkhEstateAdvisory(audit) : null;
+  const estateAdvisory = audit ? await buildHtkhEstateAdvisory(audit, { deadlineAt }) : null;
   return { evidenceTaskId: ref.evidenceTaskId, decisionBrief, estateAdvisory };
 }
 

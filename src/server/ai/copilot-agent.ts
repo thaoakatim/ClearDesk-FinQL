@@ -97,6 +97,8 @@ export interface DecisionBriefRequest {
   citedTaskIds: string[];
   /** PB4: phase the policy was evaluated for. Defaults to Phase 2 when the policy carries legal error codes. */
   estatePhase?: EstateBriefPhase;
+  /** Overall AI deadline of the caller (epoch ms), see AiCallOptions. */
+  deadlineAt?: number;
 }
 
 type BriefDraft = Omit<DecisionBrief, 'citedTaskIds' | 'aiMode'>;
@@ -425,6 +427,7 @@ export async function synthesizeDecisionBrief(req: DecisionBriefRequest): Promis
 
   const res = await aiRouter.synthesizeText(decisionBriefPrompt(req, sanitized, draft), {
     system: systemPromptFor('DECISION_BRIEF'),
+    deadlineAt: req.deadlineAt,
   });
   const modelSummary = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_MODEL_SUMMARY_CHARS);
   if (modelSummary === '') {
@@ -508,6 +511,8 @@ export async function answerGroundedCopilotQuestion(params: {
   question: string;
   rawFinqlResult: Record<string, unknown>;
   citedTaskIds: string[];
+  /** Overall AI deadline of the chat request (epoch ms). */
+  deadlineAt?: number;
 }): Promise<GroundedCopilotAnswer> {
   const sanitizedContext = sanitizePayloadForLlm(params.rawFinqlResult);
   const prompt = copilotUserPrompt(params.question, sanitizedContext, params.citedTaskIds);
@@ -519,7 +524,10 @@ export async function answerGroundedCopilotQuestion(params: {
     detectedBy,
   });
 
-  const res = await aiRouter.synthesizeText(prompt, { system: systemPromptFor('COPILOT_ANSWER') });
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('COPILOT_ANSWER'),
+    deadlineAt: params.deadlineAt,
+  });
   if (res.aiMode !== 'fallback' && detectOutOfScope(res.data)) return refused(res.aiMode, 'MODEL');
 
   const modelAnswer = res.aiMode === 'fallback' ? '' : normalizePlainText(res.data, 'list');
@@ -601,13 +609,19 @@ export function buildFamilyNoticeTemplate(audit: EstateAuditResult): Omit<Family
  * `buildFamilyDraftContext`. In fallback mode (no provider, 429/5xx, timeout) the body is a
  * deterministic Vietnamese template, never the generic fallback summary string.
  */
-export async function synthesizeFamilyCondolenceDraft(audit: EstateAuditResult): Promise<FamilyCondolenceDraft> {
+export async function synthesizeFamilyCondolenceDraft(
+  audit: EstateAuditResult,
+  options: { deadlineAt?: number } = {},
+): Promise<FamilyCondolenceDraft> {
   const context = buildFamilyDraftContext(audit);
 
   // Instructions live in the FAMILY_DRAFT system prompt; the user message carries data only.
   const prompt = redactLongDigitRuns(promptBlock('du_lieu', `Dữ liệu đã che PII: ${JSON.stringify(context)}`));
 
-  const res = await aiRouter.synthesizeText(prompt, { system: systemPromptFor('FAMILY_DRAFT') });
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('FAMILY_DRAFT'),
+    deadlineAt: options.deadlineAt,
+  });
   const aiBody = res.aiMode === 'fallback' ? '' : cleanModelProse(res.data, MAX_FAMILY_BODY_CHARS);
   if (aiBody === '') {
     return { ...buildFamilyNoticeTemplate(audit), aiMode: 'fallback' };

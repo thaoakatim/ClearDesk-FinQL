@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS runs (
   initiated_role   TEXT NOT NULL,
   status           TEXT NOT NULL,
   parent_run_id    TEXT,
+  -- Retry run: the ROLLED_BACK run this attempt replaces (same ticket, playbook, parent, trigger)
+  retry_of_run_id  TEXT,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL,
   UNIQUE (session_id, run_id),
@@ -54,9 +56,13 @@ CREATE TABLE IF NOT EXISTS runs (
     REFERENCES tickets(session_id, ticket_id) ON DELETE CASCADE,
   -- NULL parent_run_id is allowed (composite FKs are not checked when a column is NULL)
   FOREIGN KEY (session_id, parent_run_id)
+    REFERENCES runs(session_id, run_id) ON DELETE CASCADE,
+  FOREIGN KEY (session_id, retry_of_run_id)
     REFERENCES runs(session_id, run_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_runs_session ON runs(session_id, updated_at DESC);
+-- At most one retry per rolled-back run (NULLs are not compared, so first attempts are unaffected)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_retry_of ON runs(session_id, retry_of_run_id);
 
 CREATE TABLE IF NOT EXISTS tasks (
   task_id            TEXT PRIMARY KEY,
@@ -80,6 +86,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   max_retries        INTEGER NOT NULL DEFAULT 3,
   lease_owner        TEXT,
   lease_expires_at   TEXT,
+  -- Retry backoff: a QUEUED task is not claimed before this instant (NULL = claimable now)
+  next_attempt_at    TEXT,
   latency_ms         INTEGER,
   created_at         TEXT NOT NULL,
   started_at         TEXT,
