@@ -6,7 +6,9 @@ import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
 import { can, PERMISSION_MATRIX } from '@shared/permissions';
+import { appendAuditLog } from '@server/db/repositories/audit.repo';
 import { getRun, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
+import { publishAudit } from '@server/engine/run-events';
 import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
 import { WorkflowError } from '@server/engine/workflow-error';
@@ -15,6 +17,9 @@ import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
 export const copilotRoutes = Router();
+
+/** actor id on the COPILOT_OUT_OF_SCOPE audit row. */
+const COPILOT_AGENT_ID = 'agent-1-copilot';
 
 const ChatSchema = z.object({
   runId: z.string().min(1),
@@ -135,11 +140,35 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
           },
         });
 
+        const citedTaskIds = [targetTask.task_id];
         const grounded = await answerGroundedCopilotQuestion({
           question: body.message,
-          rawFinqlResult: targetTask?.result_payload ?? {},
-          citedTaskIds: targetTask ? [targetTask.task_id] : [taskId],
+          rawFinqlResult: targetTask.result_payload ?? {},
+          citedTaskIds,
         });
+
+        if (grounded.outOfScope) {
+          // SOC trail of refused questions. audit_logs is readable by Tier 1: never the question text.
+          try {
+            const audit = appendAuditLog(db, {
+              sessionId: sReq.demoSessionId,
+              runId: body.runId,
+              taskId,
+              actorType: 'AGENT_1',
+              actorId: COPILOT_AGENT_ID,
+              action: 'COPILOT_OUT_OF_SCOPE',
+              detail: {
+                ai_mode: grounded.aiMode,
+                detected_by: grounded.detectedBy,
+                requested_by: sReq.actorId,
+                requested_by_role: sReq.actorRole,
+              },
+            });
+            publishAudit(sReq.demoSessionId, body.runId, audit);
+          } catch (auditErr) {
+            console.error(`[Copilot] COPILOT_OUT_OF_SCOPE audit failed on run ${body.runId} task ${taskId}:`, auditErr);
+          }
+        }
 
         sseHub.publish(sReq.demoSessionId, body.runId, {
           type: 'copilot.progress',
@@ -147,10 +176,10 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             runId: body.runId,
             taskId,
             stage: 'COMPLETED',
-            message: 'Hoàn tất tổng hợp câu trả lời.',
+            message: grounded.outOfScope ? 'Câu hỏi nằm ngoài phạm vi hỗ trợ.' : 'Hoàn tất tổng hợp câu trả lời.',
             answer: grounded.answer,
-            citedTaskIds: targetTask ? [targetTask.task_id] : [taskId],
             aiMode: grounded.aiMode,
+            ...(grounded.outOfScope ? { outOfScope: true } : { citedTaskIds }),
           },
         });
       } catch (err) {

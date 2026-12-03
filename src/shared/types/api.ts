@@ -324,6 +324,11 @@ export type SseEvent =
          * `ERR_FINQL_MUTATION_FORBIDDEN`, `ERR_TASK_NOT_FINISHED`). Optional: older clients ignore it.
          */
         errorCode?: string;
+        /**
+         * Set to true on `COMPLETED` when Copilot refused an out-of-scope question; `answer` is then a
+         * fixed notice with no citation. Optional: older clients ignore it.
+         */
+        outOfScope?: boolean;
       };
     }
   | { type: 'run.updated'; payload: Run }

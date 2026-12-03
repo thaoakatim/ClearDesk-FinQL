@@ -4,11 +4,19 @@ import { BedrockAiProvider } from './providers/bedrock.provider';
 import { FallbackAiProvider } from './providers/fallback.provider';
 import { GeminiAiProvider } from './providers/gemini.provider';
 
+export interface SynthesizeOptions {
+  /**
+   * System prompt blocks (see system-prompts.ts), sent as Bedrock `system` and Gemini
+   * `systemInstruction`. At most 2 blocks (Lambda proxy limit). Static text only, never PII.
+   */
+  system?: readonly string[];
+}
+
 export interface IAiProvider {
   readonly providerName: AiMode;
   generateStructuredSpec<T>(prompt: string, schema: object): Promise<T>;
   analyzeImage<T>(imageBuffer: Buffer, mimeType: string, prompt: string, schema: object): Promise<T>;
-  synthesizeText(prompt: string): Promise<string>;
+  synthesizeText(prompt: string, options?: SynthesizeOptions): Promise<string>;
 }
 
 export interface AiCallResult<T> {
@@ -148,8 +156,9 @@ export class AiProviderRouter {
     return this.route('analyzeImage', (p) => p.analyzeImage<T>(imageBuffer, mimeType, prompt, schema));
   }
 
-  async synthesizeText(prompt: string): Promise<AiCallResult<string>> {
-    return this.route('synthesizeText', (p) => p.synthesizeText(prompt));
+  /** Every provider down the chain gets the same prompt and the same system blocks. */
+  async synthesizeText(prompt: string, options?: SynthesizeOptions): Promise<AiCallResult<string>> {
+    return this.route('synthesizeText', (p) => p.synthesizeText(prompt, options));
   }
 }
 

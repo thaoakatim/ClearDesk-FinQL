@@ -38,13 +38,16 @@ export function CopilotChatTab() {
                 ? 'bg-pink-950/40 border border-pink-700/40 text-pink-100 ml-6'
                 : msg.failed
                   ? 'bg-rose-950/40 border border-rose-700/50 text-rose-100 mr-4'
-                  : 'bg-slate-900 border border-slate-800 text-slate-200 mr-4'
+                  : msg.outOfScope
+                    ? 'bg-amber-950/40 border border-amber-700/50 text-amber-100 mr-4'
+                    : 'bg-slate-900 border border-slate-800 text-slate-200 mr-4'
             }`}
           >
             <div className="whitespace-pre-wrap">{msg.text}</div>
-            {(msg.aiMode || msg.stage) && (
+            {(msg.aiMode || msg.stage || msg.outOfScope) && (
               <div className="mt-1 text-[10px] font-mono text-slate-400">
                 {msg.aiMode ? `aiMode: ${msg.aiMode}` : ''} {msg.stage ? `· ${msg.stage}` : ''}
+                {msg.outOfScope && <span className="ml-1 text-amber-300">· Ngoài phạm vi</span>}
               </div>
             )}
           </div>

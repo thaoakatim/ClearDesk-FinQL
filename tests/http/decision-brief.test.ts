@@ -475,7 +475,7 @@ describe('H5 (c) — Copilot answers', () => {
       citedTaskIds: [cluster.taskId],
     });
     // The inject's background synthesis also calls the model; pick the Copilot prompt.
-    const prompt = synth.mock.calls.map((call) => call[0]).find((p) => p.includes('Câu hỏi:'));
+    const prompt = synth.mock.calls.map((call) => call[0]).find((p) => p.includes('<cau_hoi>'));
     expect(prompt).toBeDefined();
     if (!prompt) return;
     expectNoSeedPii(prompt);

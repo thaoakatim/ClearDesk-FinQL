@@ -376,12 +376,30 @@ sequenceDiagram
     R-)H: copilot.progress EXECUTING_FINQL
     R->>W: tạo task FINQL_QUERY rồi runTaskNow
     alt task SUCCEEDED
-        R-)H: SYNTHESIZING rồi COMPLETED {answer, citedTaskIds, aiMode}
+        R-)H: SYNTHESIZING
+        R->>R: synthesizeText(<cau_hoi> + <du_lieu>, system [BASE, COPILOT_ANSWER])
+        alt mô hình trả OUT_OF_SCOPE, hoặc fallback khớp từ khóa ngoài phạm vi
+            R->>R: audit COPILOT_OUT_OF_SCOPE (không lưu câu hỏi)
+            R-)H: COMPLETED {answer cố định, outOfScope: true, aiMode}
+        else trong phạm vi
+            R-)H: COMPLETED {answer plain text + "Nguồn: FinQL task …", citedTaskIds, aiMode}
+        end
     else FAILED_VALIDATION, DEAD_LETTERED hoặc chưa xong sau 3s
         R-)H: FAILED {message tiếng Việt, errorCode}
         Note over R: không gọi mô hình. Ví dụ ERR_FINQL_OUT_OF_TICKET_SCOPE
     end
 ```
+
+- **System prompt.** Hướng dẫn nằm trong 2 system block (`ai/system-prompts.ts`): `BASE_SYSTEM_PROMPT` (vai trò, phạm vi, Zero-PII,
+  không bịa số liệu hay điều luật, chống prompt injection, plain text) và block riêng `COPILOT_ANSWER_PROMPT` (cách trình bày, mã
+  `OUT_OF_SCOPE`, bảng tham chiếu nghiệp vụ tĩnh). Tin nhắn `user` chỉ chứa dữ liệu: câu hỏi trong `<cau_hoi>`, kết quả FinQL đã che
+  trong `<du_lieu>`; thẻ do người dùng gõ vào bị xóa trước (`stripPromptTags`).
+- **Phạm vi.** Dữ liệu ticket đang mở, quy trình 4 playbook, trạng thái và mã lỗi, các quy định trong bảng tham chiếu. Câu hỏi ngoài phạm vi
+  nhận thông báo cố định `COPILOT_OUT_OF_SCOPE_MESSAGE`. Khi có mô hình, chỉ mã `OUT_OF_SCOPE` mới gây từ chối; danh sách từ khóa
+  (`ai/copilot-scope.ts`) chỉ dùng trên đường xác định (fallback hoặc mô hình trả rỗng). Lưu ý: truy vấn FinQL chỉ đọc vẫn chạy trước bước này.
+- **Định dạng.** `normalizePlainText(..., 'list')` (`ai/output-format.ts`) bỏ markdown (`**`, `#`, bảng, code fence, link, HTML, emoji),
+  đổi mọi bullet thành `- ` và bỏ dòng "Nguồn:" mô hình tự viết. Sau đó `redactLongDigitRuns`, cắt 1500 ký tự, rồi server gắn
+  `\n\nNguồn: FinQL task …`. UI hiển thị bằng `whitespace-pre-wrap`; tin bị từ chối có viền amber và nhãn "Ngoài phạm vi".
 
 ### 5.2. Idempotency và gửi lại
 
@@ -395,7 +413,8 @@ sequenceDiagram
 
 - Mỗi hành động quan trọng gọi `appendAuditLog`, bọc trong `BEGIN IMMEDIATE`: `entry_hash = SHA-256(prev_hash | session | run | action | detail | thời điểm)`. Chuỗi được kiểm bằng `verifyAuditChain`.
 - Tên hành động đáng chú ý: `FINQL_EXECUTED`, `SOC_INSIDER_THREAT_ALERT`, `HUMAN_APPROVED`, `SAGA_ROLLED_BACK`, `HANDOFF_TTL_EXPIRED`, `OCR_CONFIRMED_BY_HUMAN`,
-  `AMOUNT_MISMATCH`, `DECISION_BRIEF_READY`, `ESTATE_PHASE2_OPENED`, `ROLE_SWITCHED`, `PII_UNMASKED_VIEW`.
+  `AMOUNT_MISMATCH`, `DECISION_BRIEF_READY`, `ESTATE_PHASE2_OPENED`, `ROLE_SWITCHED`, `PII_UNMASKED_VIEW`,
+  `COPILOT_OUT_OF_SCOPE` (detail: `ai_mode`, `detected_by` MODEL hoặc KEYWORD, người hỏi; không lưu câu hỏi).
 - Nội dung nhạy cảm không vào audit: CCCD trong diff OCR bị che, ghi chú tự do của người duyệt chỉ nằm ở bảng `approvals`.
 
 ### 5.4. SSE (`GET /api/runs/:id/stream`)
@@ -411,10 +430,12 @@ sequenceDiagram
 | Việc | Đầu vào gửi mô hình | Khi mô hình lỗi hoặc trả sai |
 | :--- | :--- | :--- |
 | NL → FinQL spec (`spec-generator.ts`) | prompt đã thay số dài bằng `{{ID_n}}` | spec xác định dựng từ prompt gốc; spec sai kiểu cũng rơi về đây |
-| Decision Brief, HTKH Advisory, Copilot | dữ liệu đã `applyRbacPiiMask(..., 'CSKH_TIER1')` + `redactLongDigitRuns` | văn bản xác định theo từng playbook |
+| Decision Brief, HTKH Advisory, Copilot | system `[BASE, <tác vụ>]` (`ai/system-prompts.ts`); `user` chỉ chứa dữ liệu trong thẻ `<du_lieu>` (Copilot thêm `<cau_hoi>`), đã `applyRbacPiiMask(..., 'CSKH_TIER1')` + `redactLongDigitRuns` | văn bản xác định theo từng playbook. Câu trả lời của mô hình đi qua `normalizePlainText` (Copilot: `list`; Brief và thư chia buồn: `prose`, một đoạn), `redactLongDigitRuns`, rồi cắt (Copilot 1500, Brief 1200, thư chia buồn 800 ký tự). Rỗng sau khi làm sạch, hoặc Brief/thư trả `OUT_OF_SCOPE`, thì dùng văn bản xác định |
 | OCR (`vision-ocr.ts`) | ảnh (không PII trong prompt); văn bản trong ảnh coi là dữ liệu | ảnh mẫu: giá trị chuẩn; ảnh tải lên: form nhập tay |
 
 Router thử tuần tự `bedrock → gemini → fallback`; mỗi provider có timeout 15 giây, mỗi lần tụt bậc ghi một dòng log `[AI] a -> b op=... reason=...` (không kèm prompt).
+Mọi provider trong chuỗi nhận cùng prompt và cùng system block: Bedrock gửi `system: [{text}]` (proxy cho tối đa 2 block), Gemini gửi
+`config.systemInstruction` (nối 2 block) với `temperature: 0.2` như Bedrock, fallback bỏ qua.
 `/api/health` báo `aiProviderChain` và `aiLastAnsweredBy`.
 
 ### 5.6. Worker, hết hạn và tắt máy
@@ -451,6 +472,7 @@ Router thử tuần tự `bedrock → gemini → fallback`; mỗi provider có t
 | Spec từ ngôn ngữ tự nhiên | `src/server/ai/spec-generator.ts`, `src/shared/finql/{spec,compiler}.ts` |
 | FinQL: parse, validate, scope guard, thực thi | `src/server/finql/{lexer,parser,validator,scope-guard,executor,pii-masker}.ts` |
 | Chuỗi AI | `src/server/ai/provider.ts`, `ai/providers/{bedrock,gemini,fallback}.provider.ts` |
+| System prompt, chuẩn hóa output, phạm vi Copilot | `ai/system-prompts.ts`, `ai/output-format.ts`, `ai/copilot-scope.ts` |
 | Decision Brief, Advisory | `engine/decision-brief.ts`, `engine/run-lifecycle.ts`, `ai/copilot-agent.ts` |
 | Chính sách (Policy-as-Code) | `engine/policy-engine.ts`, `engine/run-context.ts` |
 | Duyệt, idempotency, maker-checker | `engine/approval-service.ts` |
