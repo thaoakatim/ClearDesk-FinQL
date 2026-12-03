@@ -10,8 +10,10 @@ import Database from 'better-sqlite3';
  * an incompatible file is backed up and recreated instead of being migrated column by column.
  *
  * Bump SCHEMA_VERSION whenever `schema.sql` changes in a way `IF NOT EXISTS` cannot apply.
+ * v3: `runs.retry_of_run_id`, `tasks.next_attempt_at`, and the audit hash chain v3 (a v2 chain does not
+ * verify, so a v2 file is always recreated; the missing columns make `findSchemaDrift` report it).
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 export type SchemaDecision =
   /** No file, or an empty one: create from schema.sql. */
