@@ -32,14 +32,14 @@ export function InteractiveCard(props: InteractiveCardProps) {
     'block w-full rounded-card border text-left shadow-card transition-momo',
     'focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-momo-pink-minus1',
     CARD_PADDING_CLASS[padding],
-    isSelected ? 'border-momo-pink-plus2 bg-momo-pink-minus2/60' : 'border-line',
+    isSelected ? 'border-momo-pink-plus2 bg-momo-pink-minus2/60' : 'border-momo-pink-minus1/85 ring-1 ring-momo-pink-minus2/80',
     !isSelected && (surface === 'subtle' ? 'bg-subtle' : 'bg-surface'),
     disabled
       ? 'cursor-not-allowed opacity-55'
       : cx(
           'cursor-pointer hover:-translate-y-0.5 hover:shadow-card-hover',
           'active:translate-y-0 active:border-momo-pink-plus2 active:bg-momo-pink-minus2/60',
-          !isSelected && 'hover:border-momo-pink-minus1',
+          !isSelected && 'hover:border-momo-pink-plus1',
           !isSelected && surface === 'subtle' && 'hover:bg-surface',
         ),
     className,
