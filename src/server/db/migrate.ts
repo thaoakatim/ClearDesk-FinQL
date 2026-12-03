@@ -86,15 +86,16 @@ export function decideSchemaAction(dbPath: string, schemaSql: string): SchemaDec
       // Written by a newer build (a rollback): never wipe it, the older code may still work on it.
       return { action: 'KEEP', stampVersion: false };
     }
-    if (version === SCHEMA_VERSION) return { action: 'KEEP', stampVersion: false };
+    // Also checked at the current version: a file stamped with this version by an earlier build can still lack
+    // columns (`no such column: retry_of_run_id` when schema.sql creates its index).
     const drift = findSchemaDrift(existing, schemaSql);
     if (drift.length > 0) {
       return {
         action: 'BACKUP_AND_RECREATE',
-        reason: `schema version ${version} < ${SCHEMA_VERSION} and ${drift.join('; ')}`,
+        reason: `schema version ${version}, expected ${SCHEMA_VERSION}, and ${drift.join('; ')}`,
       };
     }
-    return { action: 'KEEP', stampVersion: true };
+    return { action: 'KEEP', stampVersion: version < SCHEMA_VERSION };
   } catch (err) {
     return { action: 'BACKUP_AND_RECREATE', reason: `file is not a readable database (${errorName(err)})` };
   } finally {

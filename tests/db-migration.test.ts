@@ -115,6 +115,19 @@ describe('P2 — SQLite schema versioning and recovery', () => {
     expect(columnsOf(db, 'tasks')).toContain('next_attempt_at');
     expect(db.prepare("SELECT COUNT(*) AS n FROM demo_sessions WHERE session_id = 'v2-session'").get()).toEqual({ n: 0 });
   });
+  it('a file stamped with the current version but missing a column is backed up and recreated', () => {
+    const stamped = new Database(dbFile);
+    stamped.exec(SCHEMA_SQL);
+    stamped.exec('ALTER TABLE tasks DROP COLUMN next_attempt_at');
+    insertSession(stamped, 'mis-stamped');
+    stamped.pragma(`user_version = ${SCHEMA_VERSION}`);
+    stamped.close();
+    const db = initDb(dbFile, { log });
+    expect(logs.join('\n')).toMatch(/Outdated database .*tasks lacks column\(s\) next_attempt_at/);
+    expect(backupsOf(dbFile)).toHaveLength(1);
+    expect(columnsOf(db, 'tasks')).toContain('next_attempt_at');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM demo_sessions').get()).toEqual({ n: 0 });
+  });
   it('keeps a current-schema file that predates versioning (user_version 0) and stamps it', () => {
     writeCurrentDb(dbFile, 0);
 
