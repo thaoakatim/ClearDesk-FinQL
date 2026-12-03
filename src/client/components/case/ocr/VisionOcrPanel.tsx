@@ -4,6 +4,7 @@ import { samplesForTarget } from '@shared/vision-samples';
 import { Loader2, ScanText, Send, Trash2 } from 'lucide-react';
 import { useWorkspace } from '@client/context/workspace-context';
 import { ErrorNotice } from '@client/components/common/ErrorNotice';
+import { Button, Card, InteractiveCard } from '@client/components/ui';
 import { Lightbox } from '@client/components/common/Lightbox';
 import { isTransportError, notifyApiError, toApiError, type ApiError } from '@client/lib/api-error';
 import { formatBytes } from '@client/lib/format';
@@ -181,33 +182,38 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
     : 'none';
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-3 text-xs">
+    <Card className="space-y-4 text-sm">
       <div className="space-y-0.5">
-        <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-          <ScanText className="h-3.5 w-3.5 text-pink-400" />
+        <div className="type-card-label flex flex-wrap items-center gap-2 text-ink">
+          <ScanText className="h-4 w-4 text-momo-pink-plus2" />
           {title}
-          <code className="font-mono text-[10px] font-normal text-slate-500">{target}</code>
+          <code className="font-mono text-[11px] font-normal text-ink-muted">{target}</code>
         </div>
-        {description && <p className="text-[11px] text-slate-400">{description}</p>}
+        {description && <p className="type-caption text-ink-muted">{description}</p>}
       </div>
 
-      <div className="space-y-1.5">
-        <div className="text-[11px] font-medium text-slate-300">Ảnh mẫu 1-click (gọi OCR thật trên máy chủ)</div>
-        <div className="flex flex-wrap gap-2">
+      <div className="space-y-2">
+        <div className="type-caption font-medium text-ink-secondary">Ảnh mẫu 1-click (gọi OCR thật trên máy chủ)</div>
+        <div className="grid gap-2 sm:grid-cols-2">
           {samples.map((sample) => {
             const loading = busy?.kind === 'sample' && busy.sampleId === sample.id;
             return (
-              <button
+              <InteractiveCard
                 key={sample.id}
-                type="button"
+                padding="sm"
                 disabled={busy !== null || lock !== null}
                 title={lock ?? undefined}
                 onClick={() => void analyzeSample(sample.id)}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-left text-slate-200 hover:border-pink-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {loading ? <Loader2 className="h-7 w-7 animate-spin p-1.5 text-pink-300" /> : <SampleThumb src={sample.publicPath} alt={sample.label} />}
-                {sample.label}
-              </button>
+                <span className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
+                  {loading ? (
+                    <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2.5 text-momo-pink-plus2" />
+                  ) : (
+                    <SampleThumb src={sample.publicPath} alt={sample.label} />
+                  )}
+                  {sample.label}
+                </span>
+              </InteractiveCard>
             );
           })}
         </div>
@@ -215,56 +221,60 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
 
       <ImageDropzone disabled={busy !== null || lock !== null} preparing={preparing} onFile={(file) => void handleFile(file)} />
       {prepError && (
-        <div role="alert" className="rounded border border-rose-700/60 bg-rose-950/40 px-2.5 py-1.5 text-[11px] text-rose-200">
+        <div
+          role="alert"
+          className="rounded-[10px] border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text"
+        >
           {prepError}
         </div>
       )}
 
       {pendingUpload && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-700 bg-slate-950/60 p-2">
+        <div className="flex flex-wrap items-center gap-3 rounded-tile border border-line bg-subtle p-3">
           <button
             type="button"
             aria-label="Xem ảnh sẽ gửi cỡ lớn"
             onClick={() => setLightbox({ src: pendingUpload.previewUrl, caption: 'Ảnh đã nén sẽ gửi đi' })}
-            className="h-16 w-16 shrink-0 overflow-hidden rounded border border-slate-700"
+            className="h-16 w-16 shrink-0 overflow-hidden rounded-[10px] border border-line-strong bg-surface"
           >
             <img src={pendingUpload.previewUrl} alt="Ảnh đã nén sẽ gửi đi" className="h-full w-full object-cover" />
           </button>
-          <div className="min-w-0 flex-1 text-[11px] text-slate-300">
-            <div>
+          <div className="type-caption min-w-0 flex-1 text-ink-secondary">
+            <div className="tabular-nums">
               Đã nén: {pendingUpload.width}×{pendingUpload.height}px · {formatBytes(pendingUpload.bytes)} JPEG
             </div>
-            <div className="text-slate-500">Ảnh gốc {formatBytes(pendingUpload.originalBytes)}</div>
+            <div className="text-ink-muted tabular-nums">Ảnh gốc {formatBytes(pendingUpload.originalBytes)}</div>
           </div>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
+          <div className="flex gap-2">
+            <Button
+              variant="secondary-brand"
               disabled={busy !== null || lock !== null}
               onClick={() => void analyzeUpload()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-pink-600 px-3 py-1.5 font-semibold text-white hover:bg-pink-500 disabled:cursor-not-allowed disabled:opacity-60"
+              leftIcon={
+                busy?.kind === 'upload' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />
+              }
             >
-              {busy?.kind === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               {busy?.kind === 'upload' ? 'Đang đọc ảnh…' : 'Gửi ảnh để OCR'}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="outline"
               aria-label="Bỏ ảnh đã chọn"
               disabled={busy?.kind === 'upload'}
               onClick={() => replacePendingUpload(null, true)}
-              className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:text-rose-300 disabled:opacity-50"
+              className="px-2.5 hover:border-danger-border hover:bg-danger-bg hover:text-danger-text"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+              <Trash2 className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       )}
 
       {(busy?.kind === 'sample' || busy?.kind === 'upload') && (
-        <div role="status" className="text-[11px] text-pink-200 animate-pulse">
+        <div role="status" className="type-caption animate-pulse text-momo-pink-plus2">
           Đang đọc ảnh trên máy chủ… (AI có tối đa 15 giây, quá hạn sẽ tự chuyển chế độ dự phòng)
         </div>
       )}
-      {lock && <div className="text-[11px] text-amber-200/90">🔒 {lock}</div>}
+      {lock && <div className="type-caption text-warning-text">🔒 {lock}</div>}
       {error && <ErrorNotice error={error} />}
 
       {selected && (
@@ -285,7 +295,7 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
             />
           ) : (
             // The server refuses to overwrite a confirmation (409 ERR_VISION_ALREADY_CONFIRMED).
-            <div className="rounded border border-emerald-800/50 bg-emerald-950/20 px-2.5 py-1.5 text-[11px] text-emerald-100">
+            <div className="rounded-[10px] border border-success-border bg-success-bg px-3 py-2 text-xs text-success-text">
               Dữ liệu này đã được xác nhận và đang được FinQL / Policy sử dụng. Muốn sửa, hãy đọc lại ảnh (ảnh mẫu hoặc
               tải lên) để tạo một lần xác nhận mới — lần xác nhận mới nhất sẽ được dùng.
             </div>
@@ -296,6 +306,6 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
       <VisionHistoryList results={merged} selectedTaskId={selected?.taskId ?? null} onSelect={setSelectedTaskId} />
 
       {lightbox && <Lightbox src={lightbox.src} alt={lightbox.caption} onClose={() => setLightbox(null)} />}
-    </div>
+    </Card>
   );
 }

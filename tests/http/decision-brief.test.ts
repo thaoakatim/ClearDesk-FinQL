@@ -56,16 +56,29 @@ const ALL_SCENARIOS: ScenarioId[] = [
 
 /** Words only the right playbook template produces, from the seeded data. */
 const BRIEF_EXPECTATIONS: Array<[ScenarioId, string[]]> = [
-  ['duplicate-clean', ['Đủ điều kiện hợp nhất ví', 'Soft-Consolidation', 'CIF-1001', 'Customer Handoff']],
-  ['duplicate-paylater-blocker', ['Chưa thể hợp nhất ví', 'dư nợ Ví Trả Sau 1.250.000đ', 'Hard Blocker']],
-  // CIF-1003 also owns the seeded mule wallets, so the cluster's highest ATO score is 95.
-  ['duplicate-ato-scam', ['chiếm đoạt tài khoản (ATO)', '95/100 vượt ngưỡng 80', 'CIF-1003', 'Playbook 3']],
-  ['saga-rollback-fault', ['Đủ điều kiện hợp nhất ví', 'CIF-1001']],
-  ['fake-bill-napas-timeout', ['FAKE BILL', 'NOT_FOUND_IN_LEDGER', 'TXN-FAKE-999999']],
-  ['scam-3hop', ['EMERGENCY_FREEZE', 'ACC-VICTIM-301', '45.000.000đ', 'ACC-MULE-F2A', 'ACC-MULE-F2B']],
-  ['estate-phase1-postmortem-fraud', ['Pha 1', 'POST_MORTEM_DRAINING_ALERT', '15.059.000đ', 'Di sản ròng dự kiến 36.250.000đ']],
-  ['estate-phase2-notarized-settle', ['Pha 1', 'Văn bản công chứng', 'Di sản ròng dự kiến 36.250.000đ']],
+  ['duplicate-clean', ['Đủ điều kiện hợp nhất ví', 'khách CIF-1001', 'hủy liên kết ngân hàng cũ', 'số điện thoại chính chủ']],
+  ['duplicate-paylater-blocker', ['Chưa thể hợp nhất ví', 'dư nợ Ví Trả Sau 1.250.000đ', 'Nút ký duyệt bị khóa']],
+  // CIF-1003 also owns the seeded mule wallets, so the cluster's highest account-takeover score is 95.
+  ['duplicate-ato-scam', ['nguy cơ chiếm đoạt tài khoản là 95/100', 'vượt mức cho phép (80/100)', 'khách CIF-1003', 'ticket chuyển cấp']],
+  ['saga-rollback-fault', ['Đủ điều kiện hợp nhất ví', 'khách CIF-1001']],
+  // PB2 bill and PB3 freeze summaries name the evidence ids from the seeded data.
+  ['fake-bill-napas-timeout', ['bill giả mạo', 'không có trong sổ cái', 'TXN-FAKE-999999']],
+  ['scam-3hop', ['khóa chiều tiền ra', 'ACC-VICTIM-301', '45.000.000đ', 'ACC-MULE-F2A', 'ACC-MULE-F2B']],
+  ['estate-phase1-postmortem-fraud', ['Tạm khóa ví để bảo vệ di sản', 'sau ngày mất', '15.059.000đ', 'Di sản ròng dự kiến 36.250.000đ']],
+  ['estate-phase2-notarized-settle', ['Tạm khóa ví để bảo vệ di sản', 'văn bản công chứng', 'Di sản ròng dự kiến 36.250.000đ']],
 ];
+
+/** Which AI-written parts each playbook's brief carries: the explanation is PB3 only, the customer message PB1 and PB3. */
+const BRIEF_PARTS: Record<ScenarioId, { explanation: boolean; reassurance: boolean }> = {
+  'duplicate-clean': { explanation: false, reassurance: true },
+  'duplicate-paylater-blocker': { explanation: false, reassurance: true },
+  'duplicate-ato-scam': { explanation: false, reassurance: true },
+  'saga-rollback-fault': { explanation: false, reassurance: true },
+  'fake-bill-napas-timeout': { explanation: false, reassurance: false },
+  'scam-3hop': { explanation: true, reassurance: true },
+  'estate-phase1-postmortem-fraud': { explanation: false, reassurance: false },
+  'estate-phase2-notarized-settle': { explanation: false, reassurance: false },
+};
 
 const NAPAS_QUERY = 'RECONCILE TXN "TXN-NAPAS-TIMEOUT-881" ACROSS (CORE_LEDGER, NAPAS_SWITCH, MERCHANT_ACK)';
 const ESTATE_QUERY = 'AUDIT ESTATE_CLAIM FOR "CIF-ESTATE-001" EFFECTIVE_DATE "2026-11-18"';
@@ -92,6 +105,17 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
     expect(brief!.customerDraftMessage).toMatch(VIETNAMESE);
     expect(brief!.keyFindings.length).toBeGreaterThan(0);
     expect(brief!.keyFindings.length).toBeLessThanOrEqual(5);
+
+    // Each AI-written part carries its own mode; with no model every part is the fixed text, marked "fallback".
+    const parts = BRIEF_PARTS[scenarioId];
+    expect(brief!.explanation !== undefined, 'explanation').toBe(parts.explanation);
+    expect(brief!.reassurance !== undefined, 'reassurance').toBe(parts.reassurance);
+    for (const part of [brief!.explanation, brief!.reassurance]) {
+      if (part) {
+        expect(part.aiMode).toBe('fallback');
+        expect(part.text).toMatch(VIETNAMESE);
+      }
+    }
 
     const detail = await runDetail(sid, runId);
     expect(brief!.recommendedAction).toBe(detail.policyEvaluation?.recommendedAction);
@@ -139,7 +163,7 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
   it('a PB3 child run gets no synthesis; the PB1 parent ticket keeps the ATO brief', async () => {
     const sid = newSession('brief-child');
     const { ticketId, runId } = await inject(sid, 'duplicate-ato-scam');
-    expect((await waitForDecisionBrief(sid, ticketId))?.summary).toContain('ATO');
+    expect((await waitForDecisionBrief(sid, ticketId))?.summary).toContain('nguy cơ chiếm đoạt tài khoản');
 
     const parent = await runDetail(sid, runId);
     expect(parent.childRuns).toHaveLength(1);
@@ -147,7 +171,7 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
     expect(synthesisTasks(sid, runId)).toHaveLength(1);
   });
 
-  it('PB2: a newer RECONCILE result replaces the evidence and the brief switches to RETRY_SETTLEMENT', async () => {
+  it('PB2: a newer RECONCILE result replaces the evidence and the brief switches to the retry-settlement case', async () => {
     const sid = newSession('brief-pb2');
     const { ticketId, runId, taskId } = await inject(sid, 'fake-bill-napas-timeout');
     await waitForDecisionBrief(sid, ticketId, (b) => b.citedTaskIds.includes(taskId));
@@ -156,10 +180,10 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
     expect(res.body.task.status).toBe('SUCCEEDED');
     const napasTaskId = res.body.task.task_id as string;
     const brief = await waitForDecisionBrief(sid, ticketId, (b) => b.citedTaskIds.includes(napasTaskId));
-    expect(brief?.summary).toContain('RETRY_SETTLEMENT');
-    expect(brief?.summary).toContain('TIMEOUT_68');
+    expect(brief?.summary).toContain('gạch nợ bù');
+    expect(brief?.summary).toContain('ngân hàng (NAPAS) chưa phản hồi');
     expect(brief?.summary).toContain('320.000đ');
-    expect(brief?.customerDraftMessage).toContain('mã 68');
+    expect(brief?.customerDraftMessage).toContain('ngân hàng phản hồi chậm');
     expect(brief?.recommendedAction).toBe((await runDetail(sid, runId)).policyEvaluation?.recommendedAction);
     expect(synthesisTasks(sid, runId)).toHaveLength(2);
   });
@@ -243,10 +267,10 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
     const auditTaskId = res.body.task.task_id as string;
     const brief = await waitForDecisionBrief(sid, ticketId, (b) => b.citedTaskIds.includes(auditTaskId));
     expect(brief?.citedTaskIds).toEqual([auditTaskId, ocrTaskId]);
-    expect(brief?.summary).toContain('Pha 2 Tất toán di sản đủ điều kiện');
+    expect(brief?.summary).toContain('Đủ điều kiện chi trả thừa kế');
     expect(brief?.summary).toContain('Điều 59 Luật Công chứng 2024');
     expect(brief?.summary).toContain('chi trả ròng 36.250.000đ');
-    expect(brief?.recommendedAction).toContain('Trình Hội sở Tier 2');
+    expect(brief?.recommendedAction).toContain('Trình Risk Ops Hội sở ký duyệt');
     expectNoSeedPii(JSON.stringify(brief));
 
     const short = newSession('brief-pb4-short');
@@ -256,9 +280,11 @@ describe('H5 (a) — every scenario gets a Vietnamese, playbook-specific Decisio
     const blocked = await waitForDecisionBrief(short, shortCase.ticketId, (b) =>
       b.citedTaskIds.includes(shortRes.body.task.task_id as string),
     );
-    expect(blocked?.summary).toContain('Pha 2 Tất toán di sản bị chặn');
-    expect(blocked?.summary).toContain('ERR_LEGAL_NOTICE_UNDER_15D');
-    expect(blocked?.keyFindings[0]).toContain('ERR_LEGAL_NOTICE_UNDER_15D');
+    expect(blocked?.summary).toContain('Chưa thể chi trả thừa kế');
+    expect(blocked?.summary).toContain('thời hạn niêm yết tối thiểu 15 ngày');
+    expect(blocked?.keyFindings[0]).toContain('Điều 59 Luật Công chứng 2024');
+    // The code is not in the text any more: it stays in the policy's errorCodes.
+    expect(JSON.stringify(blocked)).not.toContain('ERR_');
   });
 
   it('the route answers before a slow model finishes; the brief lands afterwards', async () => {
@@ -378,18 +404,23 @@ describe('H5 (c) — no prompt echo, Zero-PII-to-LLM', () => {
     }
   });
 
-  it('with a real model answering, every prompt is free of raw CCCD/CMND/phone and only the summary comes from the model', async () => {
+  it('with a real model answering, every prompt is free of raw CCCD/CMND/phone and asks for plain Vietnamese; each AI part is written on its own request', async () => {
+    const modelText = 'Tóm tắt do mô hình viết cho nhân viên vận hành.';
     const prompts: string[] = [];
     vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) => {
       prompts.push(prompt);
-      return { data: 'Tóm tắt do mô hình viết cho nhân viên vận hành.', aiMode: 'bedrock' };
+      return { data: modelText, aiMode: 'bedrock' };
     });
 
     const sid = newSession('brief-zero-pii');
     for (const scenarioId of ALL_SCENARIOS) {
       const { ticketId, runId, taskId } = await inject(sid, scenarioId);
       const brief = await waitForDecisionBrief(sid, ticketId, (b) => b.citedTaskIds.includes(taskId));
-      expect(brief, scenarioId).toMatchObject({ summary: 'Tóm tắt do mô hình viết cho nhân viên vận hành.', aiMode: 'bedrock' });
+      expect(brief, scenarioId).toMatchObject({ summary: modelText, aiMode: 'bedrock' });
+      // The explanation (PB3) and the customer message (PB1, PB3) come from the model too, each with its own mode.
+      const parts = BRIEF_PARTS[scenarioId];
+      expect(brief!.explanation, scenarioId).toEqual(parts.explanation ? { text: modelText, aiMode: 'bedrock' } : undefined);
+      expect(brief!.reassurance, scenarioId).toEqual(parts.reassurance ? { text: modelText, aiMode: 'bedrock' } : undefined);
       // Findings, action and the customer draft stay deterministic.
       const detail = await runDetail(sid, runId);
       expect(brief!.recommendedAction).toBe(detail.policyEvaluation?.recommendedAction);
@@ -409,6 +440,8 @@ describe('H5 (c) — no prompt echo, Zero-PII-to-LLM', () => {
     for (const prompt of prompts) {
       expectNoSeedPii(prompt);
       expect(prompt).not.toMatch(/\d{9,}/);
+      expect(prompt).toMatch(/tiếng Việt/);
+      expect(prompt).toMatch(/dễ hiểu/);
     }
     expect(prompts.some((p) => p.includes('ACC-MULE-F2A'))).toBe(true); // opaque ids still reach the model
   });
@@ -426,7 +459,8 @@ describe('H5 (c) — Copilot answers', () => {
     const ask = async (raw: Record<string, unknown>, taskId: string) => {
       const out = await answerGroundedCopilotQuestion({ question, rawFinqlResult: raw, citedTaskIds: [taskId] });
       expect(out.aiMode).toBe('fallback');
-      expect(out.answer).toContain(`Nguồn: FinQL task ${taskId}`);
+      expect(out.answer).toContain(`Nguồn: kết quả tra cứu ${taskId}`);
+      expect(out.answer).not.toMatch(/FinQL|NOT_FOUND_IN_LEDGER|TIMEOUT_68|\bATO\b/);
       expect(out.answer).not.toContain('vì sao chưa gộp được ví');
       expectNoSeedPii(out.answer);
       return out.answer;
@@ -438,7 +472,7 @@ describe('H5 (c) — Copilot answers', () => {
     expect(clusterAnswer).toContain('14/100');
 
     const bill = await evidenceOf(sid, 'fake-bill-napas-timeout');
-    expect(await ask(bill.raw, bill.taskId)).toContain('NOT_FOUND_IN_LEDGER');
+    expect(await ask(bill.raw, bill.taskId)).toContain('không có trong sổ cái');
 
     const trace = await evidenceOf(sid, 'scam-3hop');
     const traceAnswer = await ask(trace.raw, trace.taskId);
@@ -453,6 +487,7 @@ describe('H5 (c) — Copilot answers', () => {
 
     const empty = await answerGroundedCopilotQuestion({ question, rawFinqlResult: {}, citedTaskIds: ['TSK-EMPTY'] });
     expect(empty.answer).toContain('chưa trả về dữ liệu');
+    expect(empty.answer).not.toMatch(/FinQL|Task Trace/);
   });
 
   it('a typed phone/CCCD in the question never reaches the model prompt', async () => {

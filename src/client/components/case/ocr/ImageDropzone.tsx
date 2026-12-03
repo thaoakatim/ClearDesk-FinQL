@@ -28,26 +28,32 @@ export function ImageDropzone({ disabled, preparing, onFile }: ImageDropzoneProp
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
-      className={`rounded-lg border-[1.5px] border-dashed p-3 text-center text-xs transition ${
-        dragging ? 'border-pink-400 bg-pink-950/30' : 'border-pink-800/60 bg-pink-950/10'
+      className={`transition-momo rounded-tile border-[1.5px] border-dashed p-4 text-center text-xs ${
+        dragging
+          ? 'border-momo-pink-plus2 bg-momo-pink-minus2'
+          : 'border-momo-pink-minus1 bg-momo-pink-minus2/50'
       } ${disabled ? 'opacity-60' : ''}`}
     >
       <div className="flex flex-col items-center gap-1.5">
-        {preparing ? <Loader2 className="h-5 w-5 animate-spin text-pink-300" /> : <ImagePlus className="h-5 w-5 text-pink-300" />}
-        <div className="text-slate-200">
+        {preparing ? (
+          <Loader2 className="h-5 w-5 animate-spin text-momo-pink-plus2" />
+        ) : (
+          <ImagePlus className="h-5 w-5 text-momo-pink-plus2" />
+        )}
+        <div className="text-[13px] text-ink">
           {preparing ? 'Đang nén ảnh trên trình duyệt…' : 'Kéo thả ảnh vào đây hoặc'}{' '}
           {!preparing && (
             <button
               type="button"
               disabled={disabled}
               onClick={() => inputRef.current?.click()}
-              className="font-semibold text-pink-300 underline-offset-2 hover:underline disabled:cursor-not-allowed"
+              className="rounded font-semibold text-momo-pink-plus2 underline-offset-2 hover:text-momo-pink-hover hover:underline disabled:cursor-not-allowed"
             >
               chọn ảnh từ máy
             </button>
           )}
         </div>
-        <div className="text-[10px] text-slate-500">
+        <div className="type-caption text-ink-muted">
           PNG / JPEG / WEBP · tự thu nhỏ về JPEG cạnh dài ≤ 1600px, dưới 3MB trước khi gửi
         </div>
       </div>

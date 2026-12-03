@@ -21,9 +21,12 @@ export type PermissionAction =
 
 export interface PermissionRule {
   roles: readonly StaffRole[];
-  /** Vietnamese label for UI panels and 403 messages. */
+  /**
+   * Plain Vietnamese name of the action, for UI panels ("Quyền cần có: ...") and 403 messages. Staff read it, so it uses
+   * the words of plan 05 section 2: "HTKH tuyến dưới", "Risk Ops Hội sở", "Audit log", no codes.
+   */
   label: string;
-  /** Why a role outside `roles` is refused. */
+  /** Why a role outside `roles` is refused, in the same plain words. */
   deniedReason: string;
 }
 
@@ -33,62 +36,62 @@ export const PERMISSION_MATRIX: Readonly<Record<PermissionAction, PermissionRule
   RUN_FINQL_CONSOLE: {
     roles: BOTH_TIERS,
     label: 'Chạy FinQL Console trong phạm vi ticket',
-    deniedReason: 'Chỉ nhân viên được chạy FinQL.',
+    deniedReason: 'Chỉ nhân viên mới chạy được FinQL Console.',
   },
   APPROVE_PB1_PHASE1: {
     roles: BOTH_TIERS,
-    label: 'Duyệt hợp nhất ví Pha 1 (Playbook 1)',
-    deniedReason: 'Chỉ nhân viên được duyệt hợp nhất ví.',
+    label: 'Ký duyệt hợp nhất ví',
+    deniedReason: 'Chỉ nhân viên mới ký duyệt hợp nhất ví được.',
   },
   APPROVE_PB2: {
     roles: BOTH_TIERS,
-    label: 'Duyệt tra soát / hoàn tiền (Playbook 2)',
-    deniedReason: 'Chỉ nhân viên được duyệt tra soát.',
+    label: 'Ký duyệt kết quả tra soát giao dịch',
+    deniedReason: 'Chỉ nhân viên mới ký duyệt kết quả tra soát giao dịch được.',
   },
   APPROVE_PB4_PHASE1: {
     roles: BOTH_TIERS,
-    label: 'Duyệt phong tỏa bảo vệ di sản Pha 1 (Playbook 4)',
-    deniedReason: 'Chỉ nhân viên được duyệt Pha 1.',
+    label: 'Ký duyệt tạm khóa ví để bảo vệ di sản',
+    deniedReason: 'Chỉ nhân viên mới ký duyệt tạm khóa ví để bảo vệ di sản được.',
   },
   SUBMIT_TO_HQ_LEGAL: {
     roles: ['CSKH_TIER1'],
-    label: 'Xác nhận đủ chứng từ & Trình Hội sở (Playbook 4 Pha 2)',
-    deniedReason: 'Chỉ HTKH Tier 1 được trình Hội sở; Hội sở không tự trình hồ sơ cho chính mình ký.',
+    label: 'Xác nhận đủ giấy tờ và trình Hội sở',
+    deniedReason: 'Chỉ HTKH tuyến dưới mới trình hồ sơ lên Hội sở. Hội sở không tự trình hồ sơ cho chính mình ký.',
   },
   APPROVE_PB3_EMERGENCY_FREEZE: {
     roles: ['RISK_OPS_TIER2'],
-    label: 'Kích hoạt phong tỏa khẩn cấp EMERGENCY_FREEZE (Playbook 3)',
-    deniedReason: 'Cần Risk Ops Hội sở (Tier 2) duyệt phong tỏa khẩn cấp.',
+    label: 'Ký duyệt khóa chiều tiền ra của các ví nhận tiền lừa đảo',
+    deniedReason: 'Cần Risk Ops Hội sở ký duyệt việc khóa chiều tiền ra.',
   },
   SIGN_PB4_PHASE2_PAYOUT: {
     roles: ['RISK_OPS_TIER2'],
-    label: 'Ký duyệt giải ngân thừa kế Pha 2 (Playbook 4)',
-    deniedReason: 'Cần Pháp chế Hội sở (Tier 2) ký duyệt giải ngân.',
+    label: 'Ký duyệt chi trả thừa kế',
+    deniedReason: 'Cần Risk Ops Hội sở (Pháp chế) ký duyệt chi trả thừa kế.',
   },
   VIEW_UNMASKED_PII: {
     roles: ['RISK_OPS_TIER2'],
-    label: 'Xem PII gốc (có ghi PII_UNMASKED_VIEW)',
-    deniedReason: 'Tier 1 chỉ xem PII đã che theo nguyên tắc Need-to-Know (NĐ 13/2023).',
+    label: 'Xem thông tin khách đầy đủ, có ghi Audit log',
+    deniedReason: 'HTKH tuyến dưới chỉ xem thông tin đã che, theo nguyên tắc chỉ biết phần cần thiết (Nghị định 13/2023).',
   },
   ESCALATE_TO_PB3: {
     roles: BOTH_TIERS,
-    label: 'Chuyển cấp sang Playbook 3 (truy vết & phong tỏa)',
-    deniedReason: 'Chỉ nhân viên được chuyển cấp hồ sơ.',
+    label: 'Chuyển cấp sang chặn tiền lừa đảo (truy vết và khóa ví)',
+    deniedReason: 'Chỉ nhân viên mới chuyển cấp ticket được.',
   },
   ESCALATE_TO_RISK_REVIEW: {
     roles: ['CSKH_TIER1'],
-    label: 'Chuyển hồ sơ lên Risk Ops Hội sở xem xét',
-    deniedReason: 'Hồ sơ đã ở cấp Hội sở; Tier 2 không chuyển cấp cho chính mình.',
+    label: 'Chuyển ticket lên Risk Ops Hội sở xem xét',
+    deniedReason: 'Ticket đã ở cấp Hội sở, Risk Ops Hội sở không chuyển cấp cho chính mình.',
   },
   UPLOAD_CONFIRM_OCR: {
     roles: BOTH_TIERS,
-    label: 'Tải ảnh & xác nhận dữ liệu OCR',
-    deniedReason: 'Chỉ nhân viên được xác nhận dữ liệu OCR.',
+    label: 'Tải ảnh và xác nhận kết quả OCR',
+    deniedReason: 'Chỉ nhân viên mới xác nhận kết quả OCR được.',
   },
   RESET_SANDBOX: {
     roles: BOTH_TIERS,
-    label: 'Đặt lại Sandbox của phiên demo',
-    deniedReason: 'Chỉ nhân viên được đặt lại Sandbox.',
+    label: 'Đặt lại dữ liệu thử nghiệm của phiên này',
+    deniedReason: 'Chỉ nhân viên mới đặt lại dữ liệu thử nghiệm của phiên được.',
   },
 };
 

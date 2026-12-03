@@ -289,8 +289,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     await loadTickets(false);
     pushToast({
       tone: 'success',
-      title: 'Đã đặt lại Sandbox của tab này',
-      message: 'Chỉ phiên demo của tab hiện tại bị đặt lại; các tab khác giữ nguyên dữ liệu.',
+      title: 'Đã đặt lại dữ liệu thử nghiệm của tab này',
+      message: 'Chỉ dữ liệu của tab hiện tại bị đặt lại; các tab khác giữ nguyên dữ liệu.',
     });
   }, [loadTickets]);
 

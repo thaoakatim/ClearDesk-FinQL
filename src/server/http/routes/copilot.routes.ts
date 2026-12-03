@@ -55,7 +55,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             runId: body.runId,
             taskId,
             stage: 'GENERATING_SPEC',
-            message: 'Đang tạo truy vấn FinQL từ câu hỏi...',
+            message: 'Đang hiểu câu hỏi và chuẩn bị tra cứu...',
           },
         });
 
@@ -87,7 +87,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             runId: body.runId,
             taskId,
             stage: 'EXECUTING_FINQL',
-            message: 'Đang thực thi truy vấn Read-Only trên Sandbox...',
+            message: 'Đang tra cứu dữ liệu của ticket (chỉ đọc, không thay đổi gì)...',
           },
         });
 
@@ -100,7 +100,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             runId: body.runId,
             taskId,
             stage: 'SYNTHESIZING',
-            message: 'Đang tổng hợp câu trả lời (Zero-PII-to-LLM)...',
+            message: 'Đang soạn câu trả lời từ dữ liệu đã che thông tin cá nhân...',
           },
         });
 
@@ -116,7 +116,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             runId: body.runId,
             taskId,
             stage: 'COMPLETED',
-            message: 'Hoàn tất tổng hợp câu trả lời.',
+            message: 'Đã soạn xong câu trả lời.',
             answer: grounded.answer,
             citedTaskIds: targetTask ? [targetTask.task_id] : [taskId],
             aiMode: grounded.aiMode,
@@ -133,7 +133,7 @@ copilotRoutes.post('/copilot/chat', aiRateLimiter, (req, res, next) => {
             stage: 'FAILED',
             message:
               process.env.NODE_ENV === 'production'
-                ? 'Không thể hoàn tất câu trả lời Copilot. Vui lòng thử lại.'
+                ? 'Chưa soạn được câu trả lời. Vui lòng thử lại.'
                 : detail,
           },
         });

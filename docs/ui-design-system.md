@@ -1,251 +1,247 @@
-# CLEARDESK FINQL — MOMO 2.0 FRONTEND DESIGN SYSTEM & UI ARCHITECTURE PROMPT
+# CLEARDESK FINQL — MOMO 2.0 HUB & STEP-BY-STEP WIZARD UI PROMPT (v2.0)
 
 > **Role:** Act as a Senior Product Designer & Frontend Architect specializing in the **MoMo 2.0 Fintech Ecosystem**.
 > **Stack:** React 19 + TypeScript (`strict: true`) + Tailwind CSS v4 (`@tailwindcss/vite`) + `lucide-react` inside `src/client/`.
-> **Mandate:** Build a **Light-Mode, Web-First, Fully Responsive (`1440px` Desktop → `375px` Mobile)** enterprise fintech ops workspace for **ClearDesk FinQL** strictly enforcing every hex color, spacing, typography, radius, elevation, image size, modal dimension, and hover state below. NEVER use dark-mode slate backgrounds for the main workspace; ALWAYS use crisp `#FFFFFF` layered cards over `#F4F5F7` canvas with official MoMo Pink `#A50064` accents.
+> **CRITICAL PRESERVATION RULE:** Do **NOT** rewrite or break existing API calls (`src/client/lib/api-client.ts`), SSE hooks (`use-run-stream.ts`), `workspace-context.tsx` state logic, or the internal layout of existing inner domain sub-cards (`ConsolidationView`, `ReconcileFakeBillView`, `MoneyTrailGraphView`, `EstateSettlementView`, `SagaProgressCard`, `ApprovalBar`, `CopilotChatTab`, `FinqlConsoleTab`, `TasksAuditTab`, `CustomerHandoffModal`). **Restructure ONLY the outer Navigation Shell, Home Hub, Bottom Nav, Step-by-Step Wizard wrapper, and MoMo 2.0 Light-Mode styling tokens.**
 
 ---
 
-## 0. GLOBAL DESIGN TOKENS (`src/client/styles/index.css` — Tailwind v4 `@theme`)
+## 0. GLOBAL DESIGN TOKENS (`index.html` & `src/client/styles/index.css`)
 
-### 0.1. Fixed MoMo 2.0 Brand & Semantic Color Palette (STRICT — NO UNAPPROVED COLORS)
-
-Define these exact CSS custom properties / Tailwind `@theme` tokens:
-
-- **Primary MoMo Brand Scale (Official Palette):**
-  - `--momo-pink-plus2` (**MoMo Pink Primary**): `#A50064` — Primary CTAs, brand logo, active tab indicator, active text on `#FFEFF4`, primary links.
-  - `--momo-pink-hover` (Deep Press/Hover): `#870052` — Hover state for `#A50064` solid buttons (maintains > 9:1 contrast with `#FFFFFF` text).
-  - `--momo-pink-plus1` (Vibrant Accent): `#F95396` — Secondary live indicators, AI pulse dot, gradient end-stop on hero badge, focus ring accent.
-  - `--momo-pink` (Mid Pink): `#FF9DBE` — Soft decorative dividers, chart secondary accent (NEVER put white text on `#FF9DBE`).
-  - `--momo-pink-minus1` (Soft Pink Border): `#FEC8DC` — Active card border, Guided Tour border, focus outline (`ring-[#FEC8DC]`), badge stroke.
-  - `--momo-pink-minus2` (Pastel Blush Surface): `#FFEFF4` — Active sidebar item fill, squircle icon container fill, AI/MoMo tint banner background.
+### 0.1. Fixed Official MoMo 2.0 Color Palette (STRICT — NO DARK SLATE SHELL)
+- **MoMo Pink Brand Scale (Exact Hex from Brand Guide):**
+  - `--momo-pink-plus2` (**MoMo Pink Primary**): `#A50064` — Primary CTAs, active progress segments, active bottom-nav icon/label, brand mark.
+  - `--momo-pink-hover`: `#870052` — Hover state on `#A50064` solid CTAs (preserves > 9:1 contrast with `#FFFFFF`).
+  - `--momo-pink-plus1` (Vibrant Accent): `#F95396` — Hero gradient end-stop (`linear-gradient(135deg, #A50064 0%, #F95396 100%)`), live AI pulse dot, active progress highlight.
+  - `--momo-pink` (Mid Pink): `#FF9DBE` — Decorative hero accents (NEVER place white text on `#FF9DBE`).
+  - `--momo-pink-minus1` (Soft Pink Border): `#FEC8DC` — Active card border, focus ring, highlight pill stroke.
+  - `--momo-pink-minus2` (Pastel Blush Surface): `#FFEFF4` — Hero soft background gradient (`#FFEFF4` → `#FFFFFF`), squircle icon tile background, active tab pill tint.
 - **Core Neutrals:**
-  - `--bg-canvas`: `#F4F5F7` — Main workspace outer background.
-  - `--bg-surface`: `#FFFFFF` — All cards, sidebar, top header, modals, inputs.
-  - `--bg-subtle`: `#F9FAFB` — Table header rows, code/FinQL preview inset blocks, inactive tab track.
-  - `--border-default`: `#EBECEF` — `1px solid` hairline separator on all cards, header, sidebar, tables.
-  - `--border-strong`: `#D0D5DD` — Input default border & secondary button border.
-  - `--text-black`: `#000000` — H1 page titles, KPI hero VND amounts, primary brand wordmark.
-  - `--text-primary`: `#101828` — Card titles (H2), primary body text, table primary cells.
-  - `--text-secondary`: `#475467` — Subheadings, field labels, secondary descriptions.
-  - `--text-muted`: `#667085` — Captions, timestamps, helper text, placeholder text.
-- **Semantic Fintech Risk & Status Colors (Pastel-Harmonized):**
-  - **Success / Approved / Safe:** Text `#067647` | Solid `#12B76A` | Pastel Bg `#E6F7ED` | Border `#ABEFC6`.
-  - **Warning / Waiting Human / Hold:** Text `#B54708` | Solid `#F79009` | Pastel Bg `#FFFAEB` | Border `#FEDF89`.
-  - **Danger / Fraud / Hard Blocker / NĐ 13 SOC Alert:** Text `#B42318` | Solid `#D92D20` | Hover `#B42318` | Pastel Bg `#FEF3F2` | Border `#FECDCA`.
-  - **Info / Investigating / Read-Only FinQL:** Text `#175CD3` | Solid `#2E90FA` | Pastel Bg `#E6F2FF` | Border `#B2DDFF`.
+  - `--bg-canvas`: `#F4F5F7` — Outer page background (`<body class="bg-[#F4F5F7] text-[#101828]">`).
+  - `--bg-surface`: `#FFFFFF` — Cards, search bar, bottom nav bar, bottom action bar, modals.
+  - `--bg-subtle`: `#F9FAFB` — Inset boxes, table headers, secondary surfaces.
+  - `--bg-back-btn`: `#EBECEF` (Hover `#DCE0E5`) — 2-part Back button fill & inactive progress segment fill.
+  - `--border-default`: `#EBECEF` — `1px solid` crisp hairline divider.
+  - `--border-strong`: `#D0D5DD` — Form input & outline button borders.
+  - `--text-black`: `#000000` — Hero greeting, H1 titles, KPI VND metrics.
+  - `--text-primary`: `#101828` — Section titles (H2), card titles, primary body text.
+  - `--text-secondary`: `#475467` — Labels, descriptions, inactive bottom-nav labels.
+  - `--text-muted`: `#667085` — Captions, timestamps, helper text, search placeholder.
+- **Semantic Status Palette:**
+  - **Success:** Text `#067647` | Solid `#12B76A` | Bg `#E6F7ED` | Border `#ABEFC6`.
+  - **Warning:** Text `#B54708` | Solid `#F79009` | Bg `#FFFAEB` | Border `#FEDF89`.
+  - **Danger (PB3 Freeze / Blocker / NĐ 13 SOC):** Text `#B42318` | Solid `#D92D20` | Hover `#B42318` | Bg `#FEF3F2` | Border `#FECDCA`.
+  - **Info:** Text `#175CD3` | Solid `#2E90FA` | Bg `#E6F2FF` | Border `#B2DDFF`.
 
-### 0.2. Typography System (Vietnamese-First)
-
-Load **`Be Vietnam Pro`** (weights `400, 500, 600, 700`) and **`JetBrains Mono`** (weights `400, 500, 600`) in `index.html`.
-
-- **Primary UI Font:** `'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`
-- **Technical / Code / Currency Font:** `'JetBrains Mono', ui-monospace, monospace` (for `FinQL` statements, `run_id`, `task_id`, `entry_hash`, masked CCCD `079******512`, phone `090****456`).
-- **Numeric Rule:** Apply `font-variant-numeric: tabular-nums` (`tabular-nums`) to ALL VND amounts (`20.500.000đ`), percentages, risk scores, and countdown timers.
-- **Exact Type Scale:**
-  - **H1 (Page Title):** Desktop `24px` / Mobile `20px` | `700 Bold` | Line-height `1.3` | Tracking `-0.02em` | Color `#000000`.
-  - **KPI / Hero Metric (VND / Score):** Desktop `28px–32px` / Mobile `24px` | `700 Bold` | Line-height `1.2` | Tracking `-0.02em` | Color `#000000` (or `#A50064` for net highlight).
-  - **H2 (Card / Section Title):** Desktop `18px` / Mobile `16px` | `600 SemiBold` | Line-height `1.35` | Tracking `-0.01em` | Color `#101828`.
-  - **Subheading / Table Header:** `13px–14px` | `600 SemiBold` | Line-height `1.4` | Tracking `0em` | Color `#475467` (uppercase `12px` `tracking-[0.04em]` for table columns).
-  - **Body Text & Table Cells:** `14px` | `400 Regular` / `500 Medium` | Line-height `1.5` (`21px`) | Tracking `0em` | Color `#101828`.
-  - **Caption / Helper Text:** `12px` | `400 Regular` | Line-height `1.4` (`17px`) | Tracking `0.01em` | Color `#667085`.
-  - **Status Pill / Micro Tag:** `11px` | `600 SemiBold` | Line-height `1.2` | Tracking `0.02em`.
-
-### 0.3. Elevation & Subtle Guilloche Pattern
-
-- **Default Card Shadow:** `0 2px 8px rgba(16, 24, 40, 0.04)` + `1px solid #EBECEF`.
-- **Interactive Card Hover Shadow:** `0 6px 16px rgba(165, 0, 100, 0.08)` + `1px solid #FEC8DC`.
-- **Modal / Drawer Shadow:** `0 20px 48px rgba(16, 24, 40, 0.16)`.
-- **Banknote Guilloche Pattern:** Define `.bg-guilloche-momo` using a minimal inline SVG geometric wave pattern in `#A50064` at `opacity: 0.04` — apply **ONLY** on the Case Hero Summary Card (top of Center Pane).
+### 0.2. Typography & Localization (`index.html`: Load `Be Vietnam Pro` + `JetBrains Mono`)
+- **UI Font:** `'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`
+- **Mono Font:** `'JetBrains Mono', ui-monospace, monospace` (for `FinQL`, `run_id`, `task_id`, `entry_hash`, masked CCCD `079******512`, phone `090****456`).
+- **Numeric Style:** `font-variant-numeric: tabular-nums` on ALL VND values (`36.250.000đ`), counters, and timers.
+- **Type Scale:**
+  - **Hero Greeting / H1:** Desktop `24px` / Mobile `20px` | `700 Bold` | Line-height `1.3` | Tracking `-0.02em` | `#000000`.
+  - **KPI Hero Metric:** Desktop `26px–28px` / Mobile `22px` | `700 Bold` | Line-height `1.2` | Tracking `-0.02em` | `#000000`.
+  - **Section Title (H2):** Desktop `17px–18px` / Mobile `15px–16px` | `600 SemiBold` | Line-height `1.35` | Tracking `-0.01em` | `#101828`.
+  - **Card / Grid Label:** `13px–14px` | `500 Medium` or `600 SemiBold` | Line-height `1.35` | `#101828`.
+  - **Body Text:** `14px` | `400 Regular` | Line-height `1.5` (`21px`) | `#101828`.
+  - **Caption / Helper:** `12px` | `400 Regular` | Line-height `1.4` (`17px`) | `#667085`.
+  - **Micro Badge / Pill:** `11px` | `600 SemiBold` | Line-height `1.2` | Tracking `0.02em`.
 
 ---
 
-## 1. ZONE 1 — STICKY TOP HEADER BAR (`WorkspaceShell.tsx`)
+## 1. OUTER NAVIGATION ARCHITECTURE (2 VIEW MODES)
 
-- **Dimensions & Placement:** Sticky top (`top: 0`, `z-index: 30`), width `100%` of main shell (`calc(100% - 260px)` on Desktop `>= 1024px`, `100%` on Mobile), fixed height **`64px`**, padding **`0 24px`** (Mobile: `0 16px`).
-- **Surface & Border:** Background `#FFFFFF`, bottom border `1px solid #EBECEF`.
-- **Alignment:** Flex row, `items-center`, `justify-between`, `gap: 16px`.
-- **Left Section:**
-  - Mobile (`< 1024px`): Hamburger menu button (`40px × 40px`, radius `10px`, icon `20px` `#101828`) to open Left Sidebar Drawer.
-  - Breadcrumb / Active Context: `"ClearDesk FinQL"` (`12px`, `500`, `#667085`) `/` Active Playbook Title (`16px` SemiBold `#000000`, line-height `1.3`) + inline `run_id` monospace chip (`11px`, `JetBrains Mono`, bg `#F4F5F7`, text `#475467`, padding `2px 8px`, radius `6px`).
-- **Right Section (Controls Cluster, `gap: 12px`):**
-  1. **Role Switcher Segmented Control (Critical RBAC Demo):**
-     - Container: Height `40px`, padding `3px`, bg `#F4F5F7`, border `1px solid #EBECEF`, radius `12px`.
-     - Active Segment (`CSKH_TIER1` or `RISK_OPS_TIER2`): Bg `#A50064`, text `#FFFFFF`, font `12px` SemiBold, radius `9px`, padding `0 12px`, shadow `0 1px 3px rgba(165,0,100,0.25)`.
-     - Inactive Segment: Bg `transparent`, text `#475467`, hover bg `#FFEFF4` + text `#A50064`.
-     - Displays Persona Subtitle tooltip/micro-label: `"Nguyễn Minh Anh (STAFF-HTKH-01)"` vs `"Trần Hoàng Nam (STAFF-HQ-02)"`.
-  2. **Live AI Status Pill:** Height `32px`, padding `0 10px`, radius `999px`, `11px` SemiBold:
-     - Live Bedrock Nova Lite: Bg `#FFEFF4`, border `1px solid #FEC8DC`, text `#A50064`, pulsing `8px` dot `#F95396` (`"Amazon Nova Lite"`).
-     - Fallback Mode: Bg `#FFFAEB`, border `1px solid #FEDF89`, text `#B54708` (`"Fallback Mode"`).
-  3. **Task Monitor Button:** `40px` height secondary button (icon `16px` + `"Tasks"` + unread/running count pill in `#A50064` `#FFFFFF`).
-  4. **Reset Sandbox Button:** `40px` height ghost/outline button (`border: 1px solid #D0D5DD`, text `#475467`, icon `RotateCcw` `16px`), hover border `#FEC8DC`, bg `#FFEFF4`, text `#A50064`.
+The app operates in exactly **2 clean top-level shell modes** (centered responsive container: Mobile `100%` width `375px+`; Tablet/Desktop `max-width: 960px` centered on `#F4F5F7` canvas with `24px` horizontal padding, or full-bleed soft pink hero header band on top):
+
+1. **Hub Mode (3 Top-Level Tabs with Fixed Bottom Nav Bar):**
+   - Tab 1: **`Trang chủ`** (`HomeHubView.tsx`) — MoMo-style Fintech Ops Hub (Reference Image 1).
+   - Tab 2: **`FinQL Chat`** (`FinqlChatHubView.tsx`) — Dedicated workspace hosting existing `CopilotChatTab`, `FinqlConsoleTab` (with `DELETE` + `ACC-VIP-999` quick buttons), and `TasksAuditTab`.
+   - Tab 3: **`Tôi`** (`ProfileAccountView.tsx`) — Active staff persona, Role Switcher (`CSKH_TIER1` ↔ `RISK_OPS_TIER2`), Session Isolation info, Reset Sandbox, System Health (`/api/health`), and Guided Tour.
+2. **Step-by-Step Workflow Mode (`StepWizardShell.tsx`):**
+   - Entered whenever the user clicks a main feature / playbook / ticket from **Trang chủ**.
+   - **Hides** the 3-tab Bottom Nav Bar and **replaces** it with:
+     - **Top Edge Flush Segmented Progress Bar** (at very top edge, no numbers, tiny gaps).
+     - **Wizard Exit Sub-Header** immediately underneath (with Exit button triggering **Unsaved Changes Confirmation Modal**).
+     - **Focused Single-Step Content Container** (reusing existing inner sub-components cleanly!).
+     - **Fixed Bottom 2:8 Action Bar** (2-part Gray Back button + 8-part MoMo Pink Continue/Confirm CTA).
 
 ---
 
-## 2. ZONE 2 — COLLAPSIBLE "JUDGE 2-MINUTE GUIDED TOUR" STRIP (`GuidedTourBanner.tsx`)
+## 2. ZONE A — FIXED BOTTOM NAVIGATION BAR (HUB MODE ONLY)
 
-- **Placement:** Inside Main Content top (above the 12-col grid), full width, margin-bottom `20px`.
-- **Dimensions & Surface:** Min-height `52px`, padding `12px 16px`, radius `14px`, bg `#FFEFF4`, border `1px solid #FEC8DC`.
-- **Typography & Content:**
-  - Left squircle icon (`32px × 32px`, radius `10px`, bg `#A50064`, icon `Sparkles` `16px` `#FFFFFF`).
-  - Title: `"Hướng dẫn Chấm thi 2 Phút:"` (`13px` Bold `#A50064`, line-height `1.4`).
-  - 5 clickable micro-step pills (`height: 28px`, padding `0 10px`, radius `999px`, bg `#FFFFFF`, border `1px solid #FEC8DC`, text `12px` Medium `#101828`; active/completed pill bg `#A50064` text `#FFFFFF`):
-    1. `Chặn DELETE & NĐ 13 (ACC-VIP-999)`
-    2. `Đổi Role che PII`
-    3. `PB1 Handoff / Rollback → PB3 ATO`
-    4. `PB2 Fake Bill 2 lớp`
-    5. `PB4 Thừa kế 4 nhóm nghĩa vụ`
-  - Right collapse `×` icon button (`28px × 28px`, text `#A50064`, hover bg `#FEC8DC/50`).
-
----
-
-## 3. ZONE 3 — LEFT SIDEBAR NAVIGATION & TICKET QUEUE (`WorkspaceShell` + `TicketQueuePane.tsx`)
-
-- **Desktop (`>= 1024px`):** Fixed width **`260px`**, height `100vh`, sticky `top: 0`, bg `#FFFFFF`, right border `1px solid #EBECEF`, flex-col layout.
-- **Mobile/Tablet (`< 1024px`):** Slide-over Drawer from left (`width: 280px`, `z-index: 50`, backdrop `rgba(16, 24, 40, 0.45)` + `backdrop-blur-[2px]`).
-- **3 Vertical Sub-Sections inside Sidebar:**
-  1. **Brand Header (`64px` height, padding `0 16px`, border-bottom `1px solid #EBECEF`):**
-     - Squircle Logo (`36px × 36px`, radius `10px`, bg `#A50064`, white geometric `FinQL` mark) + `"ClearDesk"` (`16px` Bold `#000000`) + `"FinQL"` (`16px` Bold `#A50064`) + micro caption `"MoMo 2.0 Ops AI"` (`11px` `#667085`).
-  2. **Scrollable Middle Area (`padding: 16px 12px`, `overflow-y: auto`):**
-     - **Group A — 1-Click Scenario Simulator (8 Kịch bản):**
-       - Section header: `"KỊCH BẢN DEMO (1-CLICK)"` (`11px` SemiBold `#667085`, uppercase, tracking `0.05em`, padding `0 8px 8px`).
-       - 8 compact trigger rows: Height **`40px`**, padding `0 10px`, radius **`10px`**, `gap: 10px`, icon `16px` `#A50064` inside `26px × 26px` radius-`8px` `#FFEFF4` tile, label `13px` Medium `#101828` (truncate ellipsis).
-       - Hover state: bg `#FFEFF4`, text `#A50064`, subtle translateX(`2px`), `transition: all 150ms ease`.
-     - **Group B — Active Ticket Queue (`margin-top: 20px`):**
-       - Section header: `"HÀNG ĐỢI HỒ SƠ"` (`11px` SemiBold `#667085`) + count pill (`11px`, bg `#FFEFF4`, text `#A50064`).
-       - Ticket Item Card: Padding `10px 12px`, radius **`12px`**, margin-bottom `8px`, border `1px solid transparent`:
-         - Default: bg `#F9FAFB`, border `1px solid #EBECEF`.
-         - Hover: bg `#FFFFFF`, border `1px solid #FEC8DC`, shadow `0 2px 6px rgba(165,0,100,0.06)`.
-         - Active/Selected: bg `#FFEFF4`, border `1px solid #A50064` (or `border-left: 3px solid #A50064`), title text `#A50064` SemiBold.
-         - Contains: Severity Pill (`P0` Danger `#FEF3F2/#B42318`, `P1` Pink `#FFEFF4/#A50064`, `P2` Info `#E6F2FF/#175CD3`), Ticket Title (`13px` SemiBold, 1 line), Subject Ref (`11px` `JetBrains Mono` `#667085`) + Status badge (`11px`).
-  3. **Bottom Staff Persona & Session Footer (`padding: 12px 16px`, border-top `1px solid #EBECEF`, bg `#FFFFFF`):**
-     - Avatar squircle (`36px × 36px`, radius `10px`, bg `#FFEFF4`, text `#A50064` Bold initials) + Staff Name (`13px` SemiBold `#101828`) + Role & Session ID (`11px` `#667085`, `JetBrains Mono` first 8 chars of `session_id`).
+- **Position & Dimensions:** `position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;`.
+  - Mobile (`< 768px`): Full width `100%`, height **`68px`** (+ `env(safe-area-inset-bottom)`), bg `#FFFFFF`, top border `1px solid #EBECEF`, shadow `0 -4px 16px rgba(16, 24, 40, 0.06)`.
+  - Desktop (`>= 768px`): Full-width sticky footer bar (`height: 68px`, bg `#FFFFFF`, border-top `1px solid #EBECEF`) with inner centered flex container (`max-width: 560px`, `margin: 0 auto`) so the 3 tabs stay balanced and crisp.
+- **3 Equal Tabs (`grid-cols-3`, centered alignment):**
+  1. **`Trang chủ`** — Icon `Home` (`22px`), label `11px` SemiBold (`margin-top: 3px`).
+  2. **`FinQL Chat`** (Center Hero Tab — inspired by MoMo center action!) — Elevated rounded squircle pill (`44px × 44px`, radius `14px`, bg `#A50064` when active / `#FFEFF4` when inactive, icon `Sparkles` or `MessageSquareCode` `22px` `#FFFFFF` / `#A50064`, subtle shadow `0 4px 12px rgba(165, 0, 100, 0.28)`), label `11px` SemiBold.
+  3. **`Tôi`** — Icon `UserCircle` (`22px`), label `11px` SemiBold.
+- **Active vs. Inactive States:**
+  - Active Tab: Icon & text `#A50064` (`700 Bold`), subtle top/pill tint `#FFEFF4`.
+  - Inactive Tab: Icon & text `#667085` (`500 Medium`); Hover: text & icon `#A50064`, bg `#FFEFF4/60`, radius `12px`.
+- **Main Content Bottom Clearance:** Add `padding-bottom: 92px` to all Hub Mode views so content is never covered by the Fixed Bottom Nav Bar.
 
 ---
 
-## 4. ZONE 4 — MAIN CONTENT WORKSPACE & RESPONSIVE 12-COLUMN GRID
+## 3. ZONE B — TAB 1: "TRANG CHỦ" (`HomeHubView.tsx` — INSPIRED BY IMAGE 1)
 
-- **Outer Canvas:** Background `#F4F5F7`, min-height `calc(100vh - 64px)`, padding **`24px 28px`** on Desktop (`16px` on Mobile).
-- **Centered Container:** `max-width: 1360px`, `margin: 0 auto`.
-- **12-Column CSS Grid (`gap: 20px` Desktop / `16px` Mobile):**
-  - **Center Case Detail Column:** `col-span-12 xl:col-span-7` (`~58%` width on `>= 1280px`) — vertical stack of cards with `gap: 20px`.
-  - **Right Copilot & FinQL Column:** `col-span-12 xl:col-span-5` (`~42%` width on `>= 1280px`) — sticky tall panel (`height: calc(100vh - 112px)` on `>= 1280px`, `min-height: 540px` on Mobile/Tablet).
+### 3.1. Hero Greeting & Quick Search Header (Top Pastel MoMo Band)
+- **Container:** Full width of shell, background `linear-gradient(180deg, #FFEFF4 0%, #FFF7FA 70%, #F4F5F7 100%)`, padding **`20px 20px 16px`** (Desktop: `28px 32px 20px`), subtle `.bg-guilloche-momo` (`opacity: 0.04`).
+- **Top Row (Greeting + Quick Status Icons, flex `justify-between items-start`):**
+  - Left:
+    - Avatar Squircle (`44px × 44px`, radius `12px`, bg `#A50064`, text `#FFFFFF` Bold initials) + Text stack (`margin-left: 12px`):
+      - Greeting caption: `"Xin chào,"` (`12px` Medium `#475467`, line-height `1.3`).
+      - Staff Name (H1): `"Nguyễn Minh Anh"` or `"Trần Hoàng Nam"` (`20px–24px` Bold `#000000`, tracking `-0.02em`) + Role Pill (`11px` SemiBold, bg `#FFFFFF`, border `1px solid #FEC8DC`, text `#A50064`, padding `2px 8px`, radius `999px`: `"HTKH Tuyến dưới"` / `"Hội sở Risk & Pháp chế"`).
+  - Right (`gap: 8px`):
+    - Live AI Status Pill (`height: 32px`, bg `#FFFFFF`, border `1px solid #FEC8DC`, radius `999px`, `8px` pulsing dot `#F95396`, `11px` SemiBold `#A50064`: `"Nova Lite"` or `"Fallback"`).
+    - Notification / Open Tickets Bell Button (`40px × 40px`, radius `12px`, bg `#FFFFFF`, border `1px solid #EBECEF`, icon `Bell` `18px` `#101828`, red badge dot `#D92D20` with open ticket count).
+- **Quick Task Search Bar (`margin-top: 16px`):**
+  - Pill Input: Width `100%`, height **`46px`**, bg `#FFFFFF`, border `1px solid #EBECEF`, radius **`999px`**, padding `0 16px 0 44px`, shadow `0 2px 8px rgba(16, 24, 40, 0.05)`.
+  - Left `Search` icon (`18px` `#667085` at `left: 16px`), placeholder `"Tìm tác vụ nhanh, mã Ticket, CCCD, mã TXN..."` (`14px` `#667085`).
+  - Focus state: border `#A50064`, ring `3px #FFEFF4`. Typing filters both the Feature Grid and Recent Tickets in real time!
 
----
+### 3.2. Quick Actions Row (4 Highlight Tiles — Like MoMo Top 4 Row)
+- **Placement:** `margin-top: 16px`, 4-column grid (`grid-cols-4`, `gap: 12px`), bg `#FFFFFF`, radius `16px`, padding `14px 12px`, border `1px solid #EBECEF`, shadow `0 2px 8px rgba(16, 24, 40, 0.04)`.
+- **Each Tile (vertical flex `items-center`, `gap: 8px`, clickable):**
+  - Icon Squircle: **`44px × 44px`**, radius **`12px`**, bg `#FFEFF4`, icon `22px` `#A50064`.
+  - Label: `12px–13px` SemiBold `#101828`, text-align center, line-height `1.3`:
+    1. **`Bơm Kịch bản`** (opens Quick 8-Scenario Picker Sheet/Section)
+    2. **`Quét Bill / Giấy tờ`** (jumps straight into PB2/PB4 Vision step)
+    3. **`FinQL NĐ 13`** (jumps to FinQL Console tab with `ACC-VIP-999` & `DELETE` tests)
+    4. **`Tasks & Audit`** (opens live Task/Saga/Hash-Chain Drawer)
 
-## 5. ZONE 5 — COMPONENT CARD SPECIFICATIONS (CENTER & RIGHT PANES)
+### 3.3. Horizontal Live Ops Summary Strip (Like MoMo Balance / Túi Thần Tài Row)
+- **Layout:** `grid-cols-1 sm:grid-cols-3` (`gap: 12px`, `margin-top: 16px`).
+- **3 Compact Metric Cards (`bg: #FFFFFF`, `border: 1px solid #EBECEF`, `radius: 14px`, `padding: 14px 16px`):**
+  1. **Hồ sơ chờ duyệt:** Squircle `32px` `#FFEFF4`/`#A50064` + Count (`22px` Bold `#000000` `tabular-nums`) + caption `"Đang chờ HITL"`.
+  2. **Tiền kiểm NĐ 13/2023:** Squircle `32px` `#E6F7ED`/`#067647` + `"Đang bật"` (`16px` Bold `#067647`) + caption `"Zero-PII + Scope Guard"`.
+  3. **Hướng dẫn Chấm thi 2 Phút:** Squircle `32px` `#FFEFF4`/`#A50064` + `"5 bước Demo"` (`15px` Bold `#A50064`) — clickable card opening Guided Tour checklist.
 
-Every main card strictly uses: `background: #FFFFFF`, `border: 1px solid #EBECEF`, `border-radius: 16px`, `padding: 20px 24px` (Mobile: `16px`), `box-shadow: 0 2px 8px rgba(16, 24, 40, 0.04)`.
+### 3.4. Main Body — ClearDesk Core Feature Hub (All `vision-scope.md` v1.3 Features)
+- **Container Card:** `margin-top: 20px`, bg `#FFFFFF`, radius **`16px`**, padding **`20px`** (Mobile: `16px`), border `1px solid #EBECEF`, shadow `0 2px 8px rgba(16, 24, 40, 0.04)`.
+- **Section Header:** `"Chức năng Vận hành ClearDesk FinQL"` (`16px–18px` SemiBold `#101828`) + right micro badge `"4 Playbooks • 8 Kịch bản"` (`11px` SemiBold `#A50064`, bg `#FFEFF4`, radius `999px`, padding `3px 10px`).
+- **Feature Grid (`grid-cols-2 sm:grid-cols-4`, `gap: 14px`, `margin-top: 16px`):**
+  Each Feature Tile: bg `#F9FAFB` (hover `#FFFFFF`), border `1px solid #EBECEF`, radius **`14px`**, padding **`16px 12px`**, flex-col `items-center text-center`, `gap: 10px`, cursor pointer.
+  - **Icon Squircle:** **`48px × 48px`**, radius **`14px`** (pastel tint matching category), icon **`24px`**:
+    1. **PB1: Hợp nhất Ví & Đổi SĐT** — Squircle `#FFEFF4` / `#A50064` (`GitMerge`), subtitle `11px` `#667085`: `"Độ khớp >75% • Saga 2 Pha"`.
+    2. **PB2: Tra soát & Soi Bill Giả** — Squircle `#E6F2FF` / `#175CD3` (`ScanSearch`), subtitle: `"Vision OCR • NAPAS 3 bên"`.
+    3. **PB3: Phong tỏa Lừa đảo <15s** — Squircle `#FEF3F2` / `#D92D20` (`ShieldAlert`), subtitle: `"Money-Trail • Freeze 1 chạm"`.
+    4. **PB4: Thừa kế Tài sản Ví** — Squircle `#FFEFF4` / `#A50064` (`FileCheck2`) + top-right micro pill `"MỚI"` (`10px` Bold `#FFFFFF` on `#F95396`), subtitle: `"BLDS 2015 • 4 nhóm nghĩa vụ"`.
+    5. **Cổng Bàn giao Khách hàng** — Squircle `#E6F7ED` / `#067647` (`Smartphone`), subtitle: `"Gắn SĐT mới • OTP • TTL"`.
+    6. **Kiểm soát Nội gián NĐ 13** — Squircle `#FFFAEB` / `#B54708` (`LockKeyhole`), subtitle: `"Chặn DELETE & ACC-VIP-999"`.
+    7. **Bộ Bơm 8 Kịch bản Demo** — Squircle `#FFEFF4` / `#A50064` (`FlaskConical`), subtitle: `"Test Rollback, ATO, <15 ngày"`.
+    8. **Hàng đợi & Giám sát Audit** — Squircle `#E6F2FF` / `#175CD3` (`Activity`), subtitle: `"Tasks • Saga • Hash-Chain"`.
+  - **Clicking any Playbook Tile (PB1–PB4):** Enters **Step-by-Step Workflow Mode (`StepWizardShell`)** (auto-selecting/injecting its active run or letting the user pick one of its scenarios in Step 1!).
 
-### 5.1. Hero Case Summary & AI Decision Brief Card (Top of Center Pane)
-
-- **Surface:** `#FFFFFF` + subtle `.bg-guilloche-momo` (`opacity: 0.04`) overlay + top `3px` accent bar in `#A50064`.
-- **Header Row:** Squircle Playbook Icon (`44px × 44px`, radius `12px`, bg `#FFEFF4`, icon `22px` `#A50064`) + H1 Case Title (`20px–24px` Bold `#000000`) + Status Pill (`radius: 999px`) + `run_id` monospace tag.
-- **KPI Metric Strip (2–3 mini boxes, `grid-cols-2 sm:grid-cols-3`, `gap: 12px`, `margin-top: 16px`):**
-  - Each box: bg `#F9FAFB`, border `1px solid #EBECEF`, radius `12px`, padding `12px 14px`.
-  - Label `12px` Medium `#667085`; Hero Value `22px–28px` Bold `#000000` (`tabular-nums`); VND values formatted `20.500.000đ`.
-- **AI Decision Brief Box (`margin-top: 16px`):**
-  - Bg `#FFEFF4/60`, border `1px solid #FEC8DC`, radius `12px`, padding `14px 16px`.
-  - Header badge: `"Trợ lý AI Amazon Nova • Zero-PII-to-LLM"` (`11px` SemiBold `#A50064`).
-  - Body: `14px` Regular `#101828`, line-height `1.55`.
-
-### 5.2. Playbook-Specific Cards (Center Pane)
-
-- **Playbook 1 (`ConsolidationView.tsx` — 2-Wallet Comparison & Policy Card):**
-  - 2-column comparison grid (`grid-cols-1 md:grid-cols-2`, `gap: 16px`): Ví A (Cũ — CMND 9 số) vs Ví B (Đích — CCCD 12 số). Each wallet sub-card: radius `12px`, padding `16px`, border `1px solid #EBECEF`, bg `#F9FAFB`; masked fields (`079******512`, `090****456`) highlighted in `JetBrains Mono` with lock icon (`#667085` when masked in Tier 1; `#067647` green eye icon + `"Audited Unmasked"` badge when Tier 2).
-  - Policy-as-Code 3-Tier Checklist rows: height `>= 40px`, radius `10px`, status icon `18px` + rule explanation `13px`.
-  - When status is `WAITING_CUSTOMER`: Prominent `#FFEFF4` action banner with MoMo Pink CTA **`[Mở Cổng Khách hàng (Customer Handoff)]`**.
-- **Playbook 2 (`ReconcileFakeBillView.tsx` — Hybrid Fake Bill & 3-Way Table):**
-  - **Image Upload & 1-Click Sample Picker Zone:** Dashed border `1.5px dashed #FEC8DC`, bg `#FFEFF4/40`, radius `14px`, padding `16px`. Preview image container: **`max-height: 220px`**, `object-fit: contain`, radius `10px`, border `1px solid #EBECEF`, clickable to open `720px` Lightbox Modal. Two 1-click sample buttons below (`40px` height, radius `10px`, thumbnail `28px × 28px` radius `6px`).
-  - **3-Way Reconciliation Matrix Table:** Clean white table (`1px solid #EBECEF`, radius `12px`, header bg `#F9FAFB`, `12px` SemiBold uppercase `#475467`, cells `14px` `#101828`, padding `12px 14px`). Highlight `NOT_FOUND_IN_LEDGER` in Danger Pill (`#FEF3F2`/`#B42318`) and `TIMEOUT_68` in Warning Pill (`#FFFAEB`/`#B54708`).
-- **Playbook 3 (`MoneyTrailGraphView.tsx` — Interactive Multi-Hop SVG Graph):**
-  - Graph Container: Width `100%`, height **`280px`** (Mobile: `240px`), bg `#F9FAFB`, border `1px solid #EBECEF`, radius `14px`, subtle dot-grid background.
-  - SVG Nodes (`150px × 64px`, rx `12`): Safe/Victim node fill `#FFFFFF` stroke `#A50064` (`2px`); High-Risk Mule nodes (`risk_score > 75`) fill `#FEF3F2` stroke `#D92D20` (`2px`) with risk pill badge (`#D92D20` text `#FFFFFF`); Edges `2px` animated dashed arrows with VND amount pill (`11px` Bold `#101828` on `#FFFFFF` pill).
-  - Emergency Action: Danger Solid CTA **`[KÍCH HOẠT PHONG TỎA KHẨN CẤP]`** (`44px` height, bg `#D92D20`, hover `#B42318`, text `#FFFFFF`).
-- **Playbook 4 (`EstateSettlementView.tsx` — Digital Estate 2-Phase + 4-Group MoMo Table + HTKH Advisory Card):**
-  - **Top Phase Switcher / Sample Picker:** 2 sample document buttons (`Giấy chứng tử giả lập` — Pha 1 & `Văn bản Công chứng giả lập` — Pha 2) + Preview thumbnail (`max-height: 200px`, clickable lightbox) + Toggle switch `"Thử lỗi niêm yết < 15 ngày (Điều 59 Luật Công chứng 2024)"` (`height: 36px`, bg `#FFFAEB`, border `#FEDF89`).
-  - **Post-Mortem Alert Banner (if `POST_MORTEM_DRAINING_ALERT`):** Bg `#FEF3F2`, border `1px solid #FECDCA`, radius `12px`, padding `14px 16px`, text `#B42318` + CTA button `"Truy vết dòng tiền (Playbook 3)"`.
-  - **4-Category MoMo Obligations Table:** Grouped clearly with color-coded category chips:
-    1. `PARTNER_LOAN` (`#FFEFF4` / `#A50064`) — Ví Trả Sau, Vay Nhanh, Trả góp (hiển thị trần cấn trừ theo Điều 615 BLDS 2015).
-    2. `AUTO_DEBIT_BANK` (`#E6F2FF` / `#175CD3`) — Auto-Debit thẻ ngân hàng (hiển thị trạng thái `ACTIVE` → `SUSPENDED_ESTATE` → `CANCELLED`).
-    3. `RECURRING_SUBSCRIPTION` (`#FFFAEB` / `#B54708`) — Thu hộ điện/nước/iCloud/Netflix.
-    4. `PENDING_DISPUTE_FEE` (`#FEF3F2` / `#B42318`) — Giao dịch treo & phí dịch vụ.
-  - **HTKH Advisory & Family Brief Card (3-Block Dedicated Card):**
-    - Outer card: `border: 1.5px solid #FEC8DC`, bg `#FFFFFF`, radius `16px`, padding `20px`.
-    - **Block A (Cảnh báo Tác nghiệp Khẩn cho HTKH):** Bg `#FFFAEB`, border `#FEDF89`, radius `12px`, padding `12px 14px`, bullet list `13px` `#B54708`.
-    - **Block B (Bảng kê Tài sản – Khấu trừ – Di sản Ròng):** Crisp accounting ledger rows, right-aligned `tabular-nums`, bottom summary row bg `#FFEFF4` text `#A50064` Bold `16px`.
-    - **Block C (Bản nháp Thông báo Chia buồn & Hướng dẫn Gia đình):** Bg `#F9FAFB`, border `1px solid #EBECEF`, radius `12px`, padding `14px 16px`, `13.5px` line-height `1.6` `#101828`. Top-right status pill: `"BẢN NHÁP (Chờ duyệt Saga)"` (`#FFFAEB`/`#B54708`) → turns `"ĐÃ PHÁT HÀNH (Saga Step 4 OK)"` (`#E6F7ED`/`#067647`) + **`[Sao chép thông báo]`** button!
-
-### 5.3. Saga Progress Timeline Card & Human-in-the-Loop Approval Bar
-
-- **Saga Progress Card (`SagaProgressCard.tsx`):** Vertical stepper (`24px` circle icons connected by `2px` vertical line `#EBECEF`):
-  - `SUCCEEDED`: Circle `#12B76A` white check; `RUNNING`: Circle `#A50064` spinning loader; `FAILED`: Circle `#D92D20` X; `COMPENSATED`: Circle `#F79009` undo icon + amber badge `"Đã Rollback hoàn nguyên"`.
-- **Approval Bar (`ApprovalBar.tsx`):** Sticky bottom card (`background: #FFFFFF`, `border: 1.5px solid #FEC8DC`, `border-radius: 16px`, `padding: 16px 20px`, shadow `0 4px 16px rgba(165, 0, 100, 0.08)`).
-  - Left: Required RBAC Role badge + Idempotency notice (`12px` `#667085`).
-  - Right: Primary CTA button (`44px` height, min-width `180px`, disabled with lock reason if Hard Blocker or wrong RBAC role; shows spinner on submit to block double-clicks). For PB4 Phase 2: `CSKH_TIER1` sees **`[Xác nhận chứng từ & Trình Hội sở]`**; `RISK_OPS_TIER2` sees **`[Ký duyệt Giải ngân]`**.
-
-### 5.4. Right Pane — 3-Tab Copilot, FinQL Console & Trace (`CopilotFinqlPane.tsx`)
-
-- **Card Container:** `#FFFFFF`, `border: 1px solid #EBECEF`, radius `16px`, `display: flex`, `flex-direction: column`, overflow hidden.
-- **Segmented Tab Header (`52px` height, padding `8px 12px`, border-bottom `1px solid #EBECEF`, bg `#F9FAFB`):**
-  - 3 equal tabs (`height: 36px`, radius `10px`, `13px` SemiBold): `Copilot AI`, `FinQL Console`, `Tasks & Audit`.
-  - Active Tab: bg `#FFFFFF`, text `#A50064`, shadow `0 1px 3px rgba(16,24,40,0.08)`, border `1px solid #FEC8DC`.
-  - Inactive Tab: bg `transparent`, text `#475467`, hover text `#A50064`.
-- **Tab 1 — `CopilotChatTab.tsx`:**
-  - User bubbles: align-right, max-width `85%`, bg `#A50064`, text `#FFFFFF`, radius `14px 14px 4px 14px`, padding `10px 14px`, `14px` line-height `1.5`.
-  - AI bubbles: align-left, max-width `92%`, bg `#F9FAFB`, border `1px solid #EBECEF`, text `#101828`, radius `14px 14px 14px 4px`, padding `12px 14px`, includes live SSE step indicator pills (`12px` `#A50064`) + `task_id` citation chip (`11px` `JetBrains Mono`) + `Fallback` tag if active.
-  - Bottom Input Bar (`padding: 12px`, border-top `1px solid #EBECEF`): Text input (`42px` height, radius `12px`, border `1px solid #D0D5DD`, focus border `#A50064` + ring `3px #FFEFF4`) + Send button (`42px × 42px`, radius `12px`, bg `#A50064`, icon `Send` `18px` `#FFFFFF`).
-- **Tab 2 — `FinqlConsoleTab.tsx`:**
-  - Quick Security Test Chips row (`gap: 8px`, `margin-bottom: 10px`):
-    - Chip 1: `"Test chặn DELETE"` (fills `DELETE FROM wallet_accounts;`, border `#FECDCA`, bg `#FEF3F2`, text `#B42318`).
-    - Chip 2: `"Test NĐ 13 (ACC-VIP-999)"` (fills `FIND IDENTITY_CLUSTER MATCHING (cif_id = "ACC-VIP-999")`, border `#FEC8DC`, bg `#FFEFF4`, text `#A50064`).
-  - Code Editor Textarea: `min-height: 120px`, font `'JetBrains Mono'` `13px`, line-height `1.6`, bg `#1D2939` (crisp high-contrast code box ONLY for the DSL editor!), text `#FFEFF4`, radius `12px`, padding `14px`.
-  - Run Button (`40px` height, `#A50064`) + Validation Result Box (Green `#E6F7ED` for Read-Only OK; Red `#FEF3F2` displaying exact `ERR_FINQL_MUTATION_FORBIDDEN` or `ERR_FINQL_OUT_OF_TICKET_SCOPE` + `SOC_INSIDER_THREAT_ALERT`).
-- **Tab 3 — `TasksAuditTab.tsx`:**
-  - Compact live task list (status pill + `task_type` + `latency_ms` + `compiled_finql` preview) + Immutable Audit Hash-Chain feed (`entry_hash` truncated `12` chars in `JetBrains Mono`; `SOC_INSIDER_THREAT_ALERT` highlighted with `#FEF3F2` bg + `#D92D20` left border; `PII_UNMASKED_VIEW` highlighted with `#FFEFF4` bg + `#A50064` left border).
+### 3.5. Recent Active Tickets Card (Below Feature Grid, `margin-top: 20px`)
+- White `16px`-radius card listing active tickets in the current `session_id` (priority badge `P0/P1/P2`, title `14px` SemiBold, `subject_ref_id` mono `12px`, status pill, right chevron `16px`). Clicking any ticket opens its **Step-by-Step Workflow** at the exact current step!
 
 ---
 
-## 6. ZONE 6 — POPUPS, MODALS & DRAWERS (EXACT SIZING & LAYOUT)
+## 4. ZONE C — STEP-BY-STEP WORKFLOW SHELL (`StepWizardShell.tsx`)
 
-All overlays use backdrop `rgba(16, 24, 40, 0.50)` + `backdrop-filter: blur(4px)`, `z-index: 60`, smooth `180ms` fade/scale-up animation.
+Entered whenever the user starts or opens a Playbook / Feature workflow. **Replaces Hub Mode + hides the 3-tab Bottom Nav.**
 
-1. **`CustomerHandoffModal.tsx` (Mobile Simulation Frame):**
-   - **Desktop (`>= 640px`):** Centered modal, **`width: 440px`**, `max-height: 90vh`, `border-radius: 20px`, bg `#FFFFFF`, shadow `0 20px 48px rgba(16,24,40,0.16)`, overflow-y auto.
-   - **Mobile (`< 640px`):** Full-width Bottom Sheet (`width: 100%`, top `border-radius: 20px 20px 0 0`, bottom `0`, `max-height: 92vh`).
-   - **Top Header Band:** Solid MoMo gradient `linear-gradient(135deg, #A50064 0%, #F95396 100%)`, padding `20px 24px`, text `#FFFFFF`, displays MoMo Handoff shield icon (`40px × 40px` frosted squircle), `"Cổng Xác Thực Khách Hàng"`, and live **TTL Countdown Pill** (`tabular-nums`, bg `rgba(255,255,255,0.2)`).
-   - **Body (`padding: 20px 24px`, `gap: 16px`):** Masked account card (`#F9FAFB`, radius `12px`), New Phone input (`44px` height, radius `12px`) + Instant Duplicate/Recycled SIM status pill, SMS OTP 6-digit input (`44px` height), Face/NFC Biometric Verification card (with `"Giả lập sai khuôn mặt"` demo toggle), and a clearly separated amber demo button **`[Mô phỏng hết hạn TTL (Expire Now)]`** (`38px` height, bg `#FFFAEB`, border `#FEDF89`, text `#B54708`).
-   - **Footer CTA:** Full-width `46px` height MoMo Pink button (`#A50064`, radius `12px`, `15px` Bold `#FFFFFF`).
+### 4.1. Flush Top-Edge Segmented Progress Bar (STRICT SPECIFICATION)
+- **Position:** `position: fixed` (or sticky `top: 0`, `z-index: 50`) flush against the **exact top edge (`top: 0`, `left: 0`, `right: 0`, `margin: 0`, `padding: 0`)** of the viewport!
+- **Geometry:**
+  - Flex row spanning `100%` width, **`gap: 3px`** (very tight separation between segments — NEVER wide gaps!), **`height: 5px`**, background track transparent/white.
+  - **NO NUMBERS, NO LABELS, NO CIRCLES** on the progress bar! Pure clean segmented strips.
+  - Each segment (`flex: 1`, `height: 100%`, `border-radius: 1px`):
+    - **Completed Step (`index < currentStep`):** Solid MoMo Pink **`#A50064`**.
+    - **Active Current Step (`index === currentStep`):** Vibrant MoMo gradient **`linear-gradient(90deg, #A50064 0%, #F95396 100%)`** with smooth `transition: background-color 250ms ease`.
+    - **Upcoming Step (`index > currentStep`):** Soft neutral **`#E4E7EC`** (or `#FEC8DC/50`).
 
-2. **Global Task & Run Trace Drawer (Optional Header Toggle):**
-   - **Desktop:** Right slide-over drawer, **`width: 520px`**, `height: 100vh`, bg `#FFFFFF`, left border `1px solid #EBECEF`, header `64px`, padding `20px 24px`.
-   - **Mobile:** `width: 100vw`, `height: 100vh`.
+### 4.2. Sub-Header Right Below Progress Bar (`height: 56px`)
+- **Placement:** Immediately beneath the `5px` progress bar (`top: 5px`, sticky `z-index: 40`), bg `#FFFFFF`, border-bottom `1px solid #EBECEF`, padding `0 16px` (Desktop: `0 24px`).
+- **3-Column Flex (`items-center justify-between`):**
+  - **Left — Exit Button (Mandatory Unsaved Guard):**
+    - Button height `36px`, padding `0 12px`, radius `10px`, bg `#F4F5F7`, border `1px solid #EBECEF`, text `13px` SemiBold `#344054`, icon `X` (`16px`) + `"Thoát"`.
+    - Hover: bg `#FEF3F2`, border `#FECDCA`, text `#B42318`.
+    - **Click Behavior:** If the current workflow has unsaved inputs, unconfirmed OCR, or incomplete saga/approval (`hasUnsavedChanges === true`), **MUST open `UnsavedExitModal`** warning that unsaved progress will not be saved!
+  - **Center — Playbook & Step Title:**
+    - Playbook Name (`15px` Bold `#000000`, truncate) + subtle step subtitle below (`11px` Medium `#667085`, e.g., `"Kiểm tra Chính sách & Phê duyệt"` — NO cluttered progress numbers on the bar itself).
+  - **Right — Compact Context Pills:**
+    - Active Role chip (`CSKH_TIER1` / `RISK_OPS_TIER2`, `11px` SemiBold `#A50064` on `#FFEFF4`) + quick icon button (`MessageSquareCode` `36px × 36px`) to peek Copilot/FinQL drawer if needed mid-step.
 
-3. **Sample Document Lightbox Modal (Clicking PB2 Bill or PB4 Death Cert/Notarized Doc):**
-   - **Desktop:** Centered modal, **`max-width: 720px`**, `width: 92vw`, `border-radius: 20px`, padding `20px`, bg `#FFFFFF`.
-   - **Image sizing:** `max-height: 70vh`, `width: 100%`, `object-fit: contain`, radius `12px`, border `1px solid #EBECEF`.
+### 4.3. Step Body Container (Preserving Existing Inner Cards!)
+- **Container:** Centered `max-width: 840px`, `margin: 0 auto`, padding **`20px 16px 104px`** (Desktop: `24px 24px 104px`, generous bottom clearance for the fixed 2:8 action bar).
+- **Rule:** Mount the **existing inner domain cards unchanged** inside each focused step (1 clear task per screen):
+  - **Playbook 1 (4 Steps):**
+    - *Step 1:* Scenario/Ticket selector + Hero Case Summary + 2-Wallet Comparison (Ví A ↔ Ví B) + Độ khớp `> 75%`.
+    - *Step 2:* Policy-as-Code 3-Tier Card + Human-in-the-Loop Approval Confirmation.
+    - *Step 3:* `SagaProgressCard` (Phase 1 / Rollback) + Launch **`CustomerHandoffModal`** (New Phone, OTP, Face/NFC, `Expire Now`).
+    - *Step 4:* Final Result (`ACTIVE` / `CLOSED_CONSOLIDATED`) + Audit Hash-Chain summary.
+  - **Playbook 2 (3 Steps):**
+    - *Step 1:* Bill Upload / 1-Click Sample Picker (`fake-bill-edited` / `napas-timeout-bill`) + Vision OCR + Confirm OCR.
+    - *Step 2:* 3-Way Reconciliation Matrix (`NOT_FOUND_IN_LEDGER` / `TIMEOUT_68`) + AI Decision Brief + Approval.
+    - *Step 3:* `SagaProgressCard` + Audit Hash-Chain summary.
+  - **Playbook 3 (3 Steps):**
+    - *Step 1:* Interactive SVG `MoneyTrailGraphView` (Multi-hop F1/F2/F3 high-risk nodes).
+    - *Step 2:* Target Freeze Scope & `RISK_OPS_TIER2` Confirmation (excluding victim & sensitive accounts).
+    - *Step 3:* `SagaProgressCard` (`FROZEN_OUTBOUND`) + Incident Audit Trace.
+  - **Playbook 4 — Digital Estate (4 Steps):**
+    - *Step 1 (Pha 1 Intake & Quét 4 Nhóm):* Death Certificate Sample/Upload + Confirm OCR + `POST_MORTEM_DRAINING_ALERT` banner (link to PB3) + **4-Category MoMo Obligations Table** + **3-Block HTKH Advisory & Family Brief Card**.
+    - *Step 2 (Pha 1 Bảo vệ Di sản & Outbox):* 1-Click Approval → `SagaProgressCard` (`FROZEN_ESTATE_HOLD` + `SUSPENDED_ESTATE` → Step 4 unlocks Copy button `"ĐÃ PHÁT HÀNH"`) → Trigger `POST /api/runs/:parentRunId/estate-phase2` to advance to Step 3!
+    - *Step 3 (Pha 2 Công chứng & Kiểm chứng Luật VN):* Notarized Doc Sample/Upload + `"< 15 ngày (Điều 59)"` toggle (`notarized-estate-short-notice`) + Confirm OCR + Legal Policy Card (Điều 59 `≥ 15 ngày`, Điều 650–651 `100%`, Điều 615 trần nợ, Nhóm 4 Partial Hold).
+    - *Step 4 (Pha 2 Duyệt Dọc Tier 1 → Tier 2 & Tất toán):* Vertical Approval Flow (`CSKH_TIER1` trình `SUBMIT_TO_HQ_LEGAL` → `RISK_OPS_TIER2` ký `APPROVED`) + `SagaProgressCard` (`CLOSED_ESTATE_SETTLED`, net payout `36.250.000đ`) + Final Audit Trace.
+
+### 4.4. Fixed Bottom 2:8 Action Bar (STRICT 2-PART GRAY / 8-PART COLOR RATIO)
+- **Position & Surface:** `position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;`, bg `#FFFFFF`, border-top `1px solid #EBECEF`, shadow `0 -4px 16px rgba(16, 24, 40, 0.06)`, padding `12px 16px calc(12px + env(safe-area-inset-bottom))`.
+- **Inner Bar Container:** Centered `max-width: 840px`, `margin: 0 auto`, **`display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px;`** (exact 2:8 ratio!).
+  - **Left Button — Back (`col-span-2`, exact 20% width):**
+    - Height **`48px`** (Desktop: `46px`), radius **`12px`**, bg **`#EBECEF`**, text **`#344054`**, font `14px` SemiBold, flex `items-center justify-center gap-1.5` (Icon `ArrowLeft` `18px` + `"Quay lại"` on `>= 640px`, icon-only or compact `"Lùi"` on `< 640px`).
+    - Hover: bg `#DCE0E5`, text `#101828`.
+    - Active: bg `#D0D5DD`.
+    - Disabled (on Step 1 when no previous step): bg `#F4F5F7`, text `#98A2B3`, `cursor: not-allowed` (or triggers Exit Guard).
+  - **Right Button — Continue / Primary Action (`col-span-8`, exact 80% width):**
+    - Height **`48px`** (Desktop: `46px`), radius **`12px`**, bg **`#A50064`** (or `#D92D20` ONLY on PB3 Emergency Freeze approval step!), text **`#FFFFFF`**, font `15px` Bold, letter-spacing `0.01em`, shadow `0 4px 12px rgba(165, 0, 100, 0.24)`.
+    - Dynamic Contextual Label per Step (e.g., `"Tiếp tục"`, `"Xác nhận OCR & Tiếp tục"`, `"Ký duyệt & Chạy Saga"`, `"Mở Pha 2 (Công chứng & Tất toán)"`, `"Hoàn tất & Về Trang chủ"`).
+    - Hover: bg **`#870052`**, shadow `0 6px 16px rgba(165, 0, 100, 0.32)`, `translateY(-1px)`.
+    - Active: bg `#6E0042`, `translateY(0)`.
+    - Disabled (when blocked by Hard Blocker / missing OCR / wrong RBAC role / loading): bg `#F2F4F7`, text `#98A2B3`, border `1px solid #EBECEF`, shadow none, `cursor: not-allowed`.
 
 ---
 
-## 7. ZONE 7 — BUTTON SYSTEM, INPUTS & EXACT HOVER / INTERACTION STATES
+## 5. ZONE D — TAB 2 ("FINQL CHAT") & TAB 3 ("TÔI")
 
-All interactive elements use `transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1)` and accessible keyboard focus ring (`focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#FEC8DC]`).
-
-| Element / Variant                                             | Default Style                                                                                                                 | Hover State                                                                                      | Active / Pressed                                           | Disabled State                                                                  |
-| :------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **Primary CTA Button** _(Approve, Send, Confirm)_             | Bg `#A50064`, Text `#FFFFFF`, `14px` SemiBold, H `40px` (Mobile `44px`), radius `10px–12px`, px `16px`                        | Bg **`#870052`**, shadow `0 4px 12px rgba(165,0,100,0.28)`, `translateY(-1px)`                   | Bg `#6E0042`, `translateY(0px)`, shadow none               | Bg `#F2F4F7`, Text `#98A2B3`, border `1px solid #EBECEF`, `cursor: not-allowed` |
-| **Secondary Brand Button** _(Open Handoff, Sample Pick)_      | Bg `#FFEFF4`, Text `#A50064`, border `1px solid #FEC8DC`, H `40px`, radius `10px–12px`                                        | Bg **`#FEC8DC/60`**, border **`#F95396`**, text `#870052`                                        | Bg `#FEC8DC`, text `#A50064`                               | Opacity `50%`, `cursor: not-allowed`                                            |
-| **Outline Neutral Button** _(Reset, Cancel, Copy)_            | Bg `#FFFFFF`, Text `#344054`, border `1px solid #D0D5DD`, H `40px`, radius `10px`                                             | Bg `#F9FAFB`, border `#A50064`, text `#A50064`                                                   | Bg `#FFEFF4`, border `#A50064`                             | Opacity `50%`, `cursor: not-allowed`                                            |
-| **Danger CTA Button** _(Emergency Freeze PB3)_                | Bg `#D92D20`, Text `#FFFFFF`, H `44px`, radius `12px`, `14px` Bold                                                            | Bg **`#B42318`**, shadow `0 4px 12px rgba(217,45,32,0.28)`, `translateY(-1px)`                   | Bg `#912018`, `translateY(0)`                              | Bg `#FEF3F2`, Text `#FDA29B`                                                    |
-| **Interactive Cards** _(Ticket Row, Sample Card, Graph Node)_ | Bg `#FFFFFF`, border `1px solid #EBECEF`, shadow `0 2px 8px rgba(16,24,40,0.04)`                                              | Border **`1px solid #FEC8DC`**, shadow **`0 6px 16px rgba(165,0,100,0.08)`**, `translateY(-1px)` | Border `#A50064`, bg `#FFEFF4/40`                          | Opacity `60%`                                                                   |
-| **Static Info Cards** _(Brief, Ledger Table, Saga Card)_      | Bg `#FFFFFF`, border `1px solid #EBECEF`, shadow `0 2px 8px rgba(16,24,40,0.04)`                                              | **NO lift / NO movement** (keep layout calm and readable; subtle border `#D0D5DD` optional)      | N/A                                                        | N/A                                                                             |
-| **Text Inputs & Selects**                                     | Bg `#FFFFFF`, Text `#101828`, Placeholder `#98A2B3`, border `1px solid #D0D5DD`, H `40px–44px`, radius `10px–12px`, px `12px` | Border `#98A2B3`                                                                                 | Focus: Border **`#A50064`** + Ring **`0 0 0 3px #FFEFF4`** | Bg `#F9FAFB`, Text `#667085`                                                    |
+- **Tab 2 — `FinqlChatHubView.tsx`:**
+  - Top Compact Ticket Context Bar (`height: 52px`, bg `#FFFFFF`, border `1px solid #EBECEF`, radius `14px`, padding `0 14px`): Dropdown to pick which active Ticket supplies the **NĐ 13/2023 Ticket-Bound Scope** + quick pill `"Scope: <ticket_id>"`.
+  - Below: Reuses existing **`CopilotFinqlPane.tsx`** (3 tabs: `Copilot AI`, `FinQL Console` with `"Test chặn DELETE"` & `"Test NĐ 13 (ACC-VIP-999)"` buttons + `errorCode` display on `FAILED`, and `Tasks & Audit` highlighting `SOC_INSIDER_THREAT_ALERT` & `PII_UNMASKED_VIEW`) styled in MoMo 2.0 Light-Mode (`#FFFFFF` card, `16px` radius; keep only the FinQL DSL textarea dark `#1D2939` with `#FFEFF4` text for crisp code readability).
+- **Tab 3 — `ProfileAccountView.tsx` ("Tôi"):**
+  - Centered `max-width: 720px` stack of `#FFFFFF` `16px`-radius cards (`gap: 16px`):
+    1. **Staff Identity Card:** MoMo gradient top strip, `52px × 52px` avatar squircle, Staff Name, ID (`STAFF-HTKH-01` / `STAFF-HQ-02`), Department, RBAC PII level badge.
+    2. **Chuyển đổi Vai trò (Role Switcher Card):** 2 selectable MoMo cards (`CSKH_TIER1 — HTKH Tuyến dưới` vs `RISK_OPS_TIER2 — Hội sở Risk & Pháp chế`), active card border `1.5px solid #A50064` + bg `#FFEFF4`, clearly showing Mask-on-Read permissions.
+    3. **Phiên Sandbox & Hệ thống Card:** Shows isolated `session_id`, live `/api/health` badges (DB SQLite WAL, Worker Heartbeat ms, AI Provider `Bedrock Nova Lite`), and prominent **`[Reset Sandbox phiên này]`** outline button.
 
 ---
 
-## 8. RESPONSIVE & LOCALIZATION CHECKLIST
+## 6. ZONE E — POPUPS, MODALS & DRAWERS (EXACT DIMENSIONS)
 
-- **Desktop (`1440px`):** `260px` Sidebar + `64px` Header + 12-col Grid (`7` Center + `5` Right Copilot) — zero horizontal scroll.
-- **Laptop (`1024px–1279px`):** `240px` Sidebar + stacked Center (`col-span-12`) & Right Copilot (`col-span-12`) so tables never squish.
-- **Mobile (`375px`):** Sidebar collapses to slide-over drawer; Header keeps Hamburger + compact Role Toggle + Reset icon; H1 `20px`, KPI `24px`, card padding `16px`, buttons `44px` touch targets, `CustomerHandoffModal` renders as bottom sheet.
-- **Vietnamese Localization:** 100% natural Vietnamese Fintech copy with proper diacritics (`15.350.000đ`, `Ví Trả Sau`, `Túi Thần Tài`, `Vay Nhanh`, `Điều 59 Luật Công chứng 2024`, `Điều 615 BLDS 2015`, `Nghị định 13/2023/NĐ-CP`).
+All overlays: Backdrop `rgba(16, 24, 40, 0.50)` + `backdrop-filter: blur(4px)`, `z-index: 60`, `180ms` ease-out scale/slide animation.
+
+1. **`UnsavedExitModal.tsx` (Triggered by Wizard Exit Button):**
+   - **Size:** Desktop centered **`width: 400px`**, `max-width: 92vw`, `border-radius: 20px`, padding `24px`, bg `#FFFFFF`, shadow `0 20px 48px rgba(16, 24, 40, 0.18)`.
+   - **Content:** Centered `48px × 48px` squircle icon (`bg: #FFFAEB`, border `#FEDF89`, icon `AlertTriangle` `24px` `#B54708`) → Title `"Thoát khỏi bước đang xử lý?"` (`18px` Bold `#000000`, `mt-4`) → Body `"Dữ liệu bạn đang nhập hoặc bước chưa xác nhận sẽ chưa được lưu. Bạn có chắc chắn muốn quay về Trang chủ không?"` (`14px` `#475467`, line-height `1.5`, `mt-2`).
+   - **Footer Buttons (`grid-cols-2`, `gap: 10px`, `mt-6`):**
+     - Left: `"Thoát không lưu"` (`height: 44px`, radius `12px`, bg `#FEF3F2`, border `1px solid #FECDCA`, text `#B42318` SemiBold; hover bg `#FEE4E2`).
+     - Right: `"Ở lại tiếp tục"` (`height: 44px`, radius `12px`, bg `#A50064`, text `#FFFFFF` Bold; hover bg `#870052`).
+2. **`CustomerHandoffModal.tsx`:** Desktop centered `440px` (`radius: 20px`) / Mobile Bottom Sheet (`top radius: 20px`), MoMo gradient header `#A50064 → #F95396`, TTL countdown, `Expire Now` amber button, new phone check, OTP + Face/NFC.
+3. **Document Lightbox Modal:** Desktop `max-width: 720px` (`92vw`), `radius: 20px`, image `max-height: 70vh` `object-fit: contain`.
+4. **Tasks & Audit Slide-over Drawer:** Desktop right drawer `520px` (`height: 100vh`) / Mobile `100vw`.
+
+---
+
+## 7. HOVER, FOCUS & INTERACTION MATRIX (CARDS & BUTTONS)
+
+All transitions: `transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1)`. Keyboard focus: `focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#FEC8DC]`.
+
+| Component | Default | Hover | Active / Pressed | Disabled |
+| :--- | :--- | :--- | :--- | :--- |
+| **Feature Hub Tile / Ticket Row (Interactive Card)** | Bg `#FFFFFF` (or `#F9FAFB`), border `1px solid #EBECEF`, shadow `0 2px 8px rgba(16,24,40,0.04)` | Bg `#FFFFFF`, border **`1px solid #FEC8DC`**, shadow **`0 6px 16px rgba(165,0,100,0.08)`**, `translateY(-2px)` | Border `#A50064`, bg `#FFEFF4/60`, `translateY(0)` | Opacity `55%` |
+| **Static Info Card** *(Ledger, Policy, HTKH Brief)* | Bg `#FFFFFF`, border `1px solid #EBECEF`, shadow `0 2px 8px rgba(16,24,40,0.04)` | **No lift / no shift** (keep reading surface calm) | N/A | N/A |
+| **8-Part Continue CTA (`#A50064`)** | Bg `#A50064`, text `#FFFFFF` Bold, `48px` H, radius `12px` | Bg **`#870052`**, shadow `0 6px 16px rgba(165,0,100,0.30)`, `translateY(-1px)` | Bg `#6E0042`, `translateY(0)` | Bg `#F2F4F7`, text `#98A2B3`, border `#EBECEF` |
+| **2-Part Back Button (`#EBECEF`)** | Bg `#EBECEF`, text `#344054` SemiBold, `48px` H, radius `12px` | Bg **`#DCE0E5`**, text `#101828` | Bg `#D0D5DD` | Bg `#F4F5F7`, text `#98A2B3` |
+| **Secondary Brand Button** | Bg `#FFEFF4`, text `#A50064`, border `1px solid #FEC8DC`, `40px` H, radius `10px` | Bg `#FEC8DC/60`, border `#F95396`, text `#870052` | Bg `#FEC8DC` | Opacity `50%` |
+| **Wizard Exit Button** | Bg `#F4F5F7`, text `#344054`, border `1px solid #EBECEF`, `36px` H, radius `10px` | Bg `#FEF3F2`, border `#FECDCA`, text `#B42318` | Bg `#FEE4E2` | N/A |
+
+---

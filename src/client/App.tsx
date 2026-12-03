@@ -1,14 +1,12 @@
-import { CaseDetailPane } from '@client/components/case/CaseDetailPane';
-import { CopilotFinqlPane } from '@client/components/copilot/CopilotFinqlPane';
 import { CustomerHandoffModal } from '@client/components/handoff/CustomerHandoffModal';
 import { CustomerHandoffPage } from '@client/components/handoff/CustomerHandoffPage';
 import { ConnectionBanner } from '@client/components/layout/ConnectionBanner';
-import { ErrorBoundary } from '@client/components/layout/ErrorBoundary';
-import { GuidedTourBanner } from '@client/components/layout/GuidedTourBanner';
 import { ToastViewport } from '@client/components/layout/ToastViewport';
-import { WorkspaceShell } from '@client/components/layout/WorkspaceShell';
-import { TicketQueuePane } from '@client/components/queue/TicketQueuePane';
+import { AppShell } from '@client/components/shell/AppShell';
+import { StepWizardShell } from '@client/components/wizard/StepWizardShell';
+import { WizardControlsProvider } from '@client/components/wizard/wizard-controls';
 import { WorkspaceProvider } from '@client/context/workspace-context';
+import { NavigationProvider, useNavigation } from '@client/navigation/navigation-context';
 
 type Route = { kind: 'workspace' } | { kind: 'handoff'; token: string | null };
 
@@ -26,20 +24,26 @@ function resolveRoute(pathname: string): Route {
   }
 }
 
+/** Hub (3 tabs + bottom nav) or the step-by-step wizard, depending on the navigation mode. */
+function StaffApp() {
+  const { mode } = useNavigation();
+  return (
+    <>
+      {mode === 'HUB' ? <AppShell /> : <StepWizardShell />}
+      {/* Mounted at the root so any view can open it through the workspace context. */}
+      <CustomerHandoffModal />
+    </>
+  );
+}
+
 function StaffWorkspace() {
   return (
     <WorkspaceProvider>
-      <WorkspaceShell>
-        <GuidedTourBanner />
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-[260px_1fr_360px] min-h-0">
-          <ErrorBoundary scope="pane" label="Cột hàng đợi ticket">
-            <TicketQueuePane />
-          </ErrorBoundary>
-          <CaseDetailPane />
-          <CopilotFinqlPane />
-        </div>
-        <CustomerHandoffModal />
-      </WorkspaceShell>
+      <NavigationProvider>
+        <WizardControlsProvider>
+          <StaffApp />
+        </WizardControlsProvider>
+      </NavigationProvider>
     </WorkspaceProvider>
   );
 }
@@ -49,14 +53,8 @@ export function App() {
 
   return (
     <>
-      {route.kind === 'handoff' ? (
-        <>
-          <ConnectionBanner />
-          <CustomerHandoffPage token={route.token} />
-        </>
-      ) : (
-        <StaffWorkspace />
-      )}
+      <ConnectionBanner />
+      {route.kind === 'handoff' ? <CustomerHandoffPage token={route.token} /> : <StaffWorkspace />}
       <ToastViewport />
     </>
   );

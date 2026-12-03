@@ -81,12 +81,32 @@ export interface DemoSession {
   last_active_at: string;
 }
 
+/**
+ * One text of a Decision Brief that is written on its own request to the model, with the mode that wrote it.
+ * Each part falls back to its own fixed template, so a brief can mix a model summary with a template explanation.
+ */
+export interface BriefPart {
+  text: string;
+  aiMode: AiMode;
+}
+
 export interface DecisionBrief {
   summary: string;
   keyFindings: string[];
   recommendedAction: string;
   customerDraftMessage?: string;
+  /**
+   * PB3: what happened to the money and what the system proposes and why, for the staff member (2–4 sentences in
+   * plain Vietnamese). Absent on the other playbooks and on briefs written before this field existed.
+   */
+  explanation?: BriefPart;
+  /**
+   * PB1 and PB3: a suggested message to the customer (PB3: a reassurance that promises no recovery, reminds the
+   * customer not to share an OTP and says what MoMo is doing). Absent on the other playbooks.
+   */
+  reassurance?: BriefPart;
   citedTaskIds: string[];
+  /** Mode of the `summary`. The other parts carry their own mode. */
   aiMode: AiMode;
 }
 
@@ -248,6 +268,9 @@ export type EstatePolicyCode =
   | 'ERR_LEGAL_SHARE_MISMATCH' // Điều 650–651 BLDS 2015
   | 'ERR_PENDING_DISPUTE_HOLD'; // Group 4 dispute still open
 
+/** Machine code behind a blocker: the PB4 legal codes, or PB1 when the two wallets of a consolidation cannot be told apart. */
+export type PolicyErrorCode = EstatePolicyCode | 'ERR_CONSOLIDATION_PLAN_UNRESOLVED';
+
 /** Non-blocking policy findings: PB4 dispute hold, PB2 bill amount that differs from the ledger (O3). */
 export type PolicyWarningCode = EstatePolicyCode | 'AMOUNT_MISMATCH';
 
@@ -285,8 +308,11 @@ export interface PolicyEvaluationResult {
   deterministicRules: string[];
   recommendedAction: string;
   atoRiskScore?: number;
-  /** PB4: machine-readable codes for `blockers` (same order). */
-  errorCodes?: EstatePolicyCode[];
+  /**
+   * Machine-readable codes for `blockers` (same order), set by the PB4 Phase 2 legal checks and by the PB1 plan
+   * check. The code is shown next to its sentence, never inside it: every blocker is a plain sentence.
+   */
+  errorCodes?: PolicyErrorCode[];
   /** PB4: non-blocking findings such as ERR_PENDING_DISPUTE_HOLD. */
   warnings?: PolicyWarning[];
   /** PB4 Phase 1: set when POST_MORTEM_DRAINING_ALERT recommends a PB3 child run. */

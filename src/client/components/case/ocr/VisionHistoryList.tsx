@@ -1,5 +1,6 @@
 import type { VisionResult } from '@shared/types';
 import { personaDisplayName } from '@shared/personas';
+import { InteractiveCard } from '@client/components/ui';
 import { formatBytes, formatTime } from '@client/lib/format';
 import { OcrModeBadge, sampleLabel, VisionStatusPill } from './VisionResultCard';
 
@@ -15,30 +16,32 @@ export function VisionHistoryList({ results, selectedTaskId, onSelect }: VisionH
   const newestFirst = [...results].reverse();
 
   return (
-    <div className="space-y-1 text-[11px]">
-      <div className="font-semibold text-slate-300">Các lần OCR của run ({results.length})</div>
+    <div className="space-y-1.5 text-xs">
+      <div className="text-[13px] font-semibold text-ink">Các lần OCR của run ({results.length})</div>
       {newestFirst.map((result) => {
         const selected = result.taskId === selectedTaskId;
         return (
-          <button
+          <InteractiveCard
             key={result.taskId}
-            type="button"
+            padding="sm"
+            selected={selected}
             onClick={() => onSelect(result.taskId)}
-            aria-pressed={selected}
-            className={`flex w-full flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-left transition ${
-              selected ? 'border-cyan-600 bg-cyan-950/20' : 'border-slate-800 bg-slate-950/50 hover:border-slate-600'
-            }`}
+            className="rounded-tile"
           >
-            <span className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-slate-400">{formatTime(result.createdAt)}</span>
-              <span className="text-slate-200">{sampleLabel(result.sampleId) ?? `Ảnh tải lên · ${formatBytes(result.imageBytes)}`}</span>
-              <OcrModeBadge mode={result.ocrMode} />
+            <span className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono tabular-nums text-ink-muted">{formatTime(result.createdAt)}</span>
+                <span className="text-ink">
+                  {sampleLabel(result.sampleId) ?? `Ảnh tải lên · ${formatBytes(result.imageBytes)}`}
+                </span>
+                <OcrModeBadge mode={result.ocrMode} />
+              </span>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <VisionStatusPill status={result.status} />
+                {result.confirmedBy && <span className="text-ink-muted">bởi {personaDisplayName(result.confirmedBy)}</span>}
+              </span>
             </span>
-            <span className="flex flex-wrap items-center gap-1.5">
-              <VisionStatusPill status={result.status} />
-              {result.confirmedBy && <span className="text-slate-400">bởi {personaDisplayName(result.confirmedBy)}</span>}
-            </span>
-          </button>
+          </InteractiveCard>
         );
       })}
     </div>
