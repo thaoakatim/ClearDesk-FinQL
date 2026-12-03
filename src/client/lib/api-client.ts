@@ -7,6 +7,7 @@ import type {
   CustomerHandoff,
   EscalateScamRequest,
   EscalateScamResponse,
+  FinqlExplainResponse,
   HandoffCheckPhoneResponse,
   HandoffVerifyRequest,
   ListTicketsResponse,
@@ -220,6 +221,10 @@ export const apiClient = {
 
   executeFinql(runId: string, query: string, personaId: string): Promise<FinqlExecuteResponse> {
     return request('/finql/execute', { method: 'POST', body: { runId, query }, personaId });
+  },
+
+  explainFinql(runId: string, taskId: string, personaId: string): Promise<FinqlExplainResponse> {
+    return request('/finql/explain', { method: 'POST', body: { runId, taskId }, personaId });
   },
 
   resetSandbox(personaId: string): Promise<ResetSandboxResponse> {

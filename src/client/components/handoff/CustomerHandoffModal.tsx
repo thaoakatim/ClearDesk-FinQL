@@ -18,13 +18,13 @@ export function CustomerHandoffModal() {
 
   const handleVerified = (runId: string) => {
     void refreshActiveRun();
-    pushToast({ tone: 'success', title: 'Khách hàng đã xác thực', message: `Saga Pha 2 của ${runId} tiếp tục chạy.` });
+    pushToast({ tone: 'success', title: 'Khách hàng đã xác thực', message: `Hệ thống đang hoàn tất hợp nhất ví cho lượt ${runId}.` });
     setHandoffTokenOpen(null);
   };
 
   const handleExpired = (runId: string) => {
     void refreshActiveRun();
-    pushToast({ tone: 'warning', title: 'Đã mô phỏng hết hạn TTL', message: `Run ${runId} hoàn nguyên Saga (rollback).` });
+    pushToast({ tone: 'warning', title: 'Đã mô phỏng hết hạn liên kết', message: `Hệ thống đang hoàn lại các bước trước cho lượt ${runId}.` });
     setHandoffTokenOpen(null);
   };
 
@@ -42,9 +42,9 @@ export function CustomerHandoffModal() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 id={TITLE_ID} className="text-[16px] font-bold leading-tight tracking-[-0.01em] text-white">
-              Customer Handoff Portal (1-Time)
+              Khách xác thực số điện thoại mới
             </h3>
-            <p className="mt-1 text-xs text-white/85">Gắn SĐT chính chủ mới + OTP + Face/NFC (TTL 30 phút)</p>
+            <p className="mt-1 text-xs text-white/85">Gắn SĐT chính chủ mới · Mã OTP · Khuôn mặt (hiệu lực 30 phút)</p>
           </div>
           <button
             type="button"

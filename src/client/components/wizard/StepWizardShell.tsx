@@ -145,7 +145,7 @@ export function StepWizardShell() {
       <RunNotices detail={wizardDetail} />
       <WizardActionBar model={bar} onBack={goBack} onPrimary={handlePrimary} />
 
-      <CaseBriefDock runId={wizard.runId} playbook={wizard.playbook} detail={wizardDetail} />
+      <CaseBriefDock runId={wizard.runId} playbook={wizard.playbook} detail={wizardDetail} suppressed={nav.traceScreenOpen} />
       <CopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
       <UnsavedExitModal
         open={nav.exitModalOpen}

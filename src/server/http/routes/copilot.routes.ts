@@ -1,17 +1,17 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { CopilotChatAcceptedResponse } from '@shared/types';
-import { answerGroundedCopilotQuestion } from '@server/ai/copilot-agent';
+import type { CopilotChatAcceptedResponse, FinqlExplainResponse } from '@shared/types';
+import { answerGroundedCopilotQuestion, explainFinqlResult } from '@server/ai/copilot-agent';
 import { aiDeadline } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
 import { appendAuditLog } from '@server/db/repositories/audit.repo';
-import { getRun, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
+import { getRun, getTask, getTicket, insertTask, listTasks } from '@server/db/repositories/workflow.repo';
 import { publishAudit } from '@server/engine/run-events';
 import { sseHub } from '@server/engine/sse-hub';
 import { runTaskNow } from '@server/engine/worker';
-import { assertCan } from '@server/engine/workflow-error';
+import { assertCan, WorkflowError } from '@server/engine/workflow-error';
 import { serializeTaskForActor } from '../middleware/mask-serializer';
 import { aiRateLimiter, finqlConsoleRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
@@ -241,6 +241,49 @@ copilotRoutes.post('/finql/execute', finqlConsoleRateLimiter, async (req, res, n
     // H6: the response is always the task this request created, processed in this session.
     const created = await runTaskNow(db, sReq.demoSessionId, taskId);
     res.json({ task: created ? serializeTaskForActor(db, created, sReq.actorRole, sReq.actorId) : null });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** FinQL Console explanation: the model gets one budget of this length (15s server timeout, AGENTS.md section D). */
+export const FINQL_EXPLAIN_BUDGET_MS = 15_000;
+
+const FinqlExplainSchema = z.object({
+  runId: z.string().min(1),
+  taskId: z.string().min(1),
+});
+
+/**
+ * Explains the result of a FinQL Console command in plain Vietnamese. The data comes from the task row of this session
+ * (never from the request body), is masked before it reaches the model, and the answer is not stored anywhere.
+ */
+copilotRoutes.post('/finql/explain', aiRateLimiter, async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'RUN_FINQL_CONSOLE');
+    const body = FinqlExplainSchema.parse(req.body);
+    const db = getDb();
+
+    if (!getRun(db, sReq.demoSessionId, body.runId)) {
+      throw new WorkflowError(404, 'ERR_RUN_NOT_FOUND', 'Run not found in session');
+    }
+    const task = getTask(db, sReq.demoSessionId, body.taskId);
+    if (!task || task.run_id !== body.runId || task.task_type !== 'FINQL_QUERY') {
+      throw new WorkflowError(404, 'ERR_TASK_NOT_FOUND', 'FinQL task not found in this run');
+    }
+    if (task.status !== 'SUCCEEDED') {
+      throw new WorkflowError(409, 'ERR_TASK_NOT_FINISHED', 'FinQL task has no result to explain');
+    }
+
+    const explanation = await explainFinqlResult({
+      compiledFinql: task.compiled_finql,
+      rawFinqlResult: task.result_payload ?? {},
+      citedTaskIds: [task.task_id],
+      deadlineAt: aiDeadline(FINQL_EXPLAIN_BUDGET_MS),
+    });
+    const response: FinqlExplainResponse = explanation;
+    res.json(response);
   } catch (err) {
     next(err);
   }

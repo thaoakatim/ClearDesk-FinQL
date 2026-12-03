@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Bell, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
 import type { StaffPersona } from '@shared/personas';
 import type { TicketListItem } from '@shared/types';
 import { Pill } from '@client/components/ui';
@@ -32,49 +32,6 @@ function AiStatusPill({ health, state }: { health: HealthResponse | null; state:
       />
       {label}
     </span>
-  );
-}
-
-interface BellButtonProps {
-  /** Tickets waiting for a decision; null while the list is loading. */
-  count: number | null;
-  expanded: boolean;
-  onClick: () => void;
-  buttonRef: RefObject<HTMLButtonElement | null>;
-}
-
-function BellButton({ count, expanded, onClick, buttonRef }: BellButtonProps) {
-  const waiting = count ?? 0;
-  const label =
-    count === null
-      ? 'Ticket gần đây. Bấm để xem danh sách'
-      : waiting > 0
-        ? `Có ${waiting} ticket chờ duyệt. Bấm để xem ticket gần đây`
-        : 'Không có ticket chờ duyệt. Bấm để xem ticket gần đây';
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      aria-label={label}
-      aria-haspopup="dialog"
-      aria-expanded={expanded}
-      onClick={onClick}
-      className={cx(
-        'transition-momo relative inline-flex size-10 items-center justify-center rounded-squircle border bg-surface text-ink',
-        'hover:border-momo-pink-minus1 hover:bg-momo-pink-minus2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-momo-pink-minus1',
-        expanded ? 'border-momo-pink-plus2 bg-momo-pink-minus2' : 'border-line',
-      )}
-    >
-      <Bell size={18} aria-hidden="true" />
-      {waiting > 0 ? (
-        <span
-          aria-hidden="true"
-          className="num-tabular absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-danger-solid px-1 text-[10px] font-bold leading-none text-white"
-        >
-          {waiting > 99 ? '99+' : waiting}
-        </span>
-      ) : null}
-    </button>
   );
 }
 
@@ -150,36 +107,27 @@ export function HubSearchBar({ value, onChange, matches, onOpenTicket }: HubSear
 
 export interface HubHeaderProps {
   persona: StaffPersona;
-  /** Tickets waiting for a decision (bell badge); null while tickets load. */
-  waitingCount: number | null;
   health: HealthResponse | null;
   healthState: AiPillState;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   matchingTickets: { items: readonly TicketListItem[]; total: number };
   onOpenTicket: (ticketId: string) => void;
-  bellRef: RefObject<HTMLButtonElement | null>;
-  bellExpanded: boolean;
-  onBellClick: () => void;
 }
 
 /**
- * Top band of the Home hub. Below `lg` it stacks (greeting and status, then the search box); from `lg` it is one
- * row: avatar, name and role | search box | AI status | bell. The band is `z-20` so the search matches float
+ * Top band of the Home hub. Below `lg` it stacks (greeting and AI status, then the search box); from `lg` it is one
+ * row: avatar, name and role | search box | AI status. The band is `z-20` so the search matches float
  * above the grid underneath, and it does not clip them.
  */
 export function HubHeader({
   persona,
-  waitingCount,
   health,
   healthState,
   searchQuery,
   onSearchChange,
   matchingTickets,
   onOpenTicket,
-  bellRef,
-  bellExpanded,
-  onBellClick,
 }: HubHeaderProps) {
   return (
     <header className="relative z-20 -mx-4 px-4 pb-4 pt-5 lg:mx-0 lg:rounded-card lg:px-4 lg:py-3">
@@ -209,9 +157,8 @@ export function HubHeader({
           </div>
         </div>
 
-        <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
+        <div className="order-2 flex shrink-0 items-center lg:order-3">
           <AiStatusPill health={health} state={healthState} />
-          <BellButton count={waitingCount} expanded={bellExpanded} onClick={onBellClick} buttonRef={bellRef} />
         </div>
 
         <div className="order-3 w-full lg:order-2 lg:mx-auto lg:min-w-0 lg:max-w-[640px] lg:flex-1">

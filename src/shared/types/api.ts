@@ -66,6 +66,19 @@ export interface FinqlExecuteRequest {
   query: string;
 }
 
+/** POST /api/finql/explain: the plain-language explanation of the result of one FinQL Console task. */
+export interface FinqlExplainRequest {
+  runId: string;
+  taskId: string;
+}
+
+export interface FinqlExplainResponse {
+  answer: string;
+  /** `fallback` means the fixed sentence, not a model. */
+  aiMode: AiMode;
+  citedTaskIds: string[];
+}
+
 export interface ApproveRunRequest {
   decision: 'APPROVED' | 'REJECTED' | 'ESCALATE_TO_RISK' | 'SUBMIT_TO_HQ_LEGAL';
   idempotencyKey: string;

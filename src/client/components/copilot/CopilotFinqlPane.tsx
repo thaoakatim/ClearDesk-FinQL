@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { Activity, ArrowUpRight } from 'lucide-react';
 import { useWorkspace } from '@client/context/workspace-context';
 import { ErrorBoundary } from '@client/components/layout/ErrorBoundary';
-import { ProgressTracePanel } from '@client/components/trace/ProgressTracePanel';
+import { Button } from '@client/components/ui';
+import { PLAYBOOK_NAMES } from '@client/lib/copy/terms';
 import { cx } from '@client/lib/cx';
+import { useNavigation } from '@client/navigation/navigation-context';
 import { CopilotChatTab } from './CopilotChatTab';
 import { FinqlConsoleTab } from './FinqlConsoleTab';
 import type { FinqlQuickTestId } from './finql-quick-tests';
@@ -26,15 +29,23 @@ export interface CopilotFinqlPaneProps {
   focusConsoleToken?: string | number;
   /** Loads a quick-test query into the console editor when the console mounts (not run automatically). */
   initialQuickTest?: FinqlQuickTestId;
+  /** Called before opening the full-screen Tasks & Audit log view (used by `CopilotDrawer` to close itself). */
+  onOpenTrace?: () => void;
 }
 
 /**
- * The assistant pane: "Hỏi trợ lý", "FinQL Console" and "Tasks & Audit log" (the same panel as the Home page drawer,
- * with its own tabs for the trace diagram, Tasks and Audit log). It fills the height its parent gives it and scrolls inside.
- * Shared by the "Trợ lý" tab and the assistant drawer of the workflow screens.
+ * The assistant pane: "Hỏi trợ lý", "FinQL Console", and an entry card opening the full-screen "Tasks & Audit log"
+ * screen. It fills the height its parent gives it and scrolls inside. Shared by the "Trợ lý" tab and the workflow
+ * assistant drawer.
  */
-export function CopilotFinqlPane({ initialTab = 'chat', focusConsoleToken, initialQuickTest }: CopilotFinqlPaneProps = {}) {
+export function CopilotFinqlPane({
+  initialTab = 'chat',
+  focusConsoleToken,
+  initialQuickTest,
+  onOpenTrace,
+}: CopilotFinqlPaneProps = {}) {
   const { activeRunId, activeRunDetail } = useWorkspace();
+  const { openTraceScreen } = useNavigation();
   const [tab, setTab] = useState<CopilotPaneTab>(focusConsoleToken !== undefined ? 'finql' : initialTab);
   const [seenToken, setSeenToken] = useState(focusConsoleToken);
   const loading = activeRunId !== null && activeRunDetail === null;
@@ -44,6 +55,11 @@ export function CopilotFinqlPane({ initialTab = 'chat', focusConsoleToken, initi
     setSeenToken(focusConsoleToken);
     if (focusConsoleToken !== undefined) setTab('finql');
   }
+
+  const handleOpenTraceScreen = () => {
+    onOpenTrace?.();
+    openTraceScreen();
+  };
 
   return (
     <section
@@ -86,7 +102,43 @@ export function CopilotFinqlPane({ initialTab = 'chat', focusConsoleToken, initi
         <ErrorBoundary key={`${tab}:${activeRunDetail ? activeRunDetail.run.run_id : 'loading'}`} scope="pane" label="Khung trợ lý">
           {tab === 'chat' && <CopilotChatTab />}
           {tab === 'finql' && <FinqlConsoleTab initialQuickTest={initialQuickTest} focusToken={focusConsoleToken} />}
-          {tab === 'trace' && <ProgressTracePanel nested />}
+          {tab === 'trace' && (
+            <div className="flex flex-1 items-center justify-center p-2">
+              <div className="w-full max-w-md space-y-3 rounded-card border border-line bg-subtle p-4 text-center">
+                <div className="mx-auto inline-flex size-10 items-center justify-center rounded-squircle bg-info-bg text-info-text">
+                  <Activity aria-hidden="true" className="size-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="type-card-label text-ink">Tasks &amp; Audit log mở ở màn hình riêng</h3>
+                  <p className="type-caption text-ink-secondary">
+                    Xem sơ đồ truy vết theo 3 chế độ (Sơ đồ, Tra cứu, Cách đọc và diễn biến), danh sách Tasks và Audit
+                    log đầy đủ. Bấm Quay lại sẽ về đúng nơi bạn đang làm việc.
+                  </p>
+                </div>
+                {activeRunDetail ? (
+                  <p className="type-caption rounded-xl border border-line bg-surface px-3 py-1.5 text-ink-secondary">
+                    Đang mở ticket{' '}
+                    <code className="font-mono text-[11px] font-semibold text-ink">
+                      {activeRunDetail.ticket.ticket_id}
+                    </code>{' '}
+                    · {PLAYBOOK_NAMES[activeRunDetail.run.playbook_type]}
+                  </p>
+                ) : (
+                  <p className="type-caption text-ink-muted">
+                    Bạn có thể chọn bất kỳ ticket nào ở thanh trên cùng của màn hình Tasks &amp; Audit log.
+                  </p>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  rightIcon={<ArrowUpRight aria-hidden="true" className="size-4" />}
+                  onClick={handleOpenTraceScreen}
+                >
+                  Mở màn hình Tasks &amp; Audit log
+                </Button>
+              </div>
+            </div>
+          )}
         </ErrorBoundary>
       </div>
     </section>

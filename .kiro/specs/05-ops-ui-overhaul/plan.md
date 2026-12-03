@@ -1,6 +1,6 @@
 # Kế hoạch: Giao diện nhân viên vừa một màn hình, ngôn ngữ dễ hiểu, sơ đồ truy vết
 
-> Nguồn sự thật duy nhất cho 16 task bên dưới. Người dùng đã duyệt. Mỗi task: đọc file này, đọc `AGENTS.md`, làm đúng task của mình, chạy kiểm tra, rồi ghi 3 đến 8 dòng vào mục **Progress log** ở cuối file.
+> Nguồn sự thật duy nhất cho 20 task (Task 1 đến 16 ban đầu và Task 17 đến 20 bổ sung). Mỗi task: đọc file này, đọc `AGENTS.md`, làm đúng task của mình, chạy kiểm tra, rồi ghi 3 đến 8 dòng vào mục **Progress log** ở cuối file.
 
 ## 0. Quy tắc làm việc (bắt buộc)
 
@@ -23,8 +23,9 @@
 - Thư mục bộ đo: `C:\Users\Admin\AppData\Local\Temp\cd-shot` (ngoài repo). `lib.mjs` export: `launch()`, `openPage(browser,{width,height,persona,session})` → `{page, sid}`, `inject(sid, scenarioId, personaId?)` (gọi `POST /api/sandbox/inject/:id`), `measure(page,label)` (in `fits`/`SCROLLS` kèm phần tử tràn), `shot(page,name)` (ghi `out\name.png`), `clickText(page,text,selector?)`, `sleep(ms)`. Mẫu dùng: xem `home.mjs`.
 - Cách chạy: tạo script mới `.mjs` trong thư mục đó (KHÔNG tạo file trong repo), rồi chạy `cd` bằng tham số `cwd` = thư mục bộ đo với lệnh `$env:BASE='http://localhost:5199'; node ten-script.mjs`. Xem ảnh bằng `read_file` trên file PNG.
 - Kích thước chuẩn cần đo: **1366×650** (laptop 1366×768 trừ thanh trình duyệt), **1920×950**, **1024×640** (ngưỡng desk), và **390×844** (mobile, được phép cuộn). Từ `desk` trở lên mỗi màn phải ghi `fits`.
-- Mở quy trình: `inject` kịch bản rồi `goto` trang, `clickText(page,'Hợp nhất ví')` (ô chức năng; mở ticket mới nhất của quy trình đó) hoặc mở chuông và bấm ticket. Id kịch bản: `duplicate-clean`, `duplicate-paylater-blocker`, `duplicate-ato-scam`, `saga-rollback-fault`, `fake-bill-napas-timeout`, `scam-3hop`, `estate-phase1-postmortem-fraud`, `estate-phase2-notarized-settle`. Persona: `staff-cskh_tier1` (mặc định) và Risk Ops (xem `src/shared/personas.ts`).
+- Mở quy trình: `inject` kịch bản rồi `goto` trang, `clickText(page,'Hợp nhất ví')` (ô chức năng; mở ticket mới nhất của quy trình đó) hoặc bấm ticket trong ô "Ticket gần đây" ở Trang chủ (Task 20 thay chuông bằng danh sách ngay bên trái). Id kịch bản: `duplicate-clean`, `duplicate-paylater-blocker`, `duplicate-ato-scam`, `saga-rollback-fault`, `fake-bill-napas-timeout`, `scam-3hop`, `estate-phase1-postmortem-fraud`, `estate-phase2-notarized-settle`. Persona: `staff-cskh_tier1` (mặc định) và Risk Ops (xem `src/shared/personas.ts`).
 - Bước bị khóa bởi quyết định: gọi API qua `fetch` trong script (ví dụ `POST /api/runs/:runId/approve` với header `X-Demo-Session`, `X-Actor-Persona`, body `{decision, idempotencyKey: 'approve:<runId>:<decision>'}`) rồi tải lại trang; màn mở đúng bước theo `derive-initial-step.ts`.
+- Task 17 đến 19 (màn hình Tasks & Audit log riêng) và Task 20 (Trang chủ 3:7 với "Ticket gần đây", bỏ chuông) được thêm sau; thứ tự thực hiện và hướng dẫn prompt giữ giao diện nằm ở `docs/task_list_ui.md` mục 8 và 9.
 
 ## 1. Bố cục "vừa một màn hình"
 
@@ -33,14 +34,15 @@
 - Công cụ dùng chung: CSS utility `desk-fit` trong `src/client/styles/index.css`, và `StepGrid` (tỷ lệ `6:4`, `3:2`, `1:1`, `single`) cùng `StepPane` trong `src/client/components/layout/StepLayout.tsx`.
 
 ```
-Trang chủ (≥1024px)
-┌ Chào + vai trò │ [ Tìm kiếm... ] │ Nova Lite │ [chuông] ┐
-├───────────┬───────────────────────────────────────────────┤
-│ Thao tác  │  Lưới chức năng 4×2, mỗi ô chỉ icon + tên      │
-│ nhanh dọc │                                               │
-├───────────┴───────────────────────────────────────────────┤
-│ Trang chủ │ Trợ lý │ Tôi                                  │
-└───────────────────────────────────────────────────────────┘
+Trang chủ (≥1024px, sau Task 20 — tỷ lệ 3:7)
+┌ Chào + vai trò │ [ Tìm kiếm... ] │            Nova Lite ┐
+├─────────────────┬──────────────────────────────────────────┤
+│ Ticket gần đây  │  Lưới chức năng 4×2, mỗi ô chỉ icon + tên │
+│ (3 phần, cuộn   │  (7 phần)                                │
+│  trong khung)   │                                          │
+├─────────────────┴──────────────────────────────────────────┤
+│ Trang chủ │ Trợ lý │ Tôi                                   │
+└────────────────────────────────────────────────────────────┘
 Quy trình (≥1024px)
 ▬▬▬ thanh tiến độ ▬▬▬ → [Thoát] Tên quy trình · tên màn [Vai trò][Trợ lý] (61px)
 ┌ ô trái (6, cuộn riêng) ───────────┬ ô phải (4, cuộn riêng) ┐ → [Quay lại 2][Hành động chính 8] (76px)
@@ -210,8 +212,43 @@ Quy trình (≥1024px)
 ### Task 16: Rà soát cuối và tài liệu (Cỡ M)
 - Mở copy guard quét toàn bộ `src/client`; xử lý hết ngoại lệ không có lý do.
 - Xóa thành phần và hàm không còn dùng (`RecentTicketsCard`, `OpsSummaryStrip`, các thẻ audit cũ, `PLAYBOOK_LABELS.tag` nếu không còn ai dùng).
-- Cập nhật `docs/ui-design-system.md`: độ rộng khung, bố cục từng màn, thành phần mới (Popover chuông, khung Tóm tắt ticket, sơ đồ truy vết), bảng thuật ngữ; sửa quy tắc "không viết lại thẻ con".
+- Cập nhật `docs/ui-design-system.md`: độ rộng khung, bố cục từng màn, thành phần mới (Trang chủ 3:7 với "Ticket gần đây" và bỏ chuông, khung Tóm tắt ticket, sơ đồ truy vết), bảng thuật ngữ; sửa quy tắc "không viết lại thẻ con".
 - Chạy `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`.
+
+### Task 17: Màn hình Tasks & Audit log và cột tab dọc (Cỡ M)
+**Mục tiêu:** bấm "Tasks & Audit log" từ ô chức năng, thao tác nhanh, Trợ lý hoặc quy trình thì ra một màn hình riêng thay cho ngăn bên (`ProgressDrawer` 920px), có cột tab dọc cố định như "Thao tác nhanh" và nút "Quay lại" về đúng chỗ cũ (mở từ quy trình thì về đúng bước, dữ liệu đang nhập không mất).
+- Dựng màn hình thành một lớp toàn màn hình (`fixed inset-0`) phủ lên màn hiện tại; màn bên dưới vẫn mount nguyên và đặt `inert`. Thêm `traceScreenOpen`, `openTraceScreen()`, `closeTraceScreen()` vào `navigation/navigation-context.tsx`; `App.tsx` vẽ lớp này.
+- Mới `components/trace/TraceScreen.tsx` (đầu màn: nút "Quay lại", tiêu đề "Tasks & Audit log", chọn ticket đang xem, nút "Tải lại") và `trace/TraceSideTabs.tsx` (ba tab dọc "Sơ đồ truy vết", "Tasks (n)", "Audit log (n)", cùng kiểu thẻ với `hub/QuickActionsRail.tsx`, phím mũi tên lên/xuống, `aria-orientation="vertical"`). Tab "Tasks" và "Audit log" dùng lại `TraceTaskList` và `ActivityLog` ở khung rộng.
+- "Mở bước liên quan" đóng màn rồi gọi `openRun(runId, stepId)`. Escape và "Quay lại" đóng màn và trả focus về nút đã mở. Chọn ticket ngay đầu màn thay cho nút "Chọn ticket" của trạng thái trống.
+- Từ `desk` (≥1024px rộng, ≥560px cao) trang không cuộn, chỉ cuộn trong khung; dưới `desk` cột dọc thành hàng tab ngang và trang cuộn.
+- **File chính:** `trace/TraceScreen.tsx`, `trace/TraceSideTabs.tsx`, `trace/trace-screen-state.ts` (thuần), `navigation/navigation-context.tsx`, `App.tsx`, `views/HomeHubView.tsx`.
+- **Test:** `tests/client-trace-screen.test.ts` cho `trace-screen-state.ts` (nhãn tab kèm số, điều hướng phím lên/xuống, chọn nút theo thứ tự: nút đã chọn, rồi nút gặp sự cố, rồi nút "Đang ở đây"); mở rộng `tests/client-copy-guard.test.ts` sang file mới.
+- **Demo:** bấm "Tasks & Audit log" thì ra màn mới với tab dọc bên trái; quay lại thì về đúng Trang chủ hoặc đúng bước quy trình; đo ở 1366×650, 1920×950, 1024×640 không cuộn trang.
+
+### Task 18: Công tắc 3 chế độ trong "Sơ đồ truy vết" (Cỡ M)
+**Mục tiêu:** trong tab "Sơ đồ truy vết" có nhóm 3 nút (công tắc) ở giữa vùng nội dung: **Sơ đồ**, **Tra cứu**, **Cách đọc và diễn biến**. Mỗi lần chỉ hiện một chế độ.
+- Mới `trace/TraceViewSwitch.tsx` (3 nút `role="tablist"`, phím ←/→, nút đang chọn nền `momo-pink-plus2` chữ trắng) và `trace/TraceLookup.tsx`. Tách `ProgressTracePanel` thành hook dữ liệu cộng các phần hiển thị riêng.
+- Chế độ **Sơ đồ**: chip trạng thái và thời gian, ticket liên quan, sơ đồ lấp đầy chiều cao, chú giải; bấm nút chỉ chọn nút và hiện dải "Xem chi tiết ở Tra cứu". Chế độ **Tra cứu**: trái là danh sách nút (tìm theo tên hoặc ID, nút gặp sự cố xếp đầu), phải là chi tiết nút (`TraceNodeDetail`, kèm "Mở bước liên quan"). Chế độ **Cách đọc và diễn biến**: `TraceNarrative` thành hai cột từ `desk` ("Cách đọc sơ đồ này" và "Diễn biến"). Chọn nút dùng chung giữa 3 chế độ. "Chính giữa" là giữa vùng nội dung bên phải cột tab dọc.
+- **File chính:** `trace/TraceViewSwitch.tsx`, `trace/TraceLookup.tsx`, `trace/trace-lookup.ts` (thuần: lọc và sắp xếp danh sách), `trace/ProgressTracePanel.tsx`, `trace/TraceNarrative.tsx`.
+- **Test:** `tests/client-trace-lookup.test.ts` (lọc theo tên và ID không dấu, thứ tự nút lỗi trước, danh sách rỗng); test chọn nút dùng chung.
+- **Demo:** chuyển qua lại 3 chế độ bằng công tắc ở giữa; chụp ảnh ở 1366×650 và 1920×950, xem công tắc ở giữa và sơ đồ cuộn ngang trong khung, trang không cuộn.
+
+### Task 19: Dọn ngăn cũ và tài liệu (Cỡ S)
+- Xóa `hub/ProgressDrawer.tsx`, các hằng độ rộng ngăn và prop `width` của `ui/Drawer.tsx` nếu không còn ai dùng, state `auditOpen` ở `HomeHubView.tsx`.
+- Tab thứ ba "Tasks & Audit log" của Trợ lý (`copilot/CopilotFinqlPane.tsx`) và ngăn Trợ lý trong quy trình (`wizard/CopilotDrawer.tsx`) đổi thành thẻ nhỏ có nút "Mở màn hình Tasks & Audit log" (mở từ quy trình thì đóng ngăn, mở màn, quay lại về đúng bước).
+- Cập nhật `docs/ui-design-system.md` §6 (Tasks & Audit log từ ngăn bên thành màn hình riêng) và `docs/task_list_ui.md` (đánh dấu xong Task 17 đến 19).
+- **Test:** typecheck, lint, vitest, `npm run build` xanh; copy guard không còn ngoại lệ liên quan.
+- **Demo:** không còn ngăn bên nào cho Tasks & Audit log; mọi lối vào đều ra màn hình riêng.
+
+### Task 20: Trang chủ đổi "Thao tác nhanh" thành "Ticket gần đây" (3:7) và bỏ chuông thông báo (Cỡ S)
+**Mục tiêu:** thay cột "Thao tác nhanh" ở bên trái Trang chủ thành khung **"Ticket gần đây"**, nới tỷ lệ lưới desktop từ `2:8` (`240px` / `1fr`) sang **`3:7`** (`minmax(0,3fr)` / `minmax(0,7fr)`), và gỡ nút chuông + popover chuông ở góc trên cùng bên phải.
+- `views/HomeHubView.tsx`: đổi grid thành `lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]` (giữ `flex flex-col gap-3 lg:gap-4 desk:min-h-0 desk:flex-1 desk:grid-rows-[minmax(0,1fr)]`); thay `<QuickActionsRail />` bằng `<RecentTicketsPanel />`; bỏ `notificationsOpen`, `bellRef`, `<NotificationPopover />`.
+- Mới `hub/RecentTicketsPanel.tsx`: chuyển phần nội dung của `NotificationContent` từ `NotificationPopover.tsx` vào thẻ `Card` có `flex flex-col desk:h-full desk:min-h-0` (tiêu đề `"Ticket gần đây"`, đếm `N chờ duyệt` dùng `num-tabular`, nút tải lại, skeleton, `ErrorNotice`, cảnh báo cũ, trạng thái trống kèm nút `"Nạp ticket mẫu"`, danh sách `TicketRow` cuộn bên trong `min-h-0 flex-1 overflow-y-auto`, và `"Xem tất cả N ticket"`).
+- `hub/HubHeader.tsx`: xóa `BellButton`, icon `Bell`, và các prop `waitingCount`, `bellRef`, `bellExpanded`, `onBellClick`; góc trên phải chỉ giữ `AiStatusPill`.
+- Xóa `hub/QuickActionsRail.tsx` và `hub/NotificationPopover.tsx`. **Giữ nguyên** `ui/Popover.tsx`, `ui/popover-position.ts` (không sửa `ui/`) và giữ export `QUICK_ACTION_LABELS` trong `lib/copy/terms.ts` (dùng bởi `ScanChooserSheet.tsx`, `hub/tour-steps.ts`, `tests/client-hub-search.test.ts`); giữ `ScanChooserSheet` / kiểm tra `hub/tour-steps.ts` nếu có tham chiếu tới thành phần vừa xóa.
+- **File chính:** `views/HomeHubView.tsx`, `hub/HubHeader.tsx`, mới `hub/RecentTicketsPanel.tsx`, `tests/client-copy-guard.test.ts` (cập nhật `SCAN_TARGETS`), xóa `hub/QuickActionsRail.tsx` và `hub/NotificationPopover.tsx`.
+- **Test:** `npx vitest run tests/client-hub-search.test.ts tests/client-copy-guard.test.ts tests/client-navigation.test.ts tests/client-plain-language.test.ts`, `npm run typecheck`, `npm run lint`.
+- **Demo:** Trang chủ từ `desk` hiển thị 2 cột tỷ lệ `3:7` ("Ticket gần đây" bên trái cuộn trong khung, lưới `4×2` bên phải), không còn chuông góc trên phải; không cuộn trang ở `1366×650`, `1920×950`, `1024×640`; không tràn ngang ở `390×844`.
 
 ## Progress log
 
@@ -262,3 +299,15 @@ Quy trình (≥1024px)
 - **Quy ước cho task sau:** (1) Câu do server viết không chứa mã: mã nằm ở `errorCodes[i]` (cùng chỉ số với `blockers[i]`), `warnings[].code`, `escalation.trigger`. Thẻ hiện mã nhỏ, xám, sau câu. (2) `DecisionBrief.aiMode` là chế độ của `summary`; `explanation` và `reassurance` có `aiMode` riêng và mỗi phần tự rơi về mẫu của mình. PB3 có cả hai, PB1 chỉ có `reassurance` (là tin nhắn gợi ý gửi khách, mẫu dự phòng trùng `customerDraftMessage`), PB2 và PB4 không có. Thẻ hiện `reassurance` nếu có, không thì `customerDraftMessage` (đã là mẫu, nhãn "Soạn theo mẫu"); tiêu đề "Gợi ý lời trấn an khách" chỉ cho PB3, còn lại "Tin nhắn gợi ý gửi khách". (3) Lời nhắc có dòng nhiệm vụ cố định ("Nhiệm vụ: viết bản tóm tắt", "giải thích cho nhân viên", "soạn lời trấn an", "soạn tin nhắn gợi ý gửi khách hàng"); test nhận ra từng lời nhắc bằng các dòng này, đừng đổi chữ mà không sửa `tests/brief-plain-language.test.ts`. Lời nhắc chỉ chứa id, trạng thái bằng lời, số tiền, số lượng (dữ kiện lấy qua danh sách trắng `briefFactsForLlm`, nên tên chủ ví ở `wallets` của Task 10 không lọt vào). Lời nhắc cho khách không có mã ví. (4) Hai chỗ client đọc chữ của chính sách và đã được khóa bằng test: `estate/EstateLegalPolicyCard.deriveLegalRows` tìm dòng đạt theo tiền tố "Điều 59" và "Điều 650–651" (`deterministicRules`); `pb2-logic.reconcileCaseOf` (khi chưa có kết quả sổ cái) theo cụm "không có trong sổ cái", "gạch nợ bù", "hoàn <số>đ về ví khách". Task 9 và 15 nên chuyển sang trường có cấu trúc rồi sửa cả hai test (`tests/brief-plain-language.test.ts`, `tests/client-pb2-steps.test.ts`). (5) Thêm chữ trạng thái mới thì thêm vào `plain-terms.ts`. `tests/brief-plain-language.test.ts` quét câu tiếng Việt trong danh sách file server `FILES` (từ cấm, mã `ABC_DEF`, chữ chỉ kỹ sư dùng như FinQL, BLDS): thêm file vào đó khi file được dọn. (6) Copy guard nay quét `case/{DecisionBriefCard,brief-parts,PolicyCard,policy-check-items,EscalationCard}`. (7) Chữ pháp lý viết đủ "Bộ luật Dân sự 2015" thay cho "BLDS 2015" ở mọi câu server (client có chữ riêng của nó).
 - **Lệch kế hoạch (có lý do):** sửa **một hàm chữ** trong `engine/saga-orchestrator.ts` (`buildFakeBillMerchantWarning`: bỏ "(NOT_FOUND_IN_LEDGER)" khỏi tin cảnh báo gửi chủ quán, chữ này hiện ở thẻ kết quả PB2 và nằm trong Audit log); không đổi logic hay cấu trúc `detail_json`; `tests/saga-rollback-ttl.test.ts` và `tests/http/approve-pb2-pb3.test.ts` xanh. Không sửa `worker.ts`.
 - **Việc còn dở / rủi ro:** `case/ApprovalBar.tsx` vẫn dựng lý do khóa kiểu `ERR_POLICY_BLOCKED: <các câu chặn>` (client; Task 7, 9, 12, 15), `pb1-rules.ts` (`escalationReason`, `APPROVE_LABEL`...) và `PolicyApprovalStep` còn chữ cũ (Task 7); `EstateLegalPolicyCard` còn in mã và "CAP_DEBT_TO_ESTATE" (Task 15); `ReconcileFakeBillView`, `VisionResultCard` còn "Fake Bill", "Tín hiệu phụ", "AMOUNT_MISMATCH" (Task 9); `FreezeScopePanel` còn "EMERGENCY_FREEZE" (Task 12). Chưa dọn: ghi chú OCR và câu thay thế cuối cùng trong `ai/providers/fallback.provider.ts` (còn "Fallback OCR", "FinQL"; Task 9 và 13), lý do hoàn lại tiếng Anh của `worker.ts` ("Customer Handoff TTL expired") nằm trong `detail_json` của Audit log (không đổi theo quy ước), các câu `console.*` và lỗi nội bộ tiếng Anh. Với mô hình thật, mỗi ticket PB1 gọi 2 lần và PB3 gọi 3 lần song song (trước đây 1 lần); chưa thử với mô hình thật nên chưa thấy huy hiệu "Nova Lite" theo từng phần trên màn (test dữ liệu đã kiểm từng `aiMode`). Brief đã lưu trong DB cũ giữ chữ cũ cho tới khi tổng hợp lại. Tên ví kèm chủ ví (Task 10) sẽ cần giữ danh sách trắng `briefFactsForLlm`: đừng thêm `holder_name` vào đó.
+
+### Task 17–20 (Giờ 1): Màn hình Tasks & Audit log 3 chế độ, dọn ngăn cũ & Trang chủ 3:7 (xong)
+- **Kiểm tra:** đo Edge headless bằng `gio1.mjs` qua 4 kích thước (`1366×650`, `1920×950`, `1024×640`, `390×844`): Trang chủ `3:7` đạt `fits` ở cả 3 cỡ desktop (`leftRatioPct=30`, `hasQuickRail=false`, `hasRecent=true`, `hasBell=false`) và `390/390` không tràn ngang trên mobile; `TraceScreen` mở từ nút Trợ lý trong quy trình không bị `CaseBriefDock` che (`briefBlocking=false`), công tắc 3 nút nằm chính giữa vùng nội dung (`switchOffset=0px`), cả 3 chế độ (`Sơ đồ`, `Tra cứu`, `Cách đọc và diễn biến`) + `Tasks` + `Audit log` đạt `fits`, `"Quay lại"` giữ nguyên bước quy trình (`wizardStillOpen=true`), không có lỗi console.
+- **File chính (tạo/sửa):** Task 17 (`TraceScreen.tsx`, `TraceSideTabs.tsx`, `trace-screen-state.ts`, `navigation-context.tsx`, `App.tsx`, `tests/client-trace-screen.test.ts`); Task 18 (`TraceViewSwitch.tsx`, `TraceLookup.tsx`, `trace-lookup.ts`, tách `useTracePanelData` + `TraceOverviewTabs` trong `ProgressTracePanel.tsx`, hai cột trong `TraceNarrative.tsx`, `tests/client-trace-lookup.test.ts`); Task 19 (`ui/Drawer.tsx` bỏ prop `width` & `DRAWER_DEFAULT_WIDTH`, `CopilotFinqlPane.tsx` tab 3 thành thẻ mở `TraceScreen`, `CopilotDrawer.tsx` truyền `onOpenTrace={onClose}`, `CaseBriefDock.tsx` + `StepWizardShell.tsx` thêm `suppressed={nav.traceScreenOpen}`, `docs/ui-design-system.md` §6); Task 20 (`hub/RecentTicketsPanel.tsx`, `hub/HubHeader.tsx` bỏ `BellButton`, `hub/TicketRow.tsx` bố cục 2 dòng để tiêu đề đọc rõ ở `1024px`, `views/HomeHubView.tsx` lưới `3:7`, `tests/client-copy-guard.test.ts`). Đã xóa `hub/ProgressDrawer.tsx`, `hub/QuickActionsRail.tsx`, `hub/NotificationPopover.tsx`.
+- **Quy ước cho task sau:** (1) `ProgressTracePanel.tsx` xuất `useTracePanelData` và `TraceOverviewTabs` dùng chung cho `TraceScreen` (tránh lặp logic chọn nút/model). (2) `CaseBriefDock` nhận `suppressed={nav.traceScreenOpen}` để không chặn lên lớp phủ toàn màn hình khi mở `Tasks & Audit log` từ quy trình. (3) Giữ `ui/Popover.tsx`, `ScanChooserSheet.tsx` và `QUICK_ACTION_LABELS` trong `lib/copy/terms.ts` cho tới khi kiểm tra dọn cuối ở Task 16.
+
+### Task 21 (ưu tiên thấp nhất, làm sớm theo yêu cầu): FinQL Console giải thích kết quả bằng Nova Lite (xong)
+- **Việc đã làm:** bấm "Chạy lệnh" thì ngay dưới hiện trạng thái, lời giải thích của Nova Lite và nút "Xem trong Tasks & Audit log". Luồng hai bước: POST /api/finql/execute giữ nguyên, POST /api/finql/explain mới đọc esult_payload của task từ bảng 	asks theo 	askId (không nhận dữ liệu từ client), che bằng sanitizePayloadForLlm, gọi iRouter.synthesizeText hạn 15 giây, lỗi hoặc rỗng thì dùng describeFinqlResult (iMode: 'fallback'). Lời giải thích không lưu; không thêm mã audit.
+- **File chính:** i/system-prompts.ts (FINQL_CONSOLE_EXPLAIN), i/copilot-agent.ts (explainFinqlResult), http/routes/copilot.routes.ts, shared/types/api.ts (FinqlExplainResponse, chỉ thêm), lib/copy/error-explainer.ts (ERR_TASK_NOT_FOUND), lib/copy/finql-console.ts, lib/api-client.ts, context/workspace-context.tsx, copilot/console-result.ts (describeConsolePanel, shouldExplain), copilot/ConsoleExplanation.tsx, copilot/FinqlConsoleTab.tsx, copilot/CopilotFinqlPane.tsx (truyền onOpenTrace).
+- **Quy ước cho task sau:** chữ của khu kết quả nằm ở CONSOLE_COPY; logic hiển thị là hàm thuần để test; thẻ trạng thái "đã chạy xong" chỉ một dòng để lời giải thích có chỗ (hàng kết quả chiếm 6/11 chiều cao khung từ container 768px).
+- **Kiểm tra:** test mới i-finql-explain (10), http/finql-explain (9), client-console-panel (16); toàn bộ test xanh trừ ca 202 dưới 200ms chập chờn của copilot-finql (chạy riêng xanh); lint và build xanh. Đo Edge headless ở 1366×650, 1920×950, 1024×640: trang không cuộn, có lời giải thích dài, chậm 6 giây và lỗi 502 (nút "Giải thích lại").
+- **Việc còn dở / rủi ro:** chưa thử với Nova Lite thật (đo bằng bản dự phòng và phản hồi giả); lời giải thích mất khi tải lại trang.

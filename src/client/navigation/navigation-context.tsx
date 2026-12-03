@@ -32,8 +32,12 @@ interface NavigationContextValue {
   /** A requested run, ticket or scenario is loading and the wizard will open when it lands. */
   opening: boolean;
   exitModalOpen: boolean;
+  /** Full-screen "Tasks & Audit log" view mounted above the current Hub or Wizard screen. */
+  traceScreenOpen: boolean;
 
   setHubTab: (tab: HubTab) => void;
+  openTraceScreen: () => void;
+  closeTraceScreen: () => void;
   /** Opens the wizard on the active run of that playbook, else its newest ticket, else without a run. */
   openPlaybook: (playbook: PlaybookType) => void;
   /**
@@ -82,6 +86,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const [wizard, setWizard] = useState<WizardState | null>(null);
   const [pending, setPending] = useState<PendingOpen | null>(null);
   const [exitModalOpen, setExitModalOpen] = useState(false);
+  const [traceScreenOpen, setTraceScreenOpen] = useState(false);
   const guardRef = useRef<ExitGuard>(NO_UNSAVED_CHANGES);
 
   const enterWizard = useCallback((detail: RunDetailResponse, stepId?: string | null) => {
@@ -124,9 +129,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setHubTab = useCallback((tab: HubTab) => setHubTabState(tab), []);
+  const openTraceScreen = useCallback(() => setTraceScreenOpen(true), []);
+  const closeTraceScreen = useCallback(() => setTraceScreenOpen(false), []);
 
   const openRun = useCallback(
     (runId: string, stepId?: string) => {
+      setTraceScreenOpen(false);
       setPending({ runId, exceptRunId: null, stepId: stepId ?? null });
       selectRun(runId);
     },
@@ -221,7 +229,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       stepCount: steps.length,
       opening: pending !== null,
       exitModalOpen,
+      traceScreenOpen,
       setHubTab,
+      openTraceScreen,
+      closeTraceScreen,
       openPlaybook,
       openRun,
       openTicket,
@@ -242,7 +253,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       pending,
       hubTab,
       exitModalOpen,
+      traceScreenOpen,
       setHubTab,
+      openTraceScreen,
+      closeTraceScreen,
       openPlaybook,
       openRun,
       openTicket,

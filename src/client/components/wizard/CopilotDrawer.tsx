@@ -5,7 +5,7 @@ import { ASSISTANT_LABEL } from '@client/lib/copy/terms';
 
 const TITLE_ID = 'wizard-copilot-drawer-title';
 
-/** Right slide-over (520px desktop, 100vw mobile) with the assistant pane: ask, FinQL Console, Tasks & Audit log. */
+/** Right slide-over (520px desktop, 100vw mobile) with the assistant pane and shortcut to Tasks & Audit log. */
 export function CopilotDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Drawer open={open} onClose={onClose} labelledBy={TITLE_ID}>
@@ -23,7 +23,7 @@ export function CopilotDrawer({ open, onClose }: { open: boolean; onClose: () =>
         </button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-3 pb-safe">
-        <CopilotFinqlPane />
+        <CopilotFinqlPane onOpenTrace={onClose} />
       </div>
     </Drawer>
   );

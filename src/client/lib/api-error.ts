@@ -114,7 +114,7 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   ERR_VISION_BAD_IMAGE: 'Máy chủ không đọc được ảnh: nội dung tệp không phải ảnh PNG/JPEG/WEBP hợp lệ.',
   ERR_VISION_UNSUPPORTED_MIME: 'Định dạng ảnh không được hỗ trợ. Chỉ nhận PNG, JPEG hoặc WEBP.',
   ERR_HANDOFF_NOT_FOUND: 'Liên kết xác thực không hợp lệ hoặc đã bị thu hồi.',
-  ERR_HANDOFF_EXPIRED: 'Liên kết đã hết hạn (TTL 30 phút); giao dịch hợp nhất đã được hoàn nguyên.',
+  ERR_HANDOFF_EXPIRED: 'Liên kết đã hết thời hạn 30 phút; hệ thống đã hoàn lại như ban đầu.',
   ERR_HANDOFF_INACTIVE: 'Liên kết không còn hiệu lực (đã xác thực, đã hết hạn hoặc đã bị khóa).',
   ERR_INTERNAL: 'Lỗi hệ thống nội bộ. Vui lòng thử lại.',
   ERR_RATE_LIMIT_SESSION: 'Phiên demo đã vượt giới hạn 40 yêu cầu AI / 10 phút.',

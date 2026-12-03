@@ -3,6 +3,7 @@ import { CustomerHandoffPage } from '@client/components/handoff/CustomerHandoffP
 import { ConnectionBanner } from '@client/components/layout/ConnectionBanner';
 import { ToastViewport } from '@client/components/layout/ToastViewport';
 import { AppShell } from '@client/components/shell/AppShell';
+import { TraceScreen } from '@client/components/trace/TraceScreen';
 import { StepWizardShell } from '@client/components/wizard/StepWizardShell';
 import { WizardControlsProvider } from '@client/components/wizard/wizard-controls';
 import { WorkspaceProvider } from '@client/context/workspace-context';
@@ -26,12 +27,15 @@ function resolveRoute(pathname: string): Route {
 
 /** Hub (3 tabs + bottom nav) or the step-by-step wizard, depending on the navigation mode. */
 function StaffApp() {
-  const { mode } = useNavigation();
+  const { mode, traceScreenOpen } = useNavigation();
   return (
     <>
-      {mode === 'HUB' ? <AppShell /> : <StepWizardShell />}
-      {/* Mounted at the root so any view can open it through the workspace context. */}
-      <CustomerHandoffModal />
+      <div inert={traceScreenOpen ? true : undefined}>
+        {mode === 'HUB' ? <AppShell /> : <StepWizardShell />}
+        {/* Mounted at the root so any view can open it through the workspace context. */}
+        <CustomerHandoffModal />
+      </div>
+      <TraceScreen />
     </>
   );
 }

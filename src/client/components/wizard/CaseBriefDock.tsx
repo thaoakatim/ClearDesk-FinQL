@@ -13,6 +13,8 @@ export interface CaseBriefDockProps {
   playbook: PlaybookType;
   /** Detail of `runId` once loaded. Nothing shows without it. */
   detail: RunDetailResponse | null;
+  /** Temporarily hides the modal/card while a full-screen overlay (`TraceScreen`) covers the wizard. */
+  suppressed?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ export interface CaseBriefDockProps {
  * action bar on "Thu nhỏ". A click on the card opens it again. Without a run or its detail nothing shows.
  * The state is the pure reducer in `brief-dock-state.ts`.
  */
-export function CaseBriefDock({ runId, playbook, detail }: CaseBriefDockProps) {
+export function CaseBriefDock({ runId, playbook, detail, suppressed = false }: CaseBriefDockProps) {
   const [dock, dispatch] = useReducer(briefDockReducer, undefined, initialBriefDock);
   // Sync with the wizard's run while rendering (React re-renders at once), so a new run is open from its first paint.
   if (dock.runId !== runId) dispatch({ type: 'RUN_CHANGED', runId });
@@ -46,7 +48,7 @@ export function CaseBriefDock({ runId, playbook, detail }: CaseBriefDockProps) {
     if (mode === 'minimized' && wanted) cardRef.current?.focus({ preventScroll: true });
   }, [mode]);
 
-  if (!detail || mode === 'hidden') return null;
+  if (!detail || mode === 'hidden' || suppressed) return null;
   const content = buildBriefContent(detail.ticket, playbook);
 
   return (
