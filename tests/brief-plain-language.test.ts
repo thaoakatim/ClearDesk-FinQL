@@ -194,6 +194,10 @@ function plainViolations(texts: readonly string[]): string[] {
   });
 }
 
+/** The task block of the system prompt plus the user prompt: where the instructions of one brief part now live. */
+function partText(prompt: string, options?: { system?: readonly string[] }): string {
+  return [options?.system?.[1] ?? '', prompt].join('\n');
+}
 const SUMMARY_PROMPT = 'Nhiệm vụ: viết bản tóm tắt';
 const EXPLANATION_PROMPT = 'Nhiệm vụ: giải thích cho nhân viên';
 const SCAM_REASSURANCE_PROMPT = 'Nhiệm vụ: soạn lời trấn an';
@@ -344,13 +348,14 @@ describe('with a model answering, each part is written on its own request and ke
     const prompts: string[] = [];
     let started = 0;
     const startedWhenAnswered: number[] = [];
-    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) => {
-      prompts.push(prompt);
+    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string, options?: { system?: readonly string[] }) => {
+      const text = partText(prompt, options);
+      prompts.push(text);
       started += 1;
       await new Promise((resolve) => setTimeout(resolve, 15));
       startedWhenAnswered.push(started);
-      if (prompt.includes(SUMMARY_PROMPT)) return { data: MODEL_SUMMARY, aiMode: 'bedrock' };
-      if (prompt.includes(EXPLANATION_PROMPT)) return { data: 'Giải thích rất dài. '.repeat(500), aiMode: 'gemini' };
+      if (text.includes(SUMMARY_PROMPT)) return { data: MODEL_SUMMARY, aiMode: 'bedrock' };
+      if (text.includes(EXPLANATION_PROMPT)) return { data: 'Giải thích rất dài. '.repeat(500), aiMode: 'gemini' };
       return { data: '   ', aiMode: 'bedrock' }; // the reassurance: an empty answer
     });
     return { prompts, startedWhenAnswered };
@@ -378,10 +383,13 @@ describe('with a model answering, each part is written on its own request and ke
   });
 
   it('masks a long digit run and keeps the mode of a model answer for the customer message of PB1', async () => {
-    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) => ({
-      data: prompt.includes(CUSTOMER_MESSAGE_PROMPT) ? 'Chào bạn, số 0912345102 đã được xử lý.' : 'Tóm tắt.',
-      aiMode: prompt.includes(CUSTOMER_MESSAGE_PROMPT) ? 'gemini' : 'bedrock',
-    }));
+    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string, options?: { system?: readonly string[] }) => {
+      const isCustomerMessage = partText(prompt, options).includes(CUSTOMER_MESSAGE_PROMPT);
+      return {
+        data: isCustomerMessage ? 'Chào bạn, số 0912345102 đã được xử lý.' : 'Tóm tắt.',
+        aiMode: isCustomerMessage ? ('gemini' as const) : ('bedrock' as const),
+      };
+    });
     const brief = await synthesizeDecisionBrief(await requestOf('PB1 hợp nhất được'));
     expect(brief.reassurance).toEqual({ text: 'Chào bạn, số 091******102 đã được xử lý.', aiMode: 'gemini' });
     expect(brief.aiMode).toBe('bedrock');
@@ -390,8 +398,8 @@ describe('with a model answering, each part is written on its own request and ke
   it('a model that answers only some parts leaves the others on their templates', async () => {
     const request = await requestOf('PB3 có ví cần khóa');
     const fixed = buildFixedBrief(request);
-    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) =>
-      prompt.includes(SCAM_REASSURANCE_PROMPT)
+    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string, options?: { system?: readonly string[] }) =>
+      partText(prompt, options).includes(SCAM_REASSURANCE_PROMPT)
         ? { data: 'Chào bạn, MoMo đang xử lý và sẽ báo lại cho bạn.', aiMode: 'gemini' }
         : { data: 'Chế độ dự phòng.', aiMode: 'fallback' },
     );
@@ -421,8 +429,8 @@ describe('the prompts hold only masked facts and ask for plain Vietnamese', () =
   async function promptsFor(name: string, patch: (raw: Record<string, unknown>) => Record<string, unknown> = (raw) => raw) {
     const request = await requestOf(name);
     const prompts: string[] = [];
-    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) => {
-      prompts.push(prompt);
+    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string, options?: { system?: readonly string[] }) => {
+      prompts.push(partText(prompt, options));
       return { data: 'Nội dung do mô hình soạn.', aiMode: 'bedrock' };
     });
     await synthesizeDecisionBrief({ ...request, rawFinqlResult: patch(request.rawFinqlResult) });

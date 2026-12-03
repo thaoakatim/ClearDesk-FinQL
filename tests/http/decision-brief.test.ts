@@ -420,8 +420,9 @@ describe('H5 (c) — no prompt echo, Zero-PII-to-LLM', () => {
   it('with a real model answering, every prompt is free of raw CCCD/CMND/phone and asks for plain Vietnamese; each AI part is written on its own request', async () => {
     const modelText = 'Tóm tắt do mô hình viết cho nhân viên vận hành.';
     const prompts: string[] = [];
-    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string) => {
-      prompts.push(prompt);
+    vi.spyOn(aiRouter, 'synthesizeText').mockImplementation(async (prompt: string, options?: { system?: readonly string[] }) => {
+      // The instructions live in the system prompt, the data in the user prompt: check both together.
+      prompts.push([...(options?.system ?? []), prompt].join('\n'));
       return { data: modelText, aiMode: 'bedrock' };
     });
 
@@ -454,7 +455,8 @@ describe('H5 (c) — no prompt echo, Zero-PII-to-LLM', () => {
       expectNoSeedPii(prompt);
       expect(prompt).not.toMatch(/\d{9,}/);
       expect(prompt).toMatch(/tiếng Việt/);
-      expect(prompt).toMatch(/dễ hiểu/);
+      // The family condolence draft has its own tone rules; every brief part asks for easy-to-read text.
+      if (!prompt.includes('thư chia buồn')) expect(prompt).toMatch(/dễ hiểu/);
     }
     expect(prompts.some((p) => p.includes('ACC-MULE-F2A'))).toBe(true); // opaque ids still reach the model
   });

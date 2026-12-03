@@ -4,8 +4,11 @@ import { detectOutOfScope, matchesOutOfScopeKeywords } from '@server/ai/copilot-
 import { capText, normalizePlainText } from '@server/ai/output-format';
 import {
   BASE_SYSTEM_PROMPT,
+  BRIEF_CUSTOMER_MESSAGE_PROMPT,
+  BRIEF_EXPLANATION_PROMPT,
+  BRIEF_REASSURANCE_PROMPT,
+  BRIEF_SUMMARY_PROMPT,
   COPILOT_ANSWER_PROMPT,
-  DECISION_BRIEF_PROMPT,
   FAMILY_DRAFT_PROMPT,
   promptBlock,
   stripPromptTags,
@@ -136,7 +139,14 @@ describe('matchesOutOfScopeKeywords (fallback mode only)', () => {
 
 describe('system prompts', () => {
   it('every task sends exactly 2 system blocks (Lambda proxy MAX_SYSTEM_BLOCKS) starting with the shared base', () => {
-    for (const task of ['COPILOT_ANSWER', 'DECISION_BRIEF', 'FAMILY_DRAFT'] as const) {
+    for (const task of [
+      'COPILOT_ANSWER',
+      'BRIEF_SUMMARY',
+      'BRIEF_EXPLANATION',
+      'BRIEF_REASSURANCE',
+      'BRIEF_CUSTOMER_MESSAGE',
+      'FAMILY_DRAFT',
+    ] as const) {
       const blocks = systemPromptFor(task);
       expect(blocks).toHaveLength(2);
       expect(blocks[0]).toBe(BASE_SYSTEM_PROMPT);
@@ -145,7 +155,15 @@ describe('system prompts', () => {
   });
 
   it('Zero-PII and proxy limits: no 9+ digit run and each block under 30.000 characters', () => {
-    for (const block of [BASE_SYSTEM_PROMPT, COPILOT_ANSWER_PROMPT, DECISION_BRIEF_PROMPT, FAMILY_DRAFT_PROMPT]) {
+    for (const block of [
+      BASE_SYSTEM_PROMPT,
+      COPILOT_ANSWER_PROMPT,
+      BRIEF_SUMMARY_PROMPT,
+      BRIEF_EXPLANATION_PROMPT,
+      BRIEF_REASSURANCE_PROMPT,
+      BRIEF_CUSTOMER_MESSAGE_PROMPT,
+      FAMILY_DRAFT_PROMPT,
+    ]) {
       expect(block).not.toMatch(/\d{9,}/);
       expect(block.length).toBeLessThan(30_000);
     }

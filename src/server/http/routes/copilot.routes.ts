@@ -34,11 +34,11 @@ function copilotFailureMessage(errorCode: string): string {
     case 'ERR_FINQL_OUT_OF_TICKET_SCOPE':
       return 'Truy vấn nằm ngoài phạm vi ticket (Nghị định 13/2023/NĐ-CP) nên đã bị chặn trước khi đọc dữ liệu. Cảnh báo SOC đã được ghi nhận.';
     case 'ERR_FINQL_MUTATION_FORBIDDEN':
-      return 'FinQL chỉ cho phép đọc dữ liệu; câu lệnh ghi/xóa đã bị chặn.';
+      return 'Hệ thống chỉ cho phép đọc dữ liệu; câu lệnh ghi hoặc xóa đã bị chặn.';
     case 'ERR_TASK_NOT_FINISHED':
       return 'Truy vấn chưa hoàn tất trong thời gian chờ. Vui lòng thử lại sau ít giây.';
     default:
-      return `Không thể thực thi truy vấn (${errorCode}). Vui lòng kiểm tra lại câu hỏi hoặc thử lại.`;
+      return 'Không thể thực hiện việc tra cứu. Vui lòng kiểm tra lại câu hỏi hoặc thử lại.';
   }
 }
 

@@ -62,10 +62,40 @@ CÁCH TRÌNH BÀY
 
 ${BUSINESS_REFERENCE}`;
 
-export const DECISION_BRIEF_PROMPT = `NHIỆM VỤ
-Viết 2–4 câu tóm tắt hồ sơ cho nhân viên vận hành, dựa trên kết quả Policy, dữ kiện FinQL và bản tóm tắt theo quy tắc trong thẻ <du_lieu>.
-- Giữ nguyên kết luận, mức Policy và hành động đề xuất của bản tóm tắt theo quy tắc. Chỉ diễn đạt lại cho dễ đọc.
-- Viết thành một đoạn văn xuôi liền mạch: không xuống dòng, không gạch đầu dòng, không chào hỏi.`;
+/** Rules every staff-facing brief part repeats. */
+export const PLAIN_STYLE_RULES =
+  'Viết bằng tiếng Việt dễ hiểu cho nhân viên hành chính, tránh thuật ngữ kỹ thuật và không chép nguyên các mã viết hoa có gạch dưới trong dữ liệu. ' +
+  'Chỉ dùng số liệu có trong dữ liệu, không bịa số liệu. Không nêu tên người, số định danh hay số điện thoại. ' +
+  'Không chào hỏi, không gạch đầu dòng, không dùng tiêu đề hay chữ đậm.';
+
+/** The same rules for a message to a customer: no wallet ids either, and a greeting is allowed. */
+export const CUSTOMER_STYLE_RULES =
+  'Viết bằng tiếng Việt dễ hiểu, giọng lịch sự và ấm áp, tránh thuật ngữ kỹ thuật. ' +
+  'Không nêu tên người, số định danh, số điện thoại hay mã ví; không bịa số liệu; không gạch đầu dòng. Mở đầu bằng "Chào bạn,".';
+
+// Decision Brief: four independent model requests, each with its own task block. The wording after
+// "Nhiệm vụ:" is what tests (and logs) use to tell the parts apart.
+export const BRIEF_SUMMARY_PROMPT = `NHIỆM VỤ
+Nhiệm vụ: viết bản tóm tắt 2–4 câu về ticket trong thẻ <du_lieu> (chuyện gì đang xảy ra và hệ thống đề xuất gì).
+${PLAIN_STYLE_RULES}
+Viết thành một đoạn văn xuôi liền mạch. "Bản tóm tắt theo mẫu" trong dữ liệu chỉ để tham khảo: hãy viết lại cho dễ đọc.`;
+
+export const BRIEF_EXPLANATION_PROMPT = `NHIỆM VỤ
+Nhiệm vụ: giải thích cho nhân viên về vụ việc trong thẻ <du_lieu>, gồm: chuyện gì đã xảy ra với dòng tiền, hệ thống đề xuất làm gì và vì sao. Viết 2–4 câu.
+${PLAIN_STYLE_RULES}
+Viết thành một đoạn văn xuôi liền mạch. "Giải thích theo mẫu" trong dữ liệu chỉ để tham khảo: hãy viết lại cho dễ đọc.`;
+
+export const BRIEF_REASSURANCE_PROMPT = `NHIỆM VỤ
+Nhiệm vụ: soạn lời trấn an gửi khách hàng vừa báo bị lừa tiền, để nhân viên tham khảo. Viết 2–4 câu.
+Nội dung phải có: ghi nhận sự việc của khách; việc MoMo đang làm (truy vết dòng tiền, và đề xuất khóa các ví nhận tiền nếu có ví nguy cơ cao); nhắc khách tuyệt đối không chia sẻ mã OTP hay mật khẩu cho bất kỳ ai. Không hứa chắc chắn thu hồi được tiền.
+${CUSTOMER_STYLE_RULES}
+Viết thành một đoạn văn xuôi liền mạch. "Lời trấn an theo mẫu" trong dữ liệu chỉ để tham khảo: hãy viết lại cho tự nhiên.`;
+
+export const BRIEF_CUSTOMER_MESSAGE_PROMPT = `NHIỆM VỤ
+Nhiệm vụ: soạn tin nhắn gợi ý gửi khách hàng về yêu cầu hợp nhất ví của họ, để nhân viên tham khảo. Viết 2–4 câu.
+Nhắc khách tuyệt đối không chia sẻ mã OTP cho bất kỳ ai. Tình huống cụ thể nằm trong thẻ <du_lieu>.
+${CUSTOMER_STYLE_RULES}
+Viết thành một đoạn văn xuôi liền mạch. "Tin nhắn theo mẫu" trong dữ liệu chỉ để tham khảo: hãy viết lại cho tự nhiên.`;
 
 export const FAMILY_DRAFT_PROMPT = `NHIỆM VỤ
 Thay mặt bộ phận Hỗ trợ Khách hàng của MoMo, viết phần thân (2–4 câu) của thư chia buồn gửi gia đình người dùng đã mất, giọng văn nhân văn, chuẩn mực, dựa trên dữ liệu trong thẻ <du_lieu>.
@@ -74,11 +104,20 @@ Thay mặt bộ phận Hỗ trợ Khách hàng của MoMo, viết phần thân (
 - Không hứa thời điểm chi trả. Không viết lời chào đầu thư, lời ký tên hay danh sách các bước.
 - Viết thành một đoạn văn xuôi liền mạch.`;
 
-export type SynthesisTask = 'COPILOT_ANSWER' | 'DECISION_BRIEF' | 'FAMILY_DRAFT';
+export type SynthesisTask =
+  | 'COPILOT_ANSWER'
+  | 'BRIEF_SUMMARY'
+  | 'BRIEF_EXPLANATION'
+  | 'BRIEF_REASSURANCE'
+  | 'BRIEF_CUSTOMER_MESSAGE'
+  | 'FAMILY_DRAFT';
 
 const TASK_PROMPTS: Readonly<Record<SynthesisTask, string>> = {
   COPILOT_ANSWER: COPILOT_ANSWER_PROMPT,
-  DECISION_BRIEF: DECISION_BRIEF_PROMPT,
+  BRIEF_SUMMARY: BRIEF_SUMMARY_PROMPT,
+  BRIEF_EXPLANATION: BRIEF_EXPLANATION_PROMPT,
+  BRIEF_REASSURANCE: BRIEF_REASSURANCE_PROMPT,
+  BRIEF_CUSTOMER_MESSAGE: BRIEF_CUSTOMER_MESSAGE_PROMPT,
   FAMILY_DRAFT: FAMILY_DRAFT_PROMPT,
 };
 
