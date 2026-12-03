@@ -150,7 +150,7 @@ describe('Copilot answer: system prompt, tagged input, plain text', () => {
     const out = await ask('Tóm tắt 2 ví của khách');
     expect(out).toMatchObject({ aiMode: 'bedrock', outOfScope: false, detectedBy: null });
     expect(out.answer).toBe(
-      'Kết quả\n- 2 ví của khách: ACC-OLD-A, ACC-NEW-B\n- Điểm ATO cao nhất 14/100\n\nNguồn: FinQL task TSK-ABC',
+      'Kết quả\n- 2 ví của khách: ACC-OLD-A, ACC-NEW-B\n- Điểm ATO cao nhất 14/100\n\nNguồn: kết quả tra cứu TSK-ABC (xem trong Tasks & Audit log)',
     );
   });
 
@@ -160,7 +160,7 @@ describe('Copilot answer: system prompt, tagged input, plain text', () => {
     const [body, source] = out.answer.split('\n\nNguồn: ');
     expect(body.length).toBe(MAX_COPILOT_ANSWER_CHARS);
     expect(body).not.toMatch(/\d{9,}/);
-    expect(source).toBe('FinQL task TSK-ABC');
+    expect(source).toBe('kết quả tra cứu TSK-ABC (xem trong Tasks & Audit log)');
   });
 });
 
@@ -181,7 +181,7 @@ describe('Copilot answer: OUT_OF_SCOPE', () => {
     const out = await ask('Tóm tắt 2 ví của khách');
     expect(out.outOfScope).toBe(false);
     expect(out.answer).toContain('gồm 2 ví');
-    expect(out.answer).toMatch(/\n\nNguồn: FinQL task TSK-ABC$/);
+    expect(out.answer.endsWith('\n\nNguồn: kết quả tra cứu TSK-ABC (xem trong Tasks & Audit log)')).toBe(true);
   });
 
   it('an empty model answer (e.g. Gemini safety block) takes the deterministic path, keywords included', async () => {
@@ -197,7 +197,7 @@ describe('Copilot answer: OUT_OF_SCOPE', () => {
 });
 
 describe('Decision Brief and family draft use their own system prompt and prose normalization', () => {
-  it('Decision Brief: [BASE, DECISION_BRIEF] system, data-only prompt, markdown summary flattened', async () => {
+  it('Decision Brief: [BASE, BRIEF_SUMMARY] system, data-only prompt, markdown summary flattened', async () => {
     const synth = mockModel('## Tóm tắt\n- **Chưa có** kết quả FinQL hợp lệ\n- Cần chạy lại truy vấn');
     const brief = await synthesizeDecisionBrief({
       playbook: 'PLAYBOOK_1_CONSOLIDATION',
@@ -206,8 +206,8 @@ describe('Decision Brief and family draft use their own system prompt and prose 
       citedTaskIds: ['TSK-1'],
     });
     const [prompt, options] = synth.mock.calls[0];
-    expect(options?.system).toEqual(systemPromptFor('DECISION_BRIEF'));
-    expect(prompt.startsWith('<du_lieu>\nPlaybook: PLAYBOOK_1_CONSOLIDATION')).toBe(true);
+    expect(options?.system).toEqual(systemPromptFor('BRIEF_SUMMARY'));
+    expect(prompt.startsWith('<du_lieu>\nLoại ticket: ')).toBe(true);
     expect(prompt).not.toContain('Bạn là');
     expect(brief.summary).toBe('Tóm tắt. Chưa có kết quả FinQL hợp lệ. Cần chạy lại truy vấn');
     expect(brief.aiMode).toBe('bedrock');
@@ -217,7 +217,7 @@ describe('Decision Brief and family draft use their own system prompt and prose 
     mockModel('OUT_OF_SCOPE');
     const brief = await synthesizeDecisionBrief({ playbook: 'PLAYBOOK_1_CONSOLIDATION', rawFinqlResult: {}, policy: null, citedTaskIds: [] });
     expect(brief.aiMode).toBe('fallback');
-    expect(brief.summary).toContain('Chưa có kết quả FinQL hợp lệ');
+    expect(brief.summary).toContain('Chưa có kết quả tra cứu hợp lệ');
   });
 
   const estate: EstateAuditResult = {
@@ -236,7 +236,7 @@ describe('Decision Brief and family draft use their own system prompt and prose 
 
     const [prompt, options] = synth.mock.calls[0];
     expect(options?.system).toEqual(systemPromptFor('FAMILY_DRAFT'));
-    expect(prompt.startsWith('<du_lieu>\nDữ liệu đã che PII: ')).toBe(true);
+    expect(prompt.startsWith('<du_lieu>\nDữ liệu đã che thông tin cá nhân: ')).toBe(true);
     expect(prompt).not.toContain('Bạn là');
     expect(draft.aiMode).toBe('bedrock');
     expect(draft.body).not.toContain('\n');

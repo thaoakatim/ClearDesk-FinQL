@@ -117,7 +117,10 @@ describe('H1 — POST /api/runs/:runId/approve, Playbook 1 over HTTP', () => {
     // The FinQL result moves the ticket run from INVESTIGATING to WAITING_HUMAN.
     const before = await runDetail(sid, runId);
     expect(before.run.status).toBe('WAITING_HUMAN');
-    expect(before.policyEvaluation?.deterministicRules[0]).toContain('ACC-RECYCLED-3RD');
+    // The policy names the two wallets of this customer's own cluster in the sentence that describes the transfer.
+    const transferRule = before.policyEvaluation?.deterministicRules.find((rule) => rule.startsWith('Chuyển'));
+    expect(transferRule).toContain('ACC-RECYCLED-3RD');
+    expect(transferRule).toContain('ACC-VICTIM-301');
 
     const res = await approve(sid, runId, 'CSKH_TIER1', { decision: 'APPROVED' });
     expect(res.status).toBe(200);

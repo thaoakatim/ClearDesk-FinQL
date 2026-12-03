@@ -122,13 +122,17 @@ function planDecision(run: Run, view: RunPolicyView, decision: Decision, submiss
       };
     case 'SUBMIT_TO_HQ_LEGAL':
       if (run.playbook_type !== 'PLAYBOOK_4_ESTATE') {
-        throw new WorkflowError(409, 'ERR_DECISION_NOT_APPLICABLE', 'SUBMIT_TO_HQ_LEGAL chỉ áp dụng cho Playbook 4 Pha 2.');
+        throw new WorkflowError(
+          409,
+          'ERR_DECISION_NOT_APPLICABLE',
+          'Bước trình hồ sơ lên Risk Ops Hội sở chỉ dùng cho ticket thừa kế ví, ở giai đoạn chi trả thừa kế.',
+        );
       }
       if (!estatePhase2) {
         throw new WorkflowError(
           409,
           'ERR_OCR_NOT_CONFIRMED',
-          'Chưa có Văn bản công chứng đã được nhân viên xác nhận sau OCR — chưa thể trình Hội sở Pha 2.',
+          'Chưa có văn bản công chứng nào được nhân viên xác nhận sau khi quét OCR, nên chưa thể trình hồ sơ lên Risk Ops Hội sở.',
         );
       }
       return { action: 'SUBMIT_TO_HQ_LEGAL', saga: null, requiresPolicy: true };
@@ -164,7 +168,7 @@ function buildSagaInput(
   estateAccount: EstateAccountLookup,
 ): SagaInput {
   const raw = view.evidenceTask?.result_payload;
-  if (!raw) throw new WorkflowError(409, 'ERR_POLICY_NOT_READY', 'Chưa có kết quả FinQL để lập kế hoạch Saga.');
+  if (!raw) throw new WorkflowError(409, 'ERR_POLICY_NOT_READY', 'Chưa có kết quả tra cứu dữ liệu để lập các bước thực hiện.');
 
   switch (plan) {
     case 'PB1_CONSOLIDATION': {
@@ -179,13 +183,15 @@ function buildSagaInput(
       return { plan, graph: raw as unknown as MoneyTrailGraph };
     case 'PB4_PHASE1_HOLD':
     case 'PB4_PHASE2_SETTLE': {
-      if (!estateAccount) throw new WorkflowError(409, 'ERR_POLICY_NOT_READY', 'Chưa có kết quả AUDIT ESTATE_CLAIM.');
+      if (!estateAccount) throw new WorkflowError(409, 'ERR_POLICY_NOT_READY', 'Chưa có kết quả kiểm kê di sản.');
       if (!estateAccount.ok) throw new WorkflowError(409, 'ERR_ESTATE_ACCOUNT_UNRESOLVED', estateAccount.reason);
       const audit = raw as unknown as EstateAuditResult;
       if (plan === 'PB4_PHASE1_HOLD') {
         return { plan, accountId: estateAccount.accountId, audit, simulateFaultAtStep: scenarioFaultStep(run) };
       }
-      if (!view.estateEvidence) throw new WorkflowError(409, 'ERR_OCR_NOT_CONFIRMED', 'Thiếu bằng chứng Pha 2 đã xác nhận.');
+      if (!view.estateEvidence) {
+        throw new WorkflowError(409, 'ERR_OCR_NOT_CONFIRMED', 'Chưa có văn bản công chứng đã được xác nhận để chi trả thừa kế.');
+      }
       return { plan, accountId: estateAccount.accountId, audit, evidence: view.estateEvidence.evidence };
     }
   }
@@ -204,7 +210,7 @@ async function resolveEstateAccount(db: Database.Database, sessionId: string, ru
   if (scope.accountIds.length !== 1) {
     return {
       ok: false,
-      reason: `Bản 1.0 chỉ tất toán đúng 1 ví di sản; chủ thể có ${scope.accountIds.length} ví.`,
+      reason: `Phiên bản hiện tại chỉ chi trả thừa kế được cho đúng một ví của người đã mất, nhưng khách này có ${scope.accountIds.length} ví.`,
     };
   }
   return { ok: true, accountId: scope.accountIds[0] };
@@ -272,7 +278,7 @@ function claimDecision(
       throw new WorkflowError(
         409,
         'ERR_IDEMPOTENCY_KEY_REUSED',
-        'idempotencyKey đã được dùng cho một quyết định khác.',
+        'Yêu cầu này trùng mã với một quyết định khác đã được ghi nhận.',
         { runId: byKey.run_id, decision: byKey.decision },
       );
     }
@@ -302,7 +308,7 @@ function claimDecision(
     throw new WorkflowError(
       409,
       'ERR_RUN_NOT_APPROVABLE',
-      `Run đang ở trạng thái ${run.status}; chỉ run WAITING_HUMAN mới nhận quyết định.`,
+      'Ticket này hiện không chờ quyết định ký duyệt nên không nhận thêm quyết định.',
       { status: run.status },
     );
   }
@@ -310,7 +316,7 @@ function claimDecision(
   // (b) The server re-runs the policy the approver saw; it never trusts the client's view.
   if (plan.requiresPolicy) {
     if (!view.policy) {
-      throw new WorkflowError(409, 'ERR_POLICY_NOT_READY', 'Chưa có kết quả FinQL để đánh giá Policy-as-Code.');
+      throw new WorkflowError(409, 'ERR_POLICY_NOT_READY', 'Chưa có kết quả tra cứu dữ liệu để kiểm tra điều kiện.');
     }
     if (!view.policy.allowedToExecute) {
       throw new WorkflowError(409, 'ERR_POLICY_BLOCKED', view.policy.blockers.join(' ') || view.policy.recommendedAction, {
@@ -327,11 +333,11 @@ function claimDecision(
       throw new WorkflowError(
         409,
         'ERR_MAKER_CHECKER',
-        'Cần HTKH Tier 1 "Xác nhận đủ chứng từ & Trình Hội sở" trước khi Hội sở ký duyệt giải ngân.',
+        'HTKH tuyến dưới cần xác nhận đủ chứng từ và trình hồ sơ lên Risk Ops Hội sở trước khi Hội sở ký duyệt chi trả.',
       );
     }
     if (submission.approver_id === actor.actorId) {
-      throw new WorkflowError(409, 'ERR_MAKER_CHECKER', 'Người ký duyệt phải khác người trình hồ sơ (maker-checker).');
+      throw new WorkflowError(409, 'ERR_MAKER_CHECKER', 'Người ký duyệt phải khác người đã trình hồ sơ.');
     }
   }
 

@@ -450,7 +450,8 @@ describe('O3 — PB2 policy with the confirmed bill', () => {
     });
     expect(result.allowedToExecute).toBe(true);
     expect(result.warnings).toEqual([{ code: 'AMOUNT_MISMATCH', message: expect.stringContaining('500.000đ') }]);
-    expect(result.deterministicRules.join(' ')).toContain('Saga dùng số tiền Sổ cái 320.000đ');
+    expect(result.warnings?.[0].message).not.toContain('AMOUNT_MISMATCH'); // the code stays in `code`
+    expect(result.deterministicRules.join(' ')).toContain('dùng số tiền trong sổ cái 320.000đ');
     expect(result.recommendedAction).toContain('gạch nợ bù');
   });
 
@@ -458,8 +459,8 @@ describe('O3 — PB2 policy with the confirmed bill', () => {
     const fake = evaluatePolicy('PLAYBOOK_2_RECONCILE', notFound, {
       billOcr: { txnId: 'TXN-FAKE-999999', claimedAmountVnd: 500_000, visualAnomalyScore: 84, ocrMode: 'MODEL' },
     });
-    expect(fake.deterministicRules[0]).toContain('NOT_FOUND_IN_LEDGER');
-    expect(fake.deterministicRules.at(-1)).toMatch(/^Tín hiệu phụ: điểm bất thường hình ảnh 84\/100 \(AI đọc ảnh\)/);
+    expect(fake.deterministicRules[0]).toContain('không có trong sổ cái');
+    expect(fake.deterministicRules.at(-1)).toMatch(/^Gợi ý phụ: ảnh bill có điểm bất thường 84\/100 \(AI đọc ảnh\)/);
     expect(fake.warnings).toBeUndefined();
 
     const real = evaluatePolicy('PLAYBOOK_2_RECONCILE', found, {
@@ -467,7 +468,7 @@ describe('O3 — PB2 policy with the confirmed bill', () => {
     });
     expect(real.allowedToExecute).toBe(true);
     expect(real.warnings).toBeUndefined();
-    expect(real.deterministicRules.join(' ')).toContain('ảnh không đủ để kết luận Fake Bill');
+    expect(real.deterministicRules.join(' ')).toContain('ảnh không đủ để kết luận bill giả mạo');
   });
 
   it('without OCR context, or with a bill for another txn, the PB2 result is unchanged', () => {

@@ -40,27 +40,31 @@ export function ConnectionBanner() {
   if (status === 'online') return null;
 
   const restarting = status === 'restarting';
+  // z-45 sits above page content and the bottom nav / action bar (z-40) but below the wizard's
+  // 5px progress bar (z-50), which must stay visible while the banner is shown.
   return (
     <div
       role="status"
-      className={`sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
-        restarting ? 'border-amber-700/60 bg-amber-950/90 text-amber-100' : 'border-rose-700/60 bg-rose-950/90 text-rose-100'
-      }`}
+      className="type-caption sticky top-0 z-[45] flex flex-wrap items-center justify-between gap-2 border-b border-warning-border bg-warning-bg px-4 py-2 text-warning-text"
     >
-      <div className="flex items-center gap-2">
-        {restarting ? <RefreshCw className="h-4 w-4 animate-spin text-amber-300" /> : <WifiOff className="h-4 w-4 text-rose-300" />}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {restarting ? (
+          <RefreshCw aria-hidden="true" className="size-4 shrink-0 animate-spin text-warning-solid" />
+        ) : (
+          <WifiOff aria-hidden="true" className="size-4 shrink-0 text-warning-solid" />
+        )}
         <span className="font-semibold">{restarting ? 'Máy chủ đang khởi động lại…' : 'Mất kết nối máy chủ'}</span>
-        <span className="opacity-80">
+        <span className="text-ink-secondary">
           {restarting
-            ? 'Luồng realtime sẽ tự kết nối lại; dữ liệu tự cập nhật khi máy chủ sẵn sàng.'
-            : `Đang tự kiểm tra /api/health mỗi ${HEALTH_POLL_MS / 1000} giây; banner tự ẩn khi máy chủ hoạt động lại.`}
+            ? 'Màn hình sẽ tự kết nối lại và cập nhật dữ liệu khi máy chủ sẵn sàng.'
+            : `Đang tự kiểm tra lại mỗi ${HEALTH_POLL_MS / 1000} giây; thông báo này tự ẩn khi máy chủ hoạt động lại.`}
         </span>
       </div>
       <button
         type="button"
         disabled={checking}
         onClick={() => setCheckNonce((n) => n + 1)}
-        className="rounded border border-current/40 px-2 py-0.5 font-medium hover:bg-white/5 disabled:opacity-50"
+        className="transition-momo min-h-8 rounded-[10px] border border-warning-border bg-surface px-3 py-1 font-semibold text-warning-text hover:bg-warning-border/40 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {checking ? 'Đang kiểm tra…' : 'Thử kết nối ngay'}
       </button>

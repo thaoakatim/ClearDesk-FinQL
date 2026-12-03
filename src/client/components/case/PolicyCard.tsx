@@ -1,88 +1,69 @@
 import type { PolicyEvaluationResult } from '@shared/types';
-import { CircleAlert, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, ShieldCheck, TriangleAlert, XCircle, type LucideIcon } from 'lucide-react';
+import { Card, Pill } from '@client/components/ui';
+import { cx } from '@client/lib/cx';
+import {
+  buildPolicyCheckItems,
+  policyRiskScoreLabel,
+  policyVerdictLabel,
+  type PolicyCheckKind,
+} from './policy-check-items';
 
-const TIER_STYLES: Record<PolicyEvaluationResult['tier'], { text: string; className: string }> = {
-  HARD_BLOCKER: { text: 'Tầng 1 · Hard Blocker', className: 'border-rose-700/60 bg-rose-950/50 text-rose-300' },
-  AUTO_ESCALATE_ATO: { text: 'Tầng 2 · Tự động chuyển cấp ATO', className: 'border-rose-700/60 bg-rose-950/50 text-rose-300' },
-  HUMAN_APPROVAL_REQUIRED: {
-    text: 'Tầng 3 · Cần người duyệt',
-    className: 'border-emerald-700/60 bg-emerald-950/40 text-emerald-300',
-  },
+const ITEM_STYLE: Record<PolicyCheckKind, { icon: LucideIcon; iconClass: string; textClass: string; label: string }> = {
+  fail: { icon: XCircle, iconClass: 'text-danger-solid', textClass: 'text-danger-text', label: 'Chưa đạt' },
+  warn: { icon: TriangleAlert, iconClass: 'text-warning-solid', textClass: 'text-warning-text', label: 'Lưu ý' },
+  pass: { icon: CheckCircle2, iconClass: 'text-success-solid', textClass: 'text-ink-secondary', label: 'Đạt' },
 };
 
-/** Policy-as-Code result (F7): blockers with their codes, non-blocking warnings (amber), rules. */
+/**
+ * "Kết quả kiểm tra điều kiện": one row per check with a green tick (passed), a red cross (not met) or an amber
+ * triangle (note), then the recommendation. The sentences are plain Vietnamese from the server; a machine code, if
+ * there is one, sits small and grey after its sentence so a person can quote it when reporting a problem.
+ */
 export function PolicyCard({ policy }: { policy: PolicyEvaluationResult }) {
-  const tier = TIER_STYLES[policy.tier];
-  const warnings = policy.warnings ?? [];
+  const items = buildPolicyCheckItems(policy);
+  const riskScore = policyRiskScoreLabel(policy);
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs space-y-2">
+    <Card as="section" className="type-caption space-y-2.5" aria-label="Kết quả kiểm tra điều kiện">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Policy-as-Code 3 Tầng
+        <div className="type-card-label flex items-center gap-1.5 text-ink">
+          <ShieldCheck className="h-4 w-4 text-momo-pink-plus2" aria-hidden="true" />
+          Kết quả kiểm tra điều kiện
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {policy.atoRiskScore !== undefined && (
-            <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-              ATO {policy.atoRiskScore}/100
-            </span>
+          {riskScore && (
+            <Pill tone="warning" className="num-tabular">
+              {riskScore}
+            </Pill>
           )}
-          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${tier.className}`}>{tier.text}</span>
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-              policy.allowedToExecute ? 'bg-emerald-950 text-emerald-300' : 'bg-rose-950 text-rose-300'
-            }`}
-          >
-            {policy.allowedToExecute ? 'Được phép thực thi sau khi duyệt' : 'Bị chặn thực thi'}
-          </span>
+          <Pill tone={policy.allowedToExecute ? 'success' : 'danger'}>{policyVerdictLabel(policy)}</Pill>
         </div>
       </div>
 
-      {policy.blockers.length > 0 && (
-        <div className="space-y-1">
-          {policy.blockers.map((blocker, i) => (
-            <div key={`${i}:${blocker}`} className="flex items-start gap-1.5 rounded border border-rose-800/60 bg-rose-950/30 px-2.5 py-1.5 text-rose-200">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-              <div className="min-w-0 space-y-0.5">
-                {policy.errorCodes?.[i] && (
-                  <code className="rounded bg-rose-950 px-1.5 py-0.5 font-mono text-[10px] text-rose-300">{policy.errorCodes[i]}</code>
-                )}
-                <div>{blocker}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {warnings.length > 0 && (
-        <div className="space-y-1">
-          {warnings.map((warning, i) => (
-            <div
-              key={`${i}:${warning.code}`}
-              className="flex items-start gap-1.5 rounded border border-amber-700/60 bg-amber-950/30 px-2.5 py-1.5 text-amber-100"
-            >
-              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-              <div className="min-w-0 space-y-0.5">
-                <code className="rounded bg-amber-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">{warning.code}</code>
-                <div>{warning.message}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {policy.deterministicRules.length > 0 && (
-        <ul className="space-y-0.5 text-slate-300">
-          {policy.deterministicRules.map((rule, i) => (
-            <li key={`${i}:${rule}`}>• {rule}</li>
-          ))}
+      {items.length > 0 && (
+        <ul className="space-y-1.5">
+          {items.map((item, index) => {
+            const style = ITEM_STYLE[item.kind];
+            const Icon = style.icon;
+            return (
+              <li key={`${index}:${item.kind}:${item.text}`} className="flex items-start gap-2">
+                <Icon className={cx('mt-0.5 h-3.5 w-3.5 shrink-0', style.iconClass)} aria-hidden="true" />
+                <span className="sr-only">{style.label}: </span>
+                <span className={cx('min-w-0 break-words', style.textClass)}>
+                  {item.text}
+                  {item.code && <code className="ml-1.5 font-mono text-[11px] font-normal text-ink-muted">{item.code}</code>}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <div className="text-slate-400">
-        <span className="font-semibold text-slate-300">Khuyến nghị: </span>
+
+      <div className="text-ink-secondary">
+        <span className="font-semibold text-ink">Khuyến nghị: </span>
         {policy.recommendedAction}
       </div>
-    </div>
+    </Card>
   );
 }

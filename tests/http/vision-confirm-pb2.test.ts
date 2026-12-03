@@ -55,10 +55,10 @@ describe('O3 — PB2: confirmed bill → RECONCILE TXN → ledger verdict', () =
 
     const detail = await runDetail(sid, runId);
     const rules = detail.policyEvaluation?.deterministicRules ?? [];
-    expect(rules[0]).toContain('NOT_FOUND_IN_LEDGER');
-    expect(rules[0]).toContain('Fake Bill');
-    // The canned 84/100 visual score is shown as a secondary signal only.
-    expect(rules.some((r) => r.startsWith('Tín hiệu phụ: điểm bất thường hình ảnh 84/100 (Ảnh mẫu)'))).toBe(true);
+    expect(rules[0]).toContain('không có trong sổ cái');
+    expect(rules[0]).toContain('bill giả mạo');
+    // The canned 84/100 visual score is shown as a secondary hint only.
+    expect(rules.some((r) => r.startsWith('Gợi ý phụ: ảnh bill có điểm bất thường 84/100 (ảnh mẫu)'))).toBe(true);
     expect(detail.policyEvaluation?.warnings).toBeUndefined();
     expect(detail.visionResults?.[0]).toMatchObject({ taskId: read.taskId, status: 'CONFIRMED', followUpTaskId: confirmed.followUpTaskId });
     expect(auditDetails(sid, 'OCR_CONFIRMED_BY_HUMAN')).toEqual([
@@ -86,8 +86,8 @@ describe('O3 — PB2: confirmed bill → RECONCILE TXN → ledger verdict', () =
 
     const policy = (await runDetail(sid, runId)).policyEvaluation;
     expect(policy?.allowedToExecute).toBe(true);
-    expect(policy?.deterministicRules.join(' ')).toContain('RETRY_SETTLEMENT');
-    expect(policy?.deterministicRules).toContain('Số tiền trên bill đã xác nhận (320.000đ) khớp Sổ cái.');
+    expect(policy?.deterministicRules.join(' ')).toContain('gạch nợ bù 320.000đ cho chủ quán');
+    expect(policy?.deterministicRules).toContain('Số tiền trên ảnh bill đã xác nhận (320.000đ) khớp với sổ cái.');
     expect(policy?.warnings).toBeUndefined();
 
     const approved = await approve(sid, runId, 'CSKH_TIER1', { decision: 'APPROVED' });
@@ -118,7 +118,7 @@ describe('O3 — PB2: confirmed bill → RECONCILE TXN → ledger verdict', () =
     const policy = (await runDetail(sid, runId)).policyEvaluation;
     expect(policy?.allowedToExecute).toBe(true); // non-blocking
     expect(policy?.warnings).toEqual([{ code: 'AMOUNT_MISMATCH', message: expect.stringContaining('320.000đ') }]);
-    expect(policy?.deterministicRules.join(' ')).toContain('Saga dùng số tiền Sổ cái 320.000đ');
+    expect(policy?.deterministicRules.join(' ')).toContain('dùng số tiền trong sổ cái 320.000đ');
 
     expect((await approve(sid, runId, 'CSKH_TIER1', { decision: 'APPROVED' })).status).toBe(200);
     expect(listSagaSteps(db(), sid, runId)[0].result_json).toMatchObject({ action: 'RETRY_SETTLEMENT', amountVnd: 320_000 });

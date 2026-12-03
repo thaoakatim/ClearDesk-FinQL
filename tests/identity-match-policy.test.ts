@@ -182,9 +182,8 @@ describe('PB1 policy: personal-identity match must be > 75%', () => {
       identityMatchScore: 75,
     });
     expect(result.blockers).toHaveLength(1);
-    expect(result.blockers[0]).toContain('ERR_IDENTITY_MATCH_BELOW_75');
     expect(result.blockers[0]).toContain('75%');
-    expect(result.blockers[0]).toContain('> 75%');
+    expect(result.blockers[0]).toContain('cao hơn 75%');
   });
 
   it('shows the exact percentage in the explanation', () => {
@@ -199,13 +198,13 @@ describe('PB1 policy: personal-identity match must be > 75%', () => {
     expect(result).toMatchObject({ tier: 'HUMAN_APPROVAL_REQUIRED', allowedToExecute: true, identityMatchScore: score });
     expect(result.errorCodes).toBeUndefined();
     expect(result.blockers).toEqual([]);
-    expect(result.deterministicRules).toContain(`Độ khớp thông tin cá nhân: ${score}% (đạt ngưỡng bắt buộc > 75%)`);
+    expect(result.deterministicRules).toContain(`Độ khớp thông tin cá nhân là ${score}%, đạt mức bắt buộc (cần cao hơn 75%).`);
   });
 
   it('a computed 100 (same Master CIF, no override) passes', () => {
     const result = run(sameCifCluster());
     expect(result).toMatchObject({ allowedToExecute: true, identityMatchScore: 100 });
-    expect(result.deterministicRules).toContain('Độ khớp thông tin cá nhân: 100% (đạt ngưỡng bắt buộc > 75%)');
+    expect(result.deterministicRules).toContain('Độ khớp thông tin cá nhân là 100%, đạt mức bắt buộc (cần cao hơn 75%).');
   });
 
   it('a recycled-SIM / different-person cluster is hard-blocked with its real percentage', () => {

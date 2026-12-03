@@ -83,7 +83,7 @@ describe('PB4 Phase 2: Điều 59 Luật Công chứng 2024 (notice >= 15 days)'
     expect(result.allowedToExecute).toBe(false);
     expect(result.errorCodes).toEqual(['ERR_LEGAL_NOTICE_UNDER_15D']);
     expect(result.blockers).toHaveLength(1);
-    expect(result.blockers[0]).toContain('ERR_LEGAL_NOTICE_UNDER_15D');
+    expect(result.blockers[0]).not.toContain('ERR_'); // the code stays in errorCodes, never inside the sentence
     expect(result.blockers[0]).toContain('14 ngày');
     expect(result.blockers[0]).toContain('Điều 59 Luật Công chứng 2024');
   });
@@ -136,7 +136,8 @@ describe('PB4 Phase 2: Điều 650–651 BLDS 2015 (heir shares must total exact
       expect(result.tier, shares.join('+')).toBe('HARD_BLOCKER');
       expect(result.allowedToExecute).toBe(false);
       expect(result.errorCodes).toEqual(['ERR_LEGAL_SHARE_MISMATCH']);
-      expect(result.blockers[0]).toContain('Điều 650–651 BLDS 2015');
+      expect(result.blockers[0]).not.toContain('ERR_');
+      expect(result.blockers[0]).toContain('Điều 650–651 Bộ luật Dân sự 2015');
     }
     const ninety = phase2(audit(), evidence({ heirs: [heir(60), heir(30)] }));
     expect(ninety.blockers[0]).toContain('90%');
@@ -185,7 +186,7 @@ describe('PB4 Phase 2: CAP_DEBT_TO_ESTATE (Điều 615 BLDS 2015)', () => {
       netPayoutVnd: 0,
     });
     const rules = result.deterministicRules.join('\n');
-    expect(rules).toContain('CAP_DEBT_TO_ESTATE');
+    expect(rules).toContain('Khấu trừ nợ'); // Điều 615: the debt is capped at the estate
     expect(rules).toContain('48.500.000');
     expect(rules).toContain('41.500.000'); // 90.000.000 - 48.500.000 is not recoverable from the heirs
     expect(result.allowedToExecute).toBe(true); // a capped debt is a rule, not a blocker
@@ -258,7 +259,9 @@ describe('PB4 Phase 2: Group 4 ERR_PENDING_DISPUTE_HOLD is a warning, not a bloc
     expect(result.errorCodes).toEqual([]);
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings?.[0].code).toBe('ERR_PENDING_DISPUTE_HOLD');
-    expect(result.warnings?.[0].message).toContain('hold_vnd');
+    expect(result.warnings?.[0].message).not.toContain('ERR_');
+    expect(result.warnings?.[0].message).toContain('giữ lại 250.000đ'); // only the disputed amount is held
+    expect(result.warnings?.[0].message).toContain('36.250.000đ'); // the undisputed estate is still paid out
     expect(result.estateSettlement).toMatchObject({ holdVnd: 250_000, netPayoutVnd: 36_250_000 });
   });
 
@@ -304,15 +307,16 @@ describe('PB4 Phase 1: POST_MORTEM_DRAINING_ALERT and the 4 obligation groups', 
       totalOutflowVnd: 15_059_000,
     });
     expect(result.escalation?.suspiciousTxnIds).toEqual(['LED-EST-POST-1119', 'LED-EST-DRAIN-1120']);
-    expect(result.deterministicRules[0]).toContain('POST_MORTEM_DRAINING_ALERT');
-    expect(result.recommendedAction).toContain('Playbook 3');
+    expect(result.deterministicRules[0]).toContain('sau ngày mất');
+    expect(result.deterministicRules[0]).toContain('15.059.000đ');
+    expect(result.recommendedAction).toContain('chặn tiền lừa đảo');
   });
 
   it('does not escalate when nothing happened after the date of death', () => {
     const result = evaluatePolicy(PB4, audit() as unknown as Record<string, unknown>);
     expect(result.escalation).toBeUndefined();
     expect(result.allowedToExecute).toBe(true);
-    expect(result.recommendedAction).toContain('Phase 1');
+    expect(result.recommendedAction).toContain('tạm khóa ví');
   });
 
   it('breaks down all 4 MoMo obligation categories and projects the net estate', async () => {
@@ -320,8 +324,13 @@ describe('PB4 Phase 1: POST_MORTEM_DRAINING_ALERT and the 4 obligation groups', 
     const result = evaluatePolicy(PB4, seeded as unknown as Record<string, unknown>);
     const rules = result.deterministicRules.join('\n');
 
-    for (const category of ['PARTNER_LOAN', 'AUTO_DEBIT_BANK', 'RECURRING_SUBSCRIPTION', 'PENDING_DISPUTE_FEE']) {
-      expect(rules, category).toContain(category);
+    for (const group of [
+      'Nhóm 1 (Khoản vay đối tác): 1 khoản, tổng 12.000.000đ',
+      'Nhóm 2 (Trích nợ tự động ngân hàng): 1 khoản, tổng 1.500.000đ',
+      'Nhóm 3 (Thu hộ và đăng ký định kỳ): 2 khoản, tổng 179.000đ',
+      'Nhóm 4 (Phí và giao dịch đang tranh chấp): 1 khoản, tổng 250.000đ',
+    ]) {
+      expect(rules, group).toContain(group);
     }
     expect(result.estateSettlement).toMatchObject({ deductedDebtVnd: 12_000_000, holdVnd: 250_000, netPayoutVnd: 36_250_000 });
     expect(result.estateSettlement?.netPayoutVnd).toBe(seeded.projectedNetEstateVnd); // agrees with the adapter projection

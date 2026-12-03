@@ -1,46 +1,45 @@
 import type { EstateOutboxEntry } from '@shared/types';
 import { Mail } from 'lucide-react';
+import { Card, Pill } from '@client/components/ui';
 import { formatDateTime } from '@client/lib/format';
 import { OUTBOX_KIND_LABELS } from '@client/lib/run-rules';
 
-/** PB4 Transactional Outbox (F7): "Đã phát hành" only for RELEASED rows (Saga Step 4). */
+/** PB4 Transactional Outbox (F7): "Đã phát hành" only for RELEASED rows (Saga Step 4). Static card, never lifts. */
 export function OutboxList({ entries }: { entries: EstateOutboxEntry[] }) {
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs space-y-2">
-      <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-        <Mail className="h-3.5 w-3.5 text-cyan-300" />
+    <Card className="space-y-3 text-sm">
+      <div className="type-card-label flex items-center gap-2 font-semibold text-ink">
+        <Mail className="h-4 w-4 text-momo-pink-plus2" />
         Văn bản chính thức (Transactional Outbox)
       </div>
       {entries.length === 0 ? (
-        <p className="text-slate-400">Chưa có văn bản nào. Bản nháp được tạo ở Saga Step 3 và chỉ phát hành ở Step 4.</p>
+        <p className="type-caption text-ink-muted">
+          Chưa có văn bản nào. Bản nháp được tạo ở Saga Step 3 và chỉ phát hành ở Step 4.
+        </p>
       ) : (
-        <div className="space-y-1">
+        <div className="space-y-2">
           {entries.map((entry) => {
             const title = typeof entry.payload_json.title === 'string' ? entry.payload_json.title : null;
             const released = entry.status === 'RELEASED';
             return (
               <div
                 key={entry.outbox_id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/60 px-2.5 py-1.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-subtle px-3 py-2"
               >
                 <div className="min-w-0">
-                  <div className="text-slate-100">{title ?? OUTBOX_KIND_LABELS[entry.kind]}</div>
-                  <div className="font-mono text-[10px] text-slate-500">
+                  <div className="text-[13px] font-medium text-ink">{title ?? OUTBOX_KIND_LABELS[entry.kind]}</div>
+                  <div className="font-mono text-[11px] text-ink-muted">
                     {entry.kind} · {entry.outbox_id}
                   </div>
                 </div>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                    released ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'
-                  }`}
-                >
+                <Pill tone={released ? 'success' : 'warning'}>
                   {released ? `Đã phát hành · ${formatDateTime(entry.released_at)}` : 'Bản nháp · chờ Saga Step 4'}
-                </span>
+                </Pill>
               </div>
             );
           })}
         </div>
       )}
-    </div>
+    </Card>
   );
 }

@@ -114,7 +114,7 @@ export function ensureScamEscalation(db: Database.Database, req: EscalationReque
         throw new WorkflowError(
           409,
           'ERR_ESCALATION_NOT_APPLICABLE',
-          'Chỉ hồ sơ Playbook 1 (nghi vấn ATO) hoặc Playbook 4 (rút tiền sau ngày mất) được chuyển cấp sang Playbook 3.',
+          'Chỉ ticket hợp nhất ví (nghi chiếm đoạt tài khoản) hoặc ticket thừa kế ví (có rút tiền sau ngày mất) mới được chuyển sang chặn tiền lừa đảo.',
           { playbook: parent.playbook_type },
         );
       }
@@ -127,7 +127,7 @@ export function ensureScamEscalation(db: Database.Database, req: EscalationReque
         throw new WorkflowError(
           409,
           'ERR_ESCALATION_SOURCE_UNKNOWN',
-          'Chưa có kết quả FinQL để xác định tài khoản bắt đầu truy vết dòng tiền.',
+          'Chưa có kết quả tra cứu dữ liệu để biết nên bắt đầu truy vết dòng tiền từ ví nào.',
         );
       }
 

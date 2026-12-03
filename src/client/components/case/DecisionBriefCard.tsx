@@ -2,59 +2,103 @@ import type { Ticket } from '@shared/types';
 import { Sparkles } from 'lucide-react';
 import { AiModeBadge } from '@client/components/common/AiModeBadge';
 import { CopyButton } from '@client/components/common/CopyButton';
-import { LoadingLabel } from '@client/components/common/Skeleton';
+import { LoadingLabel, SkeletonBlock } from '@client/components/common/Skeleton';
+import { Card } from '@client/components/ui';
+import { cx } from '@client/lib/cx';
+import { customerMessageOf, explanationOf, type BriefTextPart } from './brief-parts';
 
-/** `ticket.decision_brief_json` (F7): written asynchronously; a `run.updated` SSE refreshes it. */
-export function DecisionBriefCard({ ticket }: { ticket: Ticket }) {
+/** Name of the card: what the AI wrote for the staff member about this ticket. */
+export const BRIEF_CARD_TITLE = 'Tóm tắt và gợi ý của AI';
+
+/** Shown, with a skeleton, while the brief is still being written (it is stored a moment after the ticket opens). */
+export const BRIEF_PENDING_TEXT = 'AI đang soạn tóm tắt...';
+
+interface BriefTextProps {
+  part: BriefTextPart;
+  compact: boolean;
+  /** The message to the customer gets its own box so staff do not mix it up with what is for them. */
+  tone?: 'plain' | 'customer';
+}
+
+/** One written part with its own "who wrote it" badge and a copy button. */
+function BriefText({ part, compact, tone = 'plain' }: BriefTextProps) {
+  return (
+    <section
+      className={cx('space-y-1 rounded-xl', tone === 'customer' && 'border border-line bg-subtle', tone === 'customer' && (compact ? 'p-2' : 'p-3'))}
+      aria-label={part.title}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h4 className="type-caption font-semibold text-ink-secondary">{part.title}</h4>
+          <AiModeBadge mode={part.aiMode} />
+        </div>
+        <CopyButton text={part.text} label="Sao chép" className="px-2 py-0.5 text-[11px]" />
+      </div>
+      <p className="whitespace-pre-wrap break-words text-ink">{part.text}</p>
+    </section>
+  );
+}
+
+export interface DecisionBriefCardProps {
+  ticket: Ticket;
+  /** Narrow boxes: tighter spacing and no list of key points. */
+  compact?: boolean;
+}
+
+/**
+ * "Tóm tắt và gợi ý của AI" (`ticket.decision_brief_json`): written a moment after the ticket opens and refreshed by
+ * the run update stream. Shows the summary, the explanation (PB3 only), the key points, the recommendation and the
+ * message to suggest to the customer. Each written part has its own "who wrote it" badge, because a part the model
+ * could not write is a fixed template while another part of the same brief may come from the model.
+ * The ids of the tasks the brief is based on are not shown here: they are in Tasks & Audit log.
+ */
+export function DecisionBriefCard({ ticket, compact = false }: DecisionBriefCardProps) {
   const brief = ticket.decision_brief_json;
+  const explanation = brief ? explanationOf(brief) : null;
+  const customerMessage = brief ? customerMessageOf(brief, ticket.playbook_type) : null;
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-          <Sparkles className="h-3.5 w-3.5 text-pink-300" />
-          Decision Brief cho nhân viên
-        </div>
-        {brief && <AiModeBadge mode={brief.aiMode} />}
+    <Card
+      as="section"
+      padding={compact ? 'sm' : 'md'}
+      className={cx('type-body', compact ? 'space-y-2' : 'space-y-2.5')}
+      aria-label={BRIEF_CARD_TITLE}
+    >
+      <div className="type-card-label flex items-center gap-1.5 text-ink">
+        <Sparkles className="h-4 w-4 text-momo-pink-plus1" aria-hidden="true" />
+        {BRIEF_CARD_TITLE}
       </div>
 
       {!brief ? (
-        <LoadingLabel text="Đang tổng hợp… (AI soạn tóm tắt từ dữ liệu đã che PII, sẽ tự hiện khi xong)" />
+        <div className="space-y-2" aria-busy="true">
+          <LoadingLabel text={BRIEF_PENDING_TEXT} />
+          <div aria-hidden="true" className="space-y-1.5">
+            <SkeletonBlock className="h-2.5 w-full" />
+            <SkeletonBlock className="h-2.5 w-11/12" />
+            <SkeletonBlock className="h-2.5 w-2/3" />
+          </div>
+        </div>
       ) : (
         <>
-          <p className="text-slate-200">{brief.summary}</p>
-          {brief.keyFindings.length > 0 && (
-            <ul className="list-disc space-y-0.5 pl-4 text-slate-300">
+          <BriefText part={{ title: 'Tóm tắt', text: brief.summary, aiMode: brief.aiMode }} compact={compact} />
+          {explanation && <BriefText part={explanation} compact={compact} />}
+
+          {!compact && brief.keyFindings.length > 0 && (
+            <ul className="type-caption list-disc space-y-0.5 pl-4 text-ink-secondary">
               {brief.keyFindings.map((finding, i) => (
                 <li key={`${i}:${finding}`}>{finding}</li>
               ))}
             </ul>
           )}
-          <div className="rounded border border-emerald-800/50 bg-emerald-950/20 px-2.5 py-1.5 text-emerald-200">
+
+          <div className="type-caption rounded-xl border border-success-border bg-success-bg px-3 py-2 text-success-text">
             <span className="font-semibold">Khuyến nghị: </span>
             {brief.recommendedAction}
           </div>
-          {brief.customerDraftMessage && (
-            <div className="rounded border border-slate-700 bg-slate-950/60 p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-300">Bản nháp tin nhắn cho khách</span>
-                <CopyButton text={brief.customerDraftMessage} label="Sao chép" className="px-2 py-0.5 text-[11px]" />
-              </div>
-              <p className="whitespace-pre-wrap text-slate-200">{brief.customerDraftMessage}</p>
-            </div>
-          )}
-          {brief.citedTaskIds.length > 0 && (
-            <div className="flex flex-wrap gap-1 text-[10px]">
-              <span className="text-slate-500">Dẫn chứng:</span>
-              {brief.citedTaskIds.map((id) => (
-                <code key={id} className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300">
-                  {id}
-                </code>
-              ))}
-            </div>
-          )}
+
+          {customerMessage && <BriefText part={customerMessage} compact={compact} tone="customer" />}
         </>
       )}
-    </div>
+    </Card>
   );
 }

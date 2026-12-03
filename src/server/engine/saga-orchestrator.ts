@@ -497,8 +497,8 @@ export async function completePlaybook1Phase2(
 
 function buildFakeBillMerchantWarning(txnId: string): string {
   return (
-    `Kính gửi Quý Chủ quán, mã giao dịch ${txnId} trên ảnh chuyển khoản không tồn tại trong Sổ cái MoMo ` +
-    '(NOT_FOUND_IN_LEDGER). Quý Chủ quán vui lòng không giao hàng hoặc xác nhận thanh toán dựa trên ảnh chụp màn hình; ' +
+    `Kính gửi Quý Chủ quán, mã giao dịch ${txnId} trên ảnh chuyển khoản không có trong sổ cái của MoMo. ` +
+    'Quý Chủ quán vui lòng không giao hàng hoặc xác nhận thanh toán dựa trên ảnh chụp màn hình; ' +
     'chỉ xác nhận khi nhận được thông báo biến động số dư chính thức trên ứng dụng MoMo.'
   );
 }

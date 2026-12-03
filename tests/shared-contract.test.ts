@@ -20,6 +20,8 @@ import {
 } from '@shared/mocks/ui-fixtures';
 import { RBAC_PII_POLICY, ROLE_LABELS } from '@shared/types/rbac';
 import type {
+  BriefPart,
+  DecisionBrief,
   EstateObligation,
   EstateObligationCategory,
   EstateObligationStatus,
@@ -309,6 +311,34 @@ describe('UI fixtures', () => {
       const detail = typedRunDetails[ticket.ticket_id];
       if (detail) expect(ticket.latest_run_id).toBe(detail.run.run_id);
     }
+  });
+
+  // Plan 05, task 6: the Decision Brief gains two optional parts, each written on its own request and each with its own AI mode.
+  it('the PB3 mock brief carries an explanation and a reassurance; the explanation is PB3 only, the customer message PB1 and PB3', () => {
+    const briefOf = (ticketId: string) => typedTickets.find((t) => t.ticket_id === ticketId)?.decision_brief_json;
+    const pb3 = briefOf('TKT-PB3-002');
+    for (const part of [pb3?.explanation, pb3?.reassurance]) {
+      expect(part?.text.trim().length ?? 0).toBeGreaterThan(40);
+      expect(['bedrock', 'gemini', 'fallback']).toContain(part?.aiMode);
+    }
+    expect(pb3?.reassurance?.text).toContain('OTP');
+    expect(briefOf('TKT-PB1-001')?.explanation).toBeUndefined();
+    expect(briefOf('TKT-PB1-001')?.reassurance).toBeDefined();
+    expect(briefOf('TKT-PB2-003')?.explanation).toBeUndefined();
+    expect(briefOf('TKT-PB2-003')?.reassurance).toBeUndefined();
+  });
+
+  it('BriefPart takes only a known AI mode, and both parts are optional on DecisionBrief', () => {
+    const part: BriefPart = { text: 'Lời giải thích.', aiMode: 'gemini' };
+    // @ts-expect-error 'chatgpt' is not an AiMode
+    const bad: BriefPart = { text: 'x', aiMode: 'chatgpt' };
+    const minimal: DecisionBrief = { summary: 's', keyFindings: [], recommendedAction: 'r', citedTaskIds: [], aiMode: 'fallback' };
+    const full: DecisionBrief = { ...minimal, explanation: part, reassurance: { ...part, aiMode: 'bedrock' } };
+    expect(bad.aiMode).toBe('chatgpt');
+    expect(minimal.explanation).toBeUndefined();
+    expect(minimal.reassurance).toBeUndefined();
+    expect(full.explanation?.aiMode).toBe('gemini');
+    expect(full.reassurance?.aiMode).toBe('bedrock');
   });
 
   it('the PB4 run detail fixture has estateAdvisory, visionResults, outbox and childRuns', () => {

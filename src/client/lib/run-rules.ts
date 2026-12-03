@@ -2,16 +2,22 @@ import type {
   ActorRole,
   Approval,
   ApproveRunRequest,
+  ChildRunSummary,
   EstateObligationCategory,
   EstateOutboxKind,
   OcrMode,
   PlaybookType,
   RunDetailResponse,
-  RunStatus,
   VisionResult,
   VisionTarget,
 } from '@shared/types';
+import { ESTATE_PHASE2_TRIGGER } from '@shared/types';
 import { can, PERMISSION_MATRIX, type PermissionAction } from '@shared/permissions';
+// Relative on purpose: this module is loaded by the unit tests (tsconfig.server.json has no `@client/*` path).
+import { PLAYBOOK_NAMES } from './copy/terms';
+
+// The words of a run status live with the other status labels (lib/copy/status-labels.ts).
+export { RUN_STATUS_LABELS } from './copy/status-labels';
 
 /**
  * Client mirror of the server decision routing (`approval-service.ts` approveActionFor / planDecision)
@@ -25,11 +31,25 @@ export function approvalIdempotencyKey(runId: string, decision: ApprovalDecision
   return `approve:${runId}:${decision}`;
 }
 
-/** Same rule as the server: Phase 2 iff the run has a CONFIRMED notarized agreement (PB4_NOTARIZED). */
+/**
+ * Same rule as the server: a PB4 run is on its second (payout) step when it is the run opened for that step
+ * (`trigger_source = ESTATE_PHASE2`), or when it has a CONFIRMED notarized agreement (PB4_NOTARIZED).
+ */
 export function isEstatePhase2(detail: RunDetailResponse): boolean {
+  if (detail.run.playbook_type !== 'PLAYBOOK_4_ESTATE') return false;
   return (
-    detail.run.playbook_type === 'PLAYBOOK_4_ESTATE' &&
+    detail.run.trigger_source === ESTATE_PHASE2_TRIGGER ||
     (detail.visionResults ?? []).some((v) => v.target === 'PB4_NOTARIZED' && v.status === 'CONFIRMED')
+  );
+}
+
+/** The run opened for the payout step of this estate run (set on the run that finished the first step), or null. */
+export function estatePhase2Child(detail: RunDetailResponse): ChildRunSummary | null {
+  if (detail.run.playbook_type !== 'PLAYBOOK_4_ESTATE') return null;
+  return (
+    (detail.childRuns ?? []).find(
+      (c) => c.playbook_type === 'PLAYBOOK_4_ESTATE' && c.trigger_source === ESTATE_PHASE2_TRIGGER,
+    ) ?? null
   );
 }
 
@@ -111,12 +131,8 @@ export function visionResultsFor(detail: RunDetailResponse, target: VisionTarget
 // Vietnamese labels
 // -----------------------------------------------------------------------------
 
-export const PLAYBOOK_LABELS: Readonly<Record<PlaybookType, string>> = {
-  PLAYBOOK_1_CONSOLIDATION: 'Playbook 1 · Hợp nhất ví',
-  PLAYBOOK_2_RECONCILE: 'Playbook 2 · Tra soát Bill / Sổ cái 3 bên',
-  PLAYBOOK_3_SCAM_FREEZE: 'Playbook 3 · Truy vết & phong tỏa khẩn cấp',
-  PLAYBOOK_4_ESTATE: 'Playbook 4 · Thừa kế Tài sản Ví',
-};
+/** What each workflow is called on screen: the same names as the Home tiles (lib/copy/terms.ts). */
+export const PLAYBOOK_LABELS: Readonly<Record<PlaybookType, string>> = PLAYBOOK_NAMES;
 
 export const DECISION_LABELS: Readonly<Record<ApprovalDecision, string>> = {
   APPROVED: 'Ký duyệt',
@@ -125,27 +141,16 @@ export const DECISION_LABELS: Readonly<Record<ApprovalDecision, string>> = {
   SUBMIT_TO_HQ_LEGAL: 'Trình Hội sở',
 };
 
-export const RUN_STATUS_LABELS: Readonly<Record<RunStatus, string>> = {
-  INVESTIGATING: 'Đang điều tra',
-  WAITING_HUMAN: 'Chờ nhân viên duyệt',
-  EXECUTING_SAGA: 'Đang chạy Saga',
-  WAITING_CUSTOMER: 'Chờ khách hàng',
-  COMPLETED: 'Hoàn tất',
-  BLOCKED_POLICY: 'Bị chặn bởi Policy',
-  ROLLED_BACK: 'Đã hoàn nguyên',
-  ESCALATED_SCAM: 'Đã chuyển cấp PB3',
-};
-
 export const VISION_TARGET_LABELS: Readonly<Record<VisionTarget, string>> = {
-  PB2_BILL: 'Ảnh Bill chuyển khoản',
+  PB2_BILL: 'Ảnh bill chuyển khoản',
   PB4_DEATH_CERT: 'Giấy chứng tử',
   PB4_NOTARIZED: 'Văn bản công chứng phân chia di sản',
 };
 
 export const OCR_MODE_LABELS: Readonly<Record<OcrMode, string>> = {
-  SAMPLE_CANNED: 'Ảnh mẫu',
+  SAMPLE_CANNED: 'Ảnh mẫu, kết quả có sẵn',
   MODEL: 'AI đọc ảnh',
-  MANUAL_ENTRY: 'OCR không khả dụng — nhập tay',
+  MANUAL_ENTRY: 'Không đọc tự động được, nhập tay',
 };
 
 export const OBLIGATION_CATEGORY_LABELS: Readonly<Record<EstateObligationCategory, string>> = {
@@ -155,8 +160,9 @@ export const OBLIGATION_CATEGORY_LABELS: Readonly<Record<EstateObligationCategor
   PENDING_DISPUTE_FEE: 'Giao dịch treo & phí tranh chấp',
 };
 
+/** The documents sent to the family of the person who passed away ("Văn bản gửi gia đình"). */
 export const OUTBOX_KIND_LABELS: Readonly<Record<EstateOutboxKind, string>> = {
   BALANCE_CONFIRMATION: 'Giấy xác nhận số dư tài sản ví',
   FAMILY_NOTICE: 'Thông báo gia đình',
-  SETTLEMENT_NOTICE: 'Thông báo tất toán di sản',
+  SETTLEMENT_NOTICE: 'Thông báo chi trả thừa kế',
 };
