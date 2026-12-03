@@ -30,7 +30,7 @@ export function Card({ as: Tag = 'div', padding = 'md', surface = 'surface', cla
   return (
     <Tag
       className={cx(
-        'rounded-card border border-line shadow-card',
+        'rounded-card border border-momo-pink-minus1/85 shadow-card ring-1 ring-momo-pink-minus2/80',
         CARD_SURFACE_CLASS[surface],
         CARD_PADDING_CLASS[padding],
         className,
