@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RunDetailResponse, VisionOcrFields, VisionResult, VisionSampleId, VisionTarget } from '@shared/types';
 import { samplesForTarget } from '@shared/vision-samples';
-import { Loader2, ScanText, Send, Trash2 } from 'lucide-react';
+import { Loader2, ScanText, Send, Trash2, ZoomIn } from 'lucide-react';
 import { useWorkspace } from '@client/context/workspace-context';
 import { ErrorNotice } from '@client/components/common/ErrorNotice';
+import { StepGrid, StepPane } from '@client/components/layout/StepLayout';
 import { Button, Card, InteractiveCard } from '@client/components/ui';
 import { Lightbox } from '@client/components/common/Lightbox';
 import { isTransportError, notifyApiError, toApiError, type ApiError } from '@client/lib/api-error';
@@ -15,7 +16,7 @@ import { ImageDropzone } from './ImageDropzone';
 import { OcrConfirmForm } from './OcrConfirmForm';
 import { SampleThumb } from './SampleThumb';
 import { VisionHistoryList } from './VisionHistoryList';
-import { VisionResultCard } from './VisionResultCard';
+import { sampleLabel, samplePath, VisionResultCard } from './VisionResultCard';
 
 type Busy = { kind: 'sample'; sampleId: VisionSampleId } | { kind: 'upload' } | { kind: 'confirm' } | null;
 
@@ -24,6 +25,8 @@ interface VisionOcrPanelProps {
   target: VisionTarget;
   title: string;
   description?: string;
+  layout?: 'card' | 'split';
+  extraRight?: ReactNode;
 }
 
 /** The run's copy wins unless the local one (just returned by analyze/confirm) is further along. */
@@ -40,7 +43,7 @@ function fresher(server: VisionResult | undefined, local: VisionResult | null): 
  * the result is shown with its ocrMode, and a human confirms (or corrects) the fields before
  * anything reaches FinQL or the policy engine.
  */
-export function VisionOcrPanel({ detail, target, title, description }: VisionOcrPanelProps) {
+export function VisionOcrPanel({ detail, target, title, description, layout = 'card', extraRight }: VisionOcrPanelProps) {
   const { actorRole, analyzeVision, confirmVision } = useWorkspace();
   const runId = detail.run.run_id;
   const samples = samplesForTarget(target);
@@ -168,7 +171,7 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
       pushToast({
         tone: 'success',
         title: 'Đã xác nhận dữ liệu OCR',
-        message: `${VISION_TARGET_LABELS[target]} đã được ghi nhận; FinQL / Policy sẽ dùng dữ liệu vừa xác nhận.`,
+        message: `${VISION_TARGET_LABELS[target]} đã được ghi nhận để dùng cho bước đối chiếu tiếp theo.`,
       });
     } catch (err) {
       handleError(err, 'Không xác nhận được dữ liệu OCR');
@@ -181,44 +184,47 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
     ? `${selected.taskId}|${actorRole}|${JSON.stringify(selected.confirmedFields ?? selected.fields)}`
     : 'none';
 
-  return (
-    <Card className="space-y-4 text-sm">
-      <div className="space-y-0.5">
-        <div className="type-card-label flex flex-wrap items-center gap-2 text-ink">
-          <ScanText className="h-4 w-4 text-momo-pink-plus2" />
-          {title}
-          <code className="font-mono text-[11px] font-normal text-ink-muted">{target}</code>
-        </div>
-        {description && <p className="type-caption text-ink-muted">{description}</p>}
+  const headerBlock = (
+    <div className="space-y-0.5">
+      <div className="type-card-label flex flex-wrap items-center gap-2 text-ink">
+        <ScanText className="h-4 w-4 text-momo-pink-plus2" />
+        {title}
       </div>
+      {description && <p className="type-caption text-ink-muted">{description}</p>}
+    </div>
+  );
 
-      <div className="space-y-2">
-        <div className="type-caption font-medium text-ink-secondary">Ảnh mẫu 1-click (gọi OCR thật trên máy chủ)</div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {samples.map((sample) => {
-            const loading = busy?.kind === 'sample' && busy.sampleId === sample.id;
-            return (
-              <InteractiveCard
-                key={sample.id}
-                padding="sm"
-                disabled={busy !== null || lock !== null}
-                title={lock ?? undefined}
-                onClick={() => void analyzeSample(sample.id)}
-              >
-                <span className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
-                  {loading ? (
-                    <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2.5 text-momo-pink-plus2" />
-                  ) : (
-                    <SampleThumb src={sample.publicPath} alt={sample.label} />
-                  )}
-                  {sample.label}
-                </span>
-              </InteractiveCard>
-            );
-          })}
-        </div>
+  const samplesBlock = (
+    <div className="space-y-2">
+      <div className="type-caption font-medium text-ink-secondary">Ảnh mẫu 1 chạm</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {samples.map((sample) => {
+          const loading = busy?.kind === 'sample' && busy.sampleId === sample.id;
+          return (
+            <InteractiveCard
+              key={sample.id}
+              padding="sm"
+              disabled={busy !== null || lock !== null}
+              title={lock ?? undefined}
+              onClick={() => void analyzeSample(sample.id)}
+            >
+              <span className="flex items-center gap-2.5 text-[13px] font-medium text-ink">
+                {loading ? (
+                  <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2.5 text-momo-pink-plus2" />
+                ) : (
+                  <SampleThumb src={sample.publicPath} alt={sample.label} />
+                )}
+                {sample.label}
+              </span>
+            </InteractiveCard>
+          );
+        })}
       </div>
+    </div>
+  );
 
+  const uploadBlock = (
+    <>
       <ImageDropzone disabled={busy !== null || lock !== null} preparing={preparing} onFile={(file) => void handleFile(file)} />
       {prepError && (
         <div
@@ -254,7 +260,7 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
                 busy?.kind === 'upload' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />
               }
             >
-              {busy?.kind === 'upload' ? 'Đang đọc ảnh…' : 'Gửi ảnh để OCR'}
+              {busy?.kind === 'upload' ? 'Đang đọc ảnh…' : 'Quét OCR'}
             </Button>
             <Button
               variant="outline"
@@ -271,40 +277,93 @@ export function VisionOcrPanel({ detail, target, title, description }: VisionOcr
 
       {(busy?.kind === 'sample' || busy?.kind === 'upload') && (
         <div role="status" className="type-caption animate-pulse text-momo-pink-plus2">
-          Đang đọc ảnh trên máy chủ… (AI có tối đa 15 giây, quá hạn sẽ tự chuyển chế độ dự phòng)
+          Đang đọc ảnh… (tối đa 15 giây, quá hạn sẽ tự chuyển chế độ dự phòng)
         </div>
       )}
       {lock && <div className="type-caption text-warning-text">🔒 {lock}</div>}
       {error && <ErrorNotice error={error} />}
+    </>
+  );
 
-      {selected && (
-        <>
-          <VisionResultCard
-            result={selected}
-            uploadPreviewUrl={uploadImages[selected.taskId] ?? null}
-            onOpenImage={(src, caption) => setLightbox({ src, caption })}
-          />
-          {selected.status === 'PENDING_CONFIRMATION' ? (
-            <OcrConfirmForm
-              key={formKey}
-              result={selected}
-              ticketSubjectRef={detail.ticket.subject_ref_id}
-              lock={lock}
-              submitting={busy?.kind === 'confirm'}
-              onConfirm={(fields) => void handleConfirm(fields)}
-            />
-          ) : (
-            // The server refuses to overwrite a confirmation (409 ERR_VISION_ALREADY_CONFIRMED).
-            <div className="rounded-[10px] border border-success-border bg-success-bg px-3 py-2 text-xs text-success-text">
-              Dữ liệu này đã được xác nhận và đang được FinQL / Policy sử dụng. Muốn sửa, hãy đọc lại ảnh (ảnh mẫu hoặc
-              tải lên) để tạo một lần xác nhận mới — lần xác nhận mới nhất sẽ được dùng.
-            </div>
-          )}
-        </>
+  const resultBlock = selected ? (
+    <>
+      <VisionResultCard
+        result={selected}
+        uploadPreviewUrl={uploadImages[selected.taskId] ?? null}
+        onOpenImage={(src, caption) => setLightbox({ src, caption })}
+      />
+      {selected.status === 'PENDING_CONFIRMATION' ? (
+        <OcrConfirmForm
+          key={formKey}
+          result={selected}
+          ticketSubjectRef={detail.ticket.subject_ref_id}
+          lock={lock}
+          submitting={busy?.kind === 'confirm'}
+          onConfirm={(fields) => void handleConfirm(fields)}
+        />
+      ) : (
+        <div className="rounded-[10px] border border-success-border bg-success-bg px-3 py-2 text-xs text-success-text">
+          Dữ liệu này đã được xác nhận cho bước tiếp theo. Muốn sửa, hãy đọc lại ảnh mới để tạo một lần xác nhận mới.
+        </div>
       )}
+    </>
+  ) : null;
 
+  if (layout === 'split') {
+    const activePreviewSrc = pendingUpload?.previewUrl ?? (selected ? (samplePath(selected.sampleId) ?? uploadImages[selected.taskId] ?? null) : null);
+    const activePreviewCaption = pendingUpload
+      ? 'Ảnh tải lên chờ quét'
+      : selected
+        ? (sampleLabel(selected.sampleId) ?? `Ảnh tải lên · ${formatBytes(selected.imageBytes)}`)
+        : '';
+
+    return (
+      <>
+        <StepGrid cols="6:4">
+          <StepPane>
+            <Card className="space-y-3 text-sm">
+              {headerBlock}
+              {activePreviewSrc && (
+                <button
+                  type="button"
+                  onClick={() => setLightbox({ src: activePreviewSrc, caption: activePreviewCaption })}
+                  className="group relative flex h-44 w-full items-center justify-center overflow-hidden rounded-tile border border-line bg-subtle"
+                  aria-label="Phóng to ảnh chứng từ"
+                >
+                  <img src={activePreviewSrc} alt={activePreviewCaption} className="h-full w-full object-contain" />
+                  <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full border border-line bg-surface/90 px-2.5 py-1 text-[11px] font-medium text-ink shadow-xs">
+                    <ZoomIn className="h-3.5 w-3.5 text-momo-pink-plus2" />
+                    Phóng to
+                  </span>
+                </button>
+              )}
+              {samplesBlock}
+              {uploadBlock}
+            </Card>
+          </StepPane>
+
+          <StepPane className="space-y-3 pb-12">
+            {resultBlock ?? (
+              <Card className="text-xs text-ink-muted">
+                Chọn ảnh mẫu hoặc tải ảnh lên ở bên trái để đọc mã giao dịch và số tiền trước khi xác nhận.
+              </Card>
+            )}
+            <VisionHistoryList results={merged} selectedTaskId={selected?.taskId ?? null} onSelect={setSelectedTaskId} />
+            {extraRight}
+          </StepPane>
+        </StepGrid>
+        {lightbox && <Lightbox src={lightbox.src} alt={lightbox.caption} onClose={() => setLightbox(null)} />}
+      </>
+    );
+  }
+
+  return (
+    <Card className="space-y-4 text-sm">
+      {headerBlock}
+      {samplesBlock}
+      {uploadBlock}
+      {resultBlock}
       <VisionHistoryList results={merged} selectedTaskId={selected?.taskId ?? null} onSelect={setSelectedTaskId} />
-
       {lightbox && <Lightbox src={lightbox.src} alt={lightbox.caption} onClose={() => setLightbox(null)} />}
     </Card>
   );

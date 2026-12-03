@@ -44,7 +44,7 @@ export function OcrConfirmForm({ result, ticketSubjectRef, lock, submitting, onC
   const [showErrors, setShowErrors] = useState(false);
   const check = checkDraft(draft, ticketSubjectRef, result.fields);
   const hasErrors = Object.keys(check.errors).length > 0;
-  const errorFor = (key: string): string | undefined => (showErrors || check.errors[key]?.includes('Mask-on-Read') ? check.errors[key] : undefined);
+  const errorFor = (key: string): string | undefined => (showErrors || check.errors[key]?.includes('bị che') ? check.errors[key] : undefined);
   const disabled = submitting || lock !== null;
 
   const handleSubmit = (event: FormEvent) => {
@@ -67,9 +67,9 @@ export function OcrConfirmForm({ result, ticketSubjectRef, lock, submitting, onC
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[13px] font-semibold text-info-text">
           <ShieldCheck className="h-3.5 w-3.5" />
-          Nhân viên kiểm tra, sửa nếu cần &amp; xác nhận dữ liệu OCR
+          Kiểm tra, sửa nếu cần &amp; xác nhận dữ liệu OCR
         </div>
-        <span className="text-[11px] text-ink-muted">Chỉ dữ liệu đã xác nhận mới vào FinQL / Policy</span>
+        <span className="text-[11px] text-ink-muted">Dữ liệu đã xác nhận dùng cho bước đối chiếu</span>
       </div>
 
       {result.requiresManualEntry && (
@@ -91,7 +91,7 @@ export function OcrConfirmForm({ result, ticketSubjectRef, lock, submitting, onC
         <div className="flex items-start gap-1.5 rounded-[10px] border border-momo-pink-minus1 bg-momo-pink-minus2 px-3 py-2 text-xs text-momo-pink-plus2">
           <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-momo-pink-plus2" />
           <span>
-            {check.keptMaskedCount} số CCCD đang được che theo vai trò Tier 1 (Need-to-Know). Giữ nguyên để máy chủ dùng đúng số
+            {check.keptMaskedCount} số CCCD đang được che theo phân quyền tuyến dưới. Giữ nguyên để hệ thống dùng đúng số
             đã đọc từ ảnh; nếu cần sửa, nhập lại đầy đủ 9 hoặc 12 chữ số.
           </span>
         </div>
@@ -99,7 +99,7 @@ export function OcrConfirmForm({ result, ticketSubjectRef, lock, submitting, onC
 
       {draft.target === 'PB2_BILL' && (
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label="Mã giao dịch trên bill" error={errorFor('txnId')} hint="Định dạng TXN-…, dùng để đối soát Sổ cái 3 bên">
+          <Field label="Mã giao dịch trên bill" error={errorFor('txnId')} hint="Định dạng TXN-…, dùng để đối chiếu sổ cái 3 bên">
             <input
               value={draft.txnId}
               disabled={disabled}
@@ -139,7 +139,7 @@ export function OcrConfirmForm({ result, ticketSubjectRef, lock, submitting, onC
               className={`${inputClass(errorFor('subjectRef'))} font-mono`}
             />
           </Field>
-          <Field label="Ngày mất (YYYY-MM-DD)" error={errorFor('deathDate')} hint="Là EFFECTIVE_DATE của AUDIT ESTATE_CLAIM">
+          <Field label="Ngày mất (YYYY-MM-DD)" error={errorFor('deathDate')} hint="Là ngày hiệu lực để kiểm kê tài sản">
             <input
               type="date"
               value={draft.deathDate}

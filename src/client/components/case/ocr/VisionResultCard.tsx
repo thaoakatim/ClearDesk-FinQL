@@ -120,12 +120,12 @@ export function VisionResultCard({ result, uploadPreviewUrl, onOpenImage }: Visi
           </button>
         ) : (
           <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-line-strong p-1 text-center text-[10px] text-ink-muted">
-            Máy chủ không lưu ảnh (chỉ SHA-256)
+            Máy chủ chỉ lưu mã kiểm chứng
           </div>
         )}
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="type-caption text-ink-muted">
-            {label} · {formatDateTime(result.createdAt)} · <span className="font-mono">{result.taskId}</span>
+            {label} · {formatDateTime(result.createdAt)}
           </div>
           <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">OCR đọc được</div>
           <FieldRows fields={result.fields} />
@@ -143,7 +143,7 @@ export function VisionResultCard({ result, uploadPreviewUrl, onOpenImage }: Visi
       {score !== null && (
         <div className={`type-caption ${score >= 70 ? 'text-danger-text' : 'text-ink-secondary'}`}>
           Điểm bất thường hình ảnh: <span className="font-mono font-semibold tabular-nums">{score}/100</span>
-          <span className="text-ink-muted"> — tín hiệu phụ; kết luận Fake Bill luôn dựa trên Sổ cái.</span>
+          <span className="text-ink-muted"> — tín hiệu tham khảo; kết luận giao dịch giả mạo luôn dựa trên sổ cái.</span>
         </div>
       )}
       {result.notes && <div className="type-caption italic text-ink-muted">Ghi chú OCR: {result.notes}</div>}
@@ -160,24 +160,18 @@ export function VisionResultCard({ result, uploadPreviewUrl, onOpenImage }: Visi
       )}
       {result.amountMismatch === true && (
         <div className="rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
-          <span className="font-mono">AMOUNT_MISMATCH</span>: số tiền trên bill khác số tiền ghi trên Sổ cái.
+          Số tiền trên bill khác số tiền ghi trên sổ cái.
         </div>
       )}
 
-      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-muted">
-        {result.confirmedBy && (
+      {result.confirmedBy && (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-muted">
           <span>
             Xác nhận bởi <span className="text-ink-secondary">{personaDisplayName(result.confirmedBy)}</span> lúc{' '}
             {formatDateTime(result.confirmedAt)}
           </span>
-        )}
-        {result.followUpTaskId && (
-          <span>
-            Task tiếp theo: <span className="font-mono text-ink-secondary">{result.followUpTaskId}</span>
-          </span>
-        )}
-        <span className="font-mono">sha256 {result.imageSha256.slice(0, 12)}…</span>
-      </div>
+        </div>
+      )}
     </Card>
   );
 }

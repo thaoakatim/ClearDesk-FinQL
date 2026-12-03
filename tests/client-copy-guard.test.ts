@@ -79,6 +79,10 @@ const SCAN_TARGETS: readonly string[] = [
   'src/client/components/case/playbooks/match-score.ts',
   'src/client/components/wizard/steps/pb1',
   'src/client/components/handoff',
+  // Task 9: PB2 (all 3 steps), ReconcileFakeBillView, and shared OCR components.
+  'src/client/components/wizard/steps/pb2',
+  'src/client/components/case/ocr',
+  'src/client/components/case/playbooks/ReconcileFakeBillView.tsx',
 ];
 
 interface FileExemption {

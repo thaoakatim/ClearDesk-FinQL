@@ -1,7 +1,7 @@
 # Danh sách task: làm lại giao diện nhân viên (một màn hình, ngôn ngữ dễ hiểu, sơ đồ truy vết)
 
 > Nguồn đặc tả đầy đủ và nhật ký chi tiết từng task: `.kiro/specs/05-ops-ui-overhaul/plan.md`.
-> File này là bản theo dõi tiến độ cho người đọc. Cập nhật lần cuối: hoàn thành Giờ 1 (Task 17 đến 20: màn hình Tasks & Audit log 3 chế độ, dọn ngăn cũ, Trang chủ 3:7 với "Ticket gần đây" và bỏ chuông).
+> File này là bản theo dõi tiến độ cho người đọc. Cập nhật lần cuối: hoàn thành Giờ 2 (Task 7 đến 9: PB1 4 màn 6:4 + hoàn nguyên + khách xác thực, PB2 3 màn 6:4 + OCR & đối chiếu 3 bên).
 
 **Ký hiệu:** `[x]` xong và đã kiểm tra · `[~]` đang dở · `[ ]` chưa làm
 
@@ -9,14 +9,14 @@
 
 | Chỉ số                       | Giá trị                                                                                                                                                                                                                |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Task xong                    | 11 / 21 (Task 1 đến 6, 17 đến 21)                                                                                                                                                                               |
+| Task xong                    | 14 / 21 (Task 1 đến 9, 17 đến 21)                                                                                                                                                                                      |
 | Task đang dở                 | 0                                                                                                                                                                                                                      |
-| Task chưa làm                | 10 (Task 7 đến 16)                                                                                                                                                                                                     |
+| Task chưa làm                | 7 (Task 10 đến 16)                                                                                                                                                                                                     |
 | `npm run typecheck`          | Xanh                                                                                                                                                                                                                   |
 | `npm run lint`               | Xanh                                                                                                                                                                                                                   |
-| `npx vitest run`             | Đang chạy lại toàn bộ bộ test sau Giờ 1                                                                                                                                                                                |
+| `npx vitest run`             | Chạy lại toàn bộ sau Giờ 2                                                                                                                                                                                             |
 | `npm run build`              | Xanh ở cấp dự án                                                                                                                                                                                                       |
-| Đo bố cục bằng Edge headless | Trang chủ 3:7 và toàn bộ màn `Tasks & Audit log` (3 chế độ + Tasks + Audit log) đều `fits` ở `1366×650`, `1920×950`, `1024×640` (`switchOffset=0px`, `leftRatioPct=30`); `390×844` không tràn ngang, không lỗi console |
+| Đo bố cục bằng Edge headless | Trang chủ 3:7, `Tasks & Audit log`, PB1 (4 màn) và PB2 (3 màn) đều `fits` ở `1366×650`, `1920×950`, `1024×640`; `390×844` không tràn ngang, không lỗi console                                                        |
 
 Phạm vi đã bàn giao: Trang chủ một màn hình 3:7 (`Ticket gần đây` bên trái + lưới 4×2 bên phải, bỏ chuông), màn hình `Tasks & Audit log` toàn màn hình với cột tab dọc và công tắc 3 chế độ ở giữa (**Sơ đồ**, **Tra cứu**, **Cách đọc và diễn biến**), khung quy trình rộng kèm hộp Tóm tắt ticket, nhãn tiếng Việt thường cho trạng thái, bước thực hiện và Audit log, hai tab Trợ lý và Tôi, văn bản do server sinh.
 
@@ -85,7 +85,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
 
 ## 4. Task chưa làm
 
-- [ ] **Task 7: PB1 màn 1 và 2** (Cỡ L). Làm lại hai màn đầu của quy trình "Hợp nhất ví".
+- [x] **Task 7: PB1 màn 1 và 2** (Cỡ L). Làm lại hai màn đầu của quy trình "Hợp nhất ví".
   - **Mục tiêu:** màn 1 chia 6:4 với nhiều thông tin khách hơn; màn 2 vừa một màn hình, khuyến nghị dễ hiểu, không lặp tóm tắt, có hướng dẫn chi tiết cho khách. Từ `desk` (≥1024px rộng, ≥560px cao) mỗi màn không làm trang cuộn (thân cao khoảng 513px ở 1366×650 và 813px ở 1920×950); ô nào dài thì cuộn trong ô.
   - **Cách làm, màn 1 (`wizard/steps/pb1/CaseSummaryStep.tsx`, `StepGrid cols="6:4"`):**
     - Bỏ `RunHeaderCard` khỏi màn (chiếm chỗ và lặp tóm tắt; tiêu đề ticket đã có ở hộp "Tóm tắt ticket").
@@ -102,7 +102,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `wizard/steps/pb1/CaseSummaryStep.tsx`, `PolicyApprovalStep.tsx`, `pb1-rules.ts`, `StepNotice.tsx`, `RejectConfirmModal.tsx`; mới `pb1/pb1-summary.ts` (thuần: `buildMatchVerdict`, `buildCheckItems`, `buildCustomerGuidance`, `bankTokenLabel`, `describeDevice`); `case/playbooks/ConsolidationView.tsx` (phần `WalletComparePanel`), `case/PolicyCard.tsx`, `case/DecisionBriefCard.tsx` (chế độ `compact`), `case/ApprovalBar.tsx`.
   - **Test:** sửa `tests/client-pb1-steps.test.ts` cho khớp chữ mới; thêm test thuần cho `buildMatchVerdict`, `buildCheckItems`, `buildCustomerGuidance`, `bankTokenLabel`; mở rộng `tests/client-copy-guard.test.ts` sang các file vừa sửa (phần `HandoffLauncherPanel` để Task 8). Chạy typecheck, lint, vitest.
   - **Demo:** vào "Hợp nhất ví" với `duplicate-clean`, `duplicate-paylater-blocker`, `duplicate-ato-scam`: ở 1366×650 và 1920×950 cả hai màn không làm trang cuộn; màn 1 có độ khớp ở trên, hai ví bên dưới, cột phải có tin nhắn cho khách; màn 2 có khuyến nghị dễ hiểu và hướng dẫn gửi khách chi tiết; xem ảnh chụp bằng bộ đo Edge headless.
-- [ ] **Task 8: PB1 màn 3 và 4** (Cỡ M). Gom hai màn còn lại của "Hợp nhất ví" về một khung nhìn, chữ thuần Việt, Audit log đọc được bởi nhân viên hành chính.
+- [x] **Task 8: PB1 màn 3 và 4** (Cỡ M). Gom hai màn còn lại của "Hợp nhất ví" về một khung nhìn, chữ thuần Việt, Audit log đọc được bởi nhân viên hành chính.
   - **Mục tiêu:** màn 3 (thực hiện và khách xác thực) và màn 4 (kết quả) dùng `StepGrid 6:4`, không làm trang cuộn từ `desk`; không còn chữ kỹ thuật (Pha 2, TTL, Expire Now, Face/NFC GIẢ LẬP DEMO, mã trạng thái thô).
   - **Cách làm, màn 3 (`wizard/steps/pb1/SagaHandoffStep.tsx`, 6:4):**
     - Ô trái: "Tiến độ thực hiện" (`SagaProgressCard`), thông báo trạng thái (chưa chạy, đang chạy tuần tự, chờ khách, hết hạn, hoàn tất, bị từ chối) viết lại bằng lời thường, và khối hoàn nguyên `RollbackCard` bằng lời thường: nguyên nhân (qua `explainFailure` hoặc `explainErrorCode`), đã hoàn lại những gì, việc nên làm, có liên kết sang "Tasks & Audit log".
@@ -115,7 +115,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `pb1/SagaHandoffStep.tsx`, `pb1/FinalResultStep.tsx`, `pb1/pb1-rules.ts`, `case/playbooks/ConsolidationView.tsx` (`HandoffLauncherPanel`), `handoff/*`.
   - **Test:** sửa `tests/client-pb1-steps.test.ts` (cổng bước, tóm tắt hoàn nguyên); mở rộng copy guard sang `wizard/steps/pb1` (toàn thư mục) và `handoff/`; chạy typecheck, lint, vitest.
   - **Demo:** kịch bản `saga-rollback-fault` hiện giải thích hoàn nguyên dễ hiểu ở màn 3; kịch bản gộp ví sạch đi qua bước khách xác thực rồi tới màn kết quả với Audit log bằng câu; cả hai màn không làm trang cuộn ở 1366×650 và 1920×950.
-- [ ] **Task 9: PB2 ba màn** (Cỡ L). Làm lại ba màn của "Tra soát giao dịch": bỏ thuật ngữ, bố cục gọn.
+- [x] **Task 9: PB2 ba màn** (Cỡ L). Làm lại ba màn của "Tra soát giao dịch": bỏ thuật ngữ, bố cục gọn.
   - **Mục tiêu:** mỗi màn dùng `StepGrid 6:4`, không làm trang cuộn từ `desk`; không còn TIMEOUT_68, RETRY_SETTLEMENT, Idempotency-Key, NOT_FOUND_IN_LEDGER trong chữ hiển thị.
   - **Cách làm, màn 1 "Quét ảnh bill (OCR)" (`wizard/steps/pb2/BillVisionStep.tsx`, 6:4):** trái là ảnh (chọn ảnh mẫu, tải lên, phóng to) và nút "Quét OCR"; phải là các ô cần xác nhận (mã giao dịch, số tiền) cùng ghi chú. `case/ocr/*` (`VisionOcrPanel`, `OcrConfirmForm`, `VisionResultCard`, `VisionHistoryList`, `ImageDropzone`, `SampleThumb`): chữ thuần Việt, giữ chữ "OCR", nhãn chế độ đọc (`OCR_MODE_LABELS`) bằng lời thường. Các file này dùng chung với PB4 nên sửa cẩn thận, không đổi hành vi.
   - **Cách làm, màn 2 "Đối chiếu 3 bên và duyệt" (`wizard/steps/pb2/ReconcileApprovalStep.tsx`, 6:4):** trái là ba ô đối chiếu (Ví, Ngân hàng NAPAS, Cửa hàng) với trạng thái bằng lời thường ("Đã trừ tiền ví", "Ngân hàng chưa phản hồi", "Cửa hàng chưa nhận được thông báo") và kết luận lớn ("Giao dịch không có thật" khi không có trong sổ cái); điểm bất thường hình ảnh chỉ là gợi ý phụ (`case/playbooks/ReconcileFakeBillView.tsx`). Phải là kết quả kiểm tra điều kiện, khuyến nghị, thẻ ký duyệt (`ApprovalPanel.tsx`). Không lặp lại tóm tắt.

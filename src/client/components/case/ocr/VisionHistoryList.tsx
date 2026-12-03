@@ -17,7 +17,7 @@ export function VisionHistoryList({ results, selectedTaskId, onSelect }: VisionH
 
   return (
     <div className="space-y-1.5 text-xs">
-      <div className="text-[13px] font-semibold text-ink">Các lần OCR của run ({results.length})</div>
+      <div className="text-[13px] font-semibold text-ink">Các lần đọc OCR trước ({results.length})</div>
       {newestFirst.map((result) => {
         const selected = result.taskId === selectedTaskId;
         return (

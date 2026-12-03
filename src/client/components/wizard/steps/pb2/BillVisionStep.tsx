@@ -1,44 +1,38 @@
 import type { RunDetailResponse } from '@shared/types';
-import { RunHeaderCard } from '@client/components/case/RunHeaderCard';
+import { Info } from 'lucide-react';
 import { BillVisionPanel } from '@client/components/case/playbooks/ReconcileFakeBillView';
-import { Button, Card } from '@client/components/ui';
+import { Card } from '@client/components/ui';
 import { useNavigation } from '@client/navigation/navigation-context';
 import { useWizardAction, useWizardGuard } from '../../wizard-controls';
 import { billOcrState, hasPendingBillOcr, hasReconcileEvidence, OCR_REQUIRED_REASON } from './pb2-logic';
 
-/**
- * PB2 step 1: bill sample or upload, Vision OCR and the human confirmation. The confirm itself happens in
- * the OCR form (it calls the server and queues the RECONCILE TXN follow-up); this step only gates "next".
- */
+/** PB2 step 1 (Đọc bill): 6:4 split with bill preview/upload on left, OCR fields & confirm on right. */
 export function BillVisionStep({ detail }: { detail: RunDetailResponse }) {
   const { goNext } = useNavigation();
-  const ocr = billOcrState(detail);
-  const confirmed = ocr === 'CONFIRMED';
-  // The scenario may have injected the TXN already: then a ledger result exists without any OCR.
-  const canSkip = !confirmed && hasReconcileEvidence(detail);
+  const state = billOcrState(detail);
+  const pending = hasPendingBillOcr(detail);
+  const canSkip = hasReconcileEvidence(detail);
+  const canContinue = (state === 'CONFIRMED' || canSkip) && !pending;
 
-  useWizardGuard(hasPendingBillOcr(detail), 'Kết quả OCR chưa được xác nhận');
+  useWizardGuard(pending, 'Kết quả OCR ảnh bill chưa được xác nhận');
   useWizardAction({
-    label: 'Xác nhận OCR & Tiếp tục',
-    disabled: !confirmed,
-    disabledReason: OCR_REQUIRED_REASON,
+    label: state === 'CONFIRMED' ? 'Tiếp tục' : 'Tiếp tục (dùng kết quả có sẵn)',
     onClick: goNext,
+    disabled: !canContinue,
+    disabledReason: pending ? 'Hãy xác nhận kết quả OCR đang chờ trước' : OCR_REQUIRED_REASON,
   });
 
-  return (
-    <div className="space-y-3">
-      <RunHeaderCard detail={detail} />
-      <BillVisionPanel detail={detail} />
-      {canSkip && (
-        <Card padding="sm" surface="subtle" className="flex flex-wrap items-center justify-between gap-3">
-          <p className="type-caption min-w-0 flex-1 text-ink-secondary">
-            Hồ sơ này đã có kết quả đối soát RECONCILE TXN từ kịch bản, nên bạn có thể đi tiếp mà không cần đọc ảnh Bill.
-          </p>
-          <Button variant="outline" size="md" onClick={goNext}>
-            Bỏ qua OCR & Tiếp tục
-          </Button>
-        </Card>
-      )}
-    </div>
-  );
+  const skipNotice = canSkip ? (
+    <Card padding="sm" className="border-info-border bg-info-bg text-xs text-info-text">
+      <div className="flex items-start gap-2">
+        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <p>
+          Hồ sơ này đã có sẵn kết quả đối chiếu trên sổ cái. Có thể bấm Tiếp tục ngay hoặc quét lại ảnh bill để kiểm
+          tra thêm.
+        </p>
+      </div>
+    </Card>
+  ) : undefined;
+
+  return <BillVisionPanel detail={detail} layout="split" extraRight={skipNotice} />;
 }

@@ -1,106 +1,83 @@
 import { useRef, useState } from 'react';
 import type { RunDetailResponse } from '@shared/types';
-import { buildOptions, pickPrimaryOption, type DecisionOption } from '@client/components/case/ApprovalBar';
-import { DecisionBriefCard } from '@client/components/case/DecisionBriefCard';
+import { StepGrid, StepPane } from '@client/components/layout/StepLayout';
+import { buildOptions } from '@client/components/case/ApprovalBar';
 import { PolicyCard } from '@client/components/case/PolicyCard';
 import { ReconcileMatrixPanel } from '@client/components/case/playbooks/ReconcileFakeBillView';
 import { useWorkspace } from '@client/context/workspace-context';
 import { isTransportError, notifyApiError, toApiError, type ApiError } from '@client/lib/api-error';
-import type { ApprovalDecision } from '@client/lib/run-rules';
 import { useNavigation } from '@client/navigation/navigation-context';
-import { useWizardAction, useWizardGuard } from '../../wizard-controls';
-import { ApprovalPanel, type DecisionResult } from './ApprovalPanel';
-import { latestReconcile, reconcileCaseOf, resolveApprovalAction } from './pb2-logic';
+import { useWizardAction } from '../../wizard-controls';
+import { ApprovalPanel } from './ApprovalPanel';
 import { RejectConfirmModal } from './RejectConfirmModal';
+import { latestReconcile, reconcileCaseOf, resolveApprovalAction } from './pb2-logic';
 
-/**
- * PB2 step 2: 3-way matrix, policy, AI decision brief and the approval. The primary button of the action bar
- * signs `APPROVED` (permission `APPROVE_PB2`, same `can()` as the server) and moves on to the Saga step;
- * `Từ chối` is a secondary button with a confirmation modal.
- */
+/** PB2 step 2 (Đối chiếu & Ký duyệt): 6:4 split with 3-way matrix on left, policy + approval on right. */
 export function ReconcileApprovalStep({ detail }: { detail: RunDetailResponse }) {
-  const { goNext } = useNavigation();
   const { actorRole, submitDecision } = useWorkspace();
-  const [sending, setSending] = useState<ApprovalDecision | null>(null);
+  const { goNext } = useNavigation();
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [result, setResult] = useState<DecisionResult | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
-  // Synchronous guard: two clicks in the same frame must not send two decisions.
-  const inFlightRef = useRef(false);
+  const busyRef = useRef(false);
 
-  const runId = detail.run.run_id;
+  const recon = latestReconcile(detail);
+  const kase = reconcileCaseOf(recon, detail.policyEvaluation);
   const options = buildOptions(detail, actorRole);
-  const primary = pickPrimaryOption(options);
-  const caseKind = reconcileCaseOf(latestReconcile(detail), detail.policyEvaluation);
-  const action = resolveApprovalAction(detail, options, caseKind);
-  const rejectOption = options.find((o) => o.decision === 'REJECTED') ?? null;
+  const action = resolveApprovalAction(detail, options, kase);
 
-  useWizardGuard(sending !== null, 'Quyết định đang được gửi lên máy chủ');
-
-  /** Returns true when the server recorded the decision. */
-  const decide = async (option: DecisionOption): Promise<boolean> => {
-    if (inFlightRef.current || option.lock || option.done || detail.run.status !== 'WAITING_HUMAN') return false;
-    inFlightRef.current = true;
-    setSending(option.decision);
+  const sendDecision = async (decision: 'APPROVED' | 'REJECTED') => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(decision === 'APPROVED' ? 'approve' : 'reject');
     setError(null);
-    setResult(null);
     try {
-      const response = await submitDecision(runId, option.decision);
-      setResult({ decision: option.decision, response });
-      return true;
+      await submitDecision(detail.run.run_id, decision);
+      setRejectOpen(false);
+      goNext();
     } catch (err) {
       const apiErr = toApiError(err);
       setError(apiErr);
-      if (isTransportError(apiErr)) notifyApiError(apiErr, `Không gửi được quyết định "${option.label}"`);
-      return false;
+      if (isTransportError(apiErr)) notifyApiError(apiErr, 'Không gửi được quyết định đối soát');
     } finally {
-      inFlightRef.current = false;
-      setSending(null);
+      busyRef.current = false;
+      setBusy(null);
     }
   };
 
   useWizardAction({
     label: action.label,
-    disabled: action.disabled,
+    onClick: action.mode === 'CONTINUE' ? goNext : () => void sendDecision('APPROVED'),
+    loading: busy === 'approve',
+    disabled: action.disabled || busy !== null,
     disabledReason: action.disabledReason,
-    loading: sending !== null,
-    onClick: async () => {
-      if (action.mode === 'CONTINUE') {
-        goNext();
-        return;
-      }
-      if (action.mode !== 'APPROVE' || !action.option) return;
-      if (await decide(action.option)) goNext();
-    },
   });
 
-  const confirmReject = async () => {
-    if (!rejectOption) return;
-    setRejectOpen(false);
-    await decide(rejectOption);
-  };
-
   return (
-    <div className="space-y-3">
-      <ReconcileMatrixPanel detail={detail} />
-      {detail.policyEvaluation && <PolicyCard policy={detail.policyEvaluation} />}
-      <DecisionBriefCard ticket={detail.ticket} />
-      <ApprovalPanel
-        detail={detail}
-        caseKind={caseKind}
-        options={options}
-        primary={primary}
-        sending={sending}
-        result={result}
-        error={error}
-        onReject={() => setRejectOpen(true)}
-      />
+    <>
+      <StepGrid cols="6:4">
+        <StepPane>
+          <ReconcileMatrixPanel detail={detail} />
+        </StepPane>
+
+        <StepPane className="pb-12">
+          {detail.policyEvaluation && <PolicyCard policy={detail.policyEvaluation} compact />}
+          <ApprovalPanel
+            detail={detail}
+            busy={busy}
+            error={error}
+            onApprove={() => void sendDecision('APPROVED')}
+            onOpenReject={() => setRejectOpen(true)}
+          />
+        </StepPane>
+      </StepGrid>
+
       <RejectConfirmModal
         open={rejectOpen}
-        busy={sending !== null}
-        onConfirm={() => void confirmReject()}
-        onCancel={() => setRejectOpen(false)}
+        submitting={busy === 'reject'}
+        onClose={() => !busy && setRejectOpen(false)}
+        onConfirm={() => void sendDecision('REJECTED')}
       />
-    </div>
+    </>
   );
 }

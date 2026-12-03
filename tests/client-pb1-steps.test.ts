@@ -313,8 +313,8 @@ describe('pb1-summary helpers', () => {
   });
 
   it('formats bank tokens and device risk cleanly', () => {
-    expect(bankTokenLabel({ token_id: 'T1', bank_code: 'VCB', bank_account_no: '9704****1234', status: 'ACTIVE' })).toBe('VCB ****1234 (đang dùng)');
-    expect(bankTokenLabel({ token_id: 'T2', bank_code: 'TCB', bank_account_no: '1903****5678', status: 'REVOKED' })).toBe('TCB ****5678 (đã hủy)');
+    expect(bankTokenLabel({ bank_code: 'VCB', bank_account_no: '9704****1234', status: 'ACTIVE' })).toBe('VCB ****1234 (đang dùng)');
+    expect(bankTokenLabel({ bank_code: 'TCB', bank_account_no: '1903****5678', status: 'REVOKED' })).toBe('TCB ****5678 (đã hủy)');
     expect(describeDevice('NEW_DEVICE: false')).toEqual({ label: 'Bình thường', suspicious: false });
     expect(describeDevice('NEW_DEVICE: true (ANOMALY)')).toEqual({ label: 'Thiết bị lạ', suspicious: true });
     expect(describeDevice('dev-rogue-x1')).toEqual({ label: 'Thiết bị lạ', suspicious: true });
