@@ -7,9 +7,9 @@ import { PLAYBOOK_LABELS, RUN_STATUS_LABELS } from '@client/lib/run-rules';
 import type { StreamStatus } from '@client/lib/use-run-stream';
 
 const STREAM_CHIPS: Record<Exclude<StreamStatus, 'idle'>, { text: string; tone: PillTone }> = {
-  open: { text: 'Realtime', tone: 'success' },
-  connecting: { text: 'Đang kết nối realtime…', tone: 'neutral' },
-  reconnecting: { text: 'Mất realtime · cập nhật mỗi 1,5 giây', tone: 'warning' },
+  open: { text: 'Trực tiếp', tone: 'success' },
+  connecting: { text: 'Đang kết nối…', tone: 'neutral' },
+  reconnecting: { text: 'Mất kết nối · tự cập nhật mỗi 1,5 giây', tone: 'warning' },
 };
 
 function StreamChip({ status }: { status: StreamStatus }) {

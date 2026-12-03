@@ -5,6 +5,7 @@ import type { AuditLog, Run, RunDetailResponse, RunStatus, SagaStep, Task, TaskS
 // tsconfig has no `@client/*` path.
 // eslint-disable-next-line no-restricted-imports
 import {
+  buildDangerFlags,
   evaluateFreezeGate,
   FREEZE_LABEL,
   frozenAccountIds,
@@ -15,6 +16,12 @@ import {
   triggerSourceLabel,
   type FreezeGateInput,
 } from '../src/client/components/wizard/steps/pb3/pb3-logic';
+// eslint-disable-next-line no-restricted-imports
+import { composeScamIntake, createDefaultIntakeDraft, hasLongDigits, validateIntakeDraft } from '../src/client/components/wizard/steps/pb3/pb3-intake';
+// eslint-disable-next-line no-restricted-imports
+import { describeMoneyTrail } from '../src/client/components/wizard/steps/pb3/pb3-trail-text';
+// eslint-disable-next-line no-restricted-imports
+import { buildTrailModel } from '../src/client/components/case/playbooks/money-trail-model';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 
@@ -131,7 +138,7 @@ describe('traceState', () => {
 
 describe('triggerSourceLabel', () => {
   it('names the two PB3 origins and keeps unknown values as they are', () => {
-    expect(triggerSourceLabel('ESCALATED_FROM_ATO')).toContain('ATO');
+    expect(triggerSourceLabel('ESCALATED_FROM_ATO')).toContain('chiếm đoạt tài khoản');
     expect(triggerSourceLabel('POST_MORTEM_DRAINING_ALERT')).toContain('tử vong');
     expect(triggerSourceLabel('SOMETHING_ELSE')).toBe('SOMETHING_ELSE');
   });
@@ -205,5 +212,72 @@ describe('summarizeChain', () => {
     expect(chain.complete).toBe(true);
     expect(summarizeChain([audit('A4', '', 'h')]).complete).toBe(false);
     expect(summarizeChain([])).toEqual({ linkedToPrevious: [], crossRunLinks: 0, complete: true });
+  });
+});
+
+describe('PB3 intake & narrative helpers', () => {
+  it('validates and composes scam intake cleanly and flags long digit runs', () => {
+    const draft = createDefaultIntakeDraft();
+    expect(validateIntakeDraft(draft).accountId).toBeDefined();
+    expect(validateIntakeDraft(draft).description).toBeDefined();
+
+    const valid = {
+      ...draft,
+      accountId: 'ACC-VICTIM-301',
+      amountVndText: '15000000',
+      occurredAt: '14:20',
+      description: 'Khách báo bị giả danh công an gọi điện lừa chuyển tiền',
+    };
+    expect(validateIntakeDraft(valid)).toEqual({});
+    const composed = composeScamIntake(valid);
+    expect(composed.title).toContain('15.000.000đ');
+    expect(composed.description).toContain('Tổng đài hotline');
+
+    expect(hasLongDigits('Khách đọc số 0901234567')).toBe(true);
+    expect(hasLongDigits('Số tiền 500000đ')).toBe(false);
+  });
+
+  it('builds plain-Vietnamese money trail narrative and danger flags', () => {
+    const model = buildTrailModel({
+      rootAccountId: 'ACC-VICTIM-301',
+      flaggedAccountIds: ['ACC-MULE-F1'],
+      edges: [
+        {
+          edge_id: 'E1',
+          session_id: 's',
+          from_account_id: 'ACC-VICTIM-301',
+          to_account_id: 'ACC-MULE-F1',
+          amount_vnd: 15_000_000,
+          timestamp: NOW,
+          device_shared: true,
+          target_risk_score: 92,
+        },
+        {
+          edge_id: 'E2',
+          session_id: 's',
+          from_account_id: 'ACC-MULE-F1',
+          to_account_id: 'ACC-MULE-F2',
+          amount_vnd: 10_000_000,
+          timestamp: NOW,
+          device_shared: false,
+          target_risk_score: 60,
+        },
+      ],
+      wallets: [
+        { account_id: 'ACC-VICTIM-301', holder_name: 'Nguyễn V** A**', phone: '090****301' },
+        { account_id: 'ACC-MULE-F1', holder_name: 'Trần T** B**', phone: '091****111' },
+      ],
+    });
+    const narrative = describeMoneyTrail(model);
+    expect(narrative.headline).toContain('1 ví nhận có dấu hiệu nguy cơ cao');
+    expect(narrative.paragraphs[0]).toContain('Nguyễn V** A**');
+    expect(narrative.riskReasons.length).toBeGreaterThanOrEqual(2);
+
+    const f1 = model.nodes.find((n) => n.id === 'ACC-MULE-F1')!;
+    expect(buildDangerFlags(f1)).toEqual([
+      'Điểm rủi ro cao (92/100)',
+      'Dùng chung thiết bị với ví khác',
+      'Nhận rồi chuyển tiếp (1 giao dịch ra)',
+    ]);
   });
 });

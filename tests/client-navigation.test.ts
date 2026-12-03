@@ -211,7 +211,7 @@ describe('playbook step lists', () => {
   it('has the exact step counts of requirement 4', () => {
     expect(getStepCount(PB1)).toBe(4);
     expect(getStepCount(PB2)).toBe(3);
-    expect(getStepCount(PB3)).toBe(3);
+    expect(getStepCount(PB3)).toBe(4);
     expect(getStepCount(PB4)).toBe(4);
   });
 
@@ -266,8 +266,12 @@ describe('playbook step lists', () => {
       'Kết quả',
     ]);
     expect(getSteps(PB2).map((s) => s.title)).toEqual(['Quét ảnh bill (OCR)', 'Đối chiếu 3 bên và duyệt', 'Kết quả']);
-    // PB3 still has 3 screens. Plan 05 task 11 puts "Tiếp nhận báo lừa đảo" in front of them.
-    expect(getSteps(PB3).map((s) => s.title)).toEqual(['Truy vết dòng tiền', 'Xác nhận phong tỏa', 'Kết quả và Audit log']);
+    expect(getSteps(PB3).map((s) => s.title)).toEqual([
+      'Tiếp nhận báo lừa đảo',
+      'Truy vết dòng tiền',
+      'Xác nhận phong tỏa',
+      'Kết quả và Audit log',
+    ]);
     expect(getSteps(PB4).map((s) => s.title)).toEqual([
       'Tiếp nhận và xác minh giấy chứng tử',
       'Tạm khóa ví và thông báo gia đình',
@@ -378,19 +382,20 @@ describe('deriveInitialStep', () => {
   });
 
   describe('PB3', () => {
-    it('fresh run: money-trail graph', () => {
+    it('fresh run: scam intake step; trace confirmed: money-trail graph', () => {
       expect(deriveInitialStep(PB3, makeDetail(PB3))).toBe(0);
+      expect(deriveInitialStep(PB3, makeDetail(PB3, { auditLogs: [audit('TRACE_TARGET_CONFIRMED')] }))).toBe(1);
     });
 
     it('rejected or blocked: freeze scope step', () => {
-      expect(deriveInitialStep(PB3, makeDetail(PB3, { approvals: [approval('REJECTED')] }))).toBe(1);
-      expect(deriveInitialStep(PB3, makeDetail(PB3, { status: 'BLOCKED_POLICY' }))).toBe(1);
+      expect(deriveInitialStep(PB3, makeDetail(PB3, { approvals: [approval('REJECTED')] }))).toBe(2);
+      expect(deriveInitialStep(PB3, makeDetail(PB3, { status: 'BLOCKED_POLICY' }))).toBe(2);
     });
 
     it('approved, Saga running or completed: Saga and incident step', () => {
-      expect(deriveInitialStep(PB3, makeDetail(PB3, { approvals: [approval('APPROVED')] }))).toBe(2);
-      expect(deriveInitialStep(PB3, makeDetail(PB3, { status: 'EXECUTING_SAGA', sagaSteps: [sagaStep(1, 'RUNNING')] }))).toBe(2);
-      expect(deriveInitialStep(PB3, makeDetail(PB3, { status: 'COMPLETED' }))).toBe(2);
+      expect(deriveInitialStep(PB3, makeDetail(PB3, { approvals: [approval('APPROVED')] }))).toBe(3);
+      expect(deriveInitialStep(PB3, makeDetail(PB3, { status: 'EXECUTING_SAGA', sagaSteps: [sagaStep(1, 'RUNNING')] }))).toBe(3);
+      expect(deriveInitialStep(PB3, makeDetail(PB3, { status: 'COMPLETED' }))).toBe(3);
     });
   });
 

@@ -291,7 +291,21 @@ describe('O6 (c) — a real model answered (simulated)', () => {
   it('an exact reading of a sample → MODEL + matchesGroundTruth', async () => {
     const sid = newSession('ocr-model-exact');
     const { runId } = await inject(sid, 'estate-phase1-postmortem-fraud');
-    mockModelAnswer({ documentType: 'DEATH_CERTIFICATE', subjectRef: 'CIF-ESTATE-001', deathDate: '18/11/2026', visualAnomalyScore: 3, notes: '' }, 'gemini');
+    mockModelAnswer(
+      {
+        documentType: 'DEATH_CERTIFICATE',
+        subjectRef: 'CIF-ESTATE-001',
+        deathDate: '18/11/2026',
+        fullName: 'Võ Văn Thịnh',
+        dateOfBirth: '14/05/1960',
+        nationalId: '079160009001',
+        hometown: 'Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh',
+        placeOfDeath: 'Thành phố Hồ Chí Minh',
+        visualAnomalyScore: 3,
+        notes: '',
+      },
+      'gemini',
+    );
     const result = await analyzeSample(sid, runId, 'death-certificate-sample');
     expect(result).toMatchObject({
       ocrMode: 'MODEL',

@@ -16,13 +16,94 @@ function draftText(draft: HtkhEstateAdvisory['familyCondolenceDraft']): string {
 /** The 4 MoMo obligation groups in display order; a group the server omitted is shown as empty (0 khoản). */
 const OBLIGATION_ORDER = Object.keys(OBLIGATION_CATEGORY_LABELS) as EstateObligationCategory[];
 
-/** HTKH estate advisory, exactly 3 blocks (F7). The family draft is "Đã phát hành" only when its Outbox row is RELEASED. Static card, never lifts. */
+/** Standalone Block B card ("B · Bảng kê tài sản & 4 nhóm nghĩa vụ") so HoldStep can place it at the top of the right pane. */
+export function EstateAssetInventoryCard({
+  advisory,
+}: {
+  advisory: HtkhEstateAdvisory | null | undefined;
+}) {
+  if (!advisory) {
+    return (
+      <Card className="space-y-1 border-line text-sm">
+        <div className="type-card-label flex items-center gap-1.5 font-semibold text-ink">
+          <Landmark className="h-4 w-4 text-momo-pink-plus2" />B · Bảng kê tài sản &amp; 4 nhóm nghĩa vụ
+        </div>
+        <LoadingLabel text="Đang tổng hợp bảng kê tài sản…" />
+      </Card>
+    );
+  }
+
+  const { assetAndObligationTable: table } = advisory;
+  const groups = OBLIGATION_ORDER.map(
+    (category) =>
+      table.obligationGroups.find((g) => g.category === category) ?? { category, totalVnd: 0, itemCount: 0 },
+  );
+
+  return (
+    <Card className="space-y-2 text-sm">
+      <div className="flex items-center gap-1.5 font-semibold text-ink">
+        <Landmark className="h-4 w-4 text-momo-pink-plus2" />B · Bảng kê tài sản &amp; 4 nhóm nghĩa vụ
+      </div>
+      <div className="overflow-hidden rounded-[10px] border border-line">
+        <table className="w-full border-collapse text-[13px]">
+          <thead>
+            <tr className="border-b border-line bg-subtle text-left text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+              <th scope="col" className="px-3 py-2">
+                Khoản mục
+              </th>
+              <th scope="col" className="px-3 py-2 text-right">
+                Số tiền
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-b border-line">
+              <td className="px-3 py-2 text-ink-secondary">Số dư Ví MoMo</td>
+              <td className="px-3 py-2 text-right font-mono tabular-nums text-ink">
+                {formatVnd(table.walletBalanceVnd)}
+              </td>
+            </tr>
+            <tr className="border-b border-line">
+              <td className="px-3 py-2 text-ink-secondary">Túi Thần Tài (tiết kiệm)</td>
+              <td className="px-3 py-2 text-right font-mono tabular-nums text-ink">
+                {formatVnd(table.savingsBalanceVnd)}
+              </td>
+            </tr>
+            {groups.map((group) => (
+              <tr key={group.category} className="border-b border-line">
+                <td className="px-3 py-2 text-ink-secondary">
+                  {OBLIGATION_CATEGORY_LABELS[group.category] ?? group.category}
+                  <span className="ml-1 font-mono text-[11px] text-ink-muted">
+                    {group.category} · {group.itemCount} khoản
+                  </span>
+                </td>
+                <td className="px-3 py-2 text-right font-mono tabular-nums text-danger-text">
+                  {formatVnd(group.totalVnd)}
+                </td>
+              </tr>
+            ))}
+            <tr className="bg-momo-pink-minus2">
+              <td className="px-3 py-2.5 font-semibold text-momo-pink-plus2">Di sản ròng dự kiến</td>
+              <td className="px-3 py-2.5 text-right font-mono text-sm font-bold tabular-nums text-momo-pink-plus2">
+                {formatVnd(table.projectedNetEstateVnd)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+/** HTKH estate advisory, 3 blocks (F7). The family draft is "Đã phát hành" only when its Outbox row is RELEASED. Static card, never lifts. */
 export function EstateAdvisoryCard({
   advisory,
   outbox,
+  hideAssetTable = false,
 }: {
   advisory: HtkhEstateAdvisory | null | undefined;
   outbox: EstateOutboxEntry[];
+  hideAssetTable?: boolean;
 }) {
   if (!advisory) {
     return (
@@ -66,58 +147,60 @@ export function EstateAdvisoryCard({
       </div>
 
       {/* Block B — assets and the 4 MoMo obligation groups */}
-      <div className="space-y-2 rounded-tile border border-line bg-surface p-3">
-        <div className="flex items-center gap-1.5 font-semibold text-ink">
-          <Landmark className="h-4 w-4 text-momo-pink-plus2" />B · Bảng kê tài sản &amp; 4 nhóm nghĩa vụ
-        </div>
-        <div className="overflow-hidden rounded-[10px] border border-line">
-          <table className="w-full border-collapse text-[13px]">
-            <thead>
-              <tr className="border-b border-line bg-subtle text-left text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                <th scope="col" className="px-3 py-2">
-                  Khoản mục
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  Số tiền
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-b border-line">
-                <td className="px-3 py-2 text-ink-secondary">Số dư Ví MoMo</td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-ink">
-                  {formatVnd(table.walletBalanceVnd)}
-                </td>
-              </tr>
-              <tr className="border-b border-line">
-                <td className="px-3 py-2 text-ink-secondary">Túi Thần Tài (tiết kiệm)</td>
-                <td className="px-3 py-2 text-right font-mono tabular-nums text-ink">
-                  {formatVnd(table.savingsBalanceVnd)}
-                </td>
-              </tr>
-              {groups.map((group) => (
-                <tr key={group.category} className="border-b border-line">
-                  <td className="px-3 py-2 text-ink-secondary">
-                    {OBLIGATION_CATEGORY_LABELS[group.category] ?? group.category}
-                    <span className="ml-1 font-mono text-[11px] text-ink-muted">
-                      {group.category} · {group.itemCount} khoản
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-danger-text">
-                    {formatVnd(group.totalVnd)}
+      {!hideAssetTable && (
+        <div className="space-y-2 rounded-tile border border-line bg-surface p-3">
+          <div className="flex items-center gap-1.5 font-semibold text-ink">
+            <Landmark className="h-4 w-4 text-momo-pink-plus2" />B · Bảng kê tài sản &amp; 4 nhóm nghĩa vụ
+          </div>
+          <div className="overflow-hidden rounded-[10px] border border-line">
+            <table className="w-full border-collapse text-[13px]">
+              <thead>
+                <tr className="border-b border-line bg-subtle text-left text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                  <th scope="col" className="px-3 py-2">
+                    Khoản mục
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    Số tiền
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-b border-line">
+                  <td className="px-3 py-2 text-ink-secondary">Số dư Ví MoMo</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-ink">
+                    {formatVnd(table.walletBalanceVnd)}
                   </td>
                 </tr>
-              ))}
-              <tr className="bg-momo-pink-minus2">
-                <td className="px-3 py-2.5 font-semibold text-momo-pink-plus2">Di sản ròng dự kiến</td>
-                <td className="px-3 py-2.5 text-right font-mono text-sm font-bold tabular-nums text-momo-pink-plus2">
-                  {formatVnd(table.projectedNetEstateVnd)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                <tr className="border-b border-line">
+                  <td className="px-3 py-2 text-ink-secondary">Túi Thần Tài (tiết kiệm)</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-ink">
+                    {formatVnd(table.savingsBalanceVnd)}
+                  </td>
+                </tr>
+                {groups.map((group) => (
+                  <tr key={group.category} className="border-b border-line">
+                    <td className="px-3 py-2 text-ink-secondary">
+                      {OBLIGATION_CATEGORY_LABELS[group.category] ?? group.category}
+                      <span className="ml-1 font-mono text-[11px] text-ink-muted">
+                        {group.category} · {group.itemCount} khoản
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-danger-text">
+                      {formatVnd(group.totalVnd)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-momo-pink-minus2">
+                  <td className="px-3 py-2.5 font-semibold text-momo-pink-plus2">Di sản ròng dự kiến</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-sm font-bold tabular-nums text-momo-pink-plus2">
+                    {formatVnd(table.projectedNetEstateVnd)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Block C — family condolence draft */}
       <div className="space-y-2 rounded-tile border border-line bg-surface p-3">
@@ -128,7 +211,7 @@ export function EstateAdvisoryCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <AiModeBadge mode={draft.aiMode} />
             <Pill tone={released ? 'success' : 'warning'}>
-              {released ? 'ĐÃ PHÁT HÀNH (Saga Step 4)' : 'BẢN NHÁP (chờ duyệt Saga)'}
+              {released ? 'Đã phát hành' : 'Bản nháp (chờ duyệt)'}
             </Pill>
           </div>
         </div>

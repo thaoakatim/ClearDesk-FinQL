@@ -69,6 +69,10 @@ const CALLS: Record<Exclude<PermissionAction, 'VIEW_UNMASKED_PII'>, (sid: string
       title: 'Khách xin gộp 2 ví',
       description: 'Khách CIF-1001 có 2 ví, muốn gộp về ví mới.',
     }),
+  CONFIRM_TRACE_TARGET: async (sid, role) => {
+    const runId = await runOf(sid, 'scam-3hop');
+    return http().post(`/api/runs/${runId}/trace-confirm`).set(staff(sid, role));
+  },
   USE_COPILOT: async (sid, role) => {
     const runId = await runOf(sid, 'duplicate-clean');
     return http().post('/api/copilot/chat').set(staff(sid, role)).send({ runId, message: 'Tóm tắt 2 ví của khách' });

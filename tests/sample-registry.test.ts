@@ -53,7 +53,15 @@ describe('O1 — OCR sample registry (allowlist + ground truth)', () => {
   });
 
   it('death-certificate-sample ground truth matches the fallback canned estate OCR', async () => {
-    const canned = await fallback.analyzeImage<{ subjectRef: string; deathDate: string }>(
+    const canned = await fallback.analyzeImage<{
+      subjectRef: string;
+      deathDate: string;
+      fullName: string;
+      dateOfBirth: string;
+      nationalId: string;
+      hometown: string;
+      placeOfDeath: string;
+    }>(
       PNG,
       'image/png',
       'Estate OCR for DEATH_CERTIFICATE (giấy chứng tử)',
@@ -63,6 +71,11 @@ describe('O1 — OCR sample registry (allowlist + ground truth)', () => {
       target: 'PB4_DEATH_CERT',
       subjectRef: canned.subjectRef,
       deathDate: canned.deathDate,
+      fullName: canned.fullName,
+      dateOfBirth: canned.dateOfBirth,
+      nationalId: canned.nationalId,
+      hometown: canned.hometown,
+      placeOfDeath: canned.placeOfDeath,
     });
   });
 

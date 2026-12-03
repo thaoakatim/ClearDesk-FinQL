@@ -300,6 +300,14 @@ const EXPLANATIONS: Readonly<Record<string, ErrorExplanation>> = {
     cause: 'Không tìm thấy kết quả tra cứu cần giải thích trong ticket này.',
     nextStep: 'Chạy lại lệnh FinQL rồi bấm giải thích.',
   },
+  ERR_INVALID_PLAYBOOK: {
+    cause: 'Thao tác này không áp dụng cho quy trình của ticket đang mở.',
+    nextStep: 'Mở đúng quy trình tương ứng hoặc quay lại Trang chủ.',
+  },
+  ERR_OCR_IDENTITY_MISMATCH: {
+    cause: 'Họ tên hoặc số CCCD trên giấy chứng tử không khớp với hồ sơ khách hàng.',
+    nextStep: 'Kiểm tra lại thông tin giấy tờ gốc hoặc yêu cầu gia đình bổ sung đúng giấy tờ.',
+  },
   ERR_IDENTITY_MATCH_BELOW_75: {
     cause: 'Thông tin cá nhân giữa các ví của khách chưa khớp đủ để chắc chắn là cùng một người.',
     nextStep: 'Xác minh lại danh tính chủ ví (giấy tờ, sinh trắc học) trước khi trình hợp nhất.',

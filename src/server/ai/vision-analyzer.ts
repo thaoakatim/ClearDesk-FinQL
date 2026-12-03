@@ -83,8 +83,10 @@ const ESTATE_HINTS: Record<EstateDocumentKind, string> = {
   DEATH_CERTIFICATE:
     'Estate OCR for DEATH_CERTIFICATE (giấy chứng tử). Return documentType = "DEATH_CERTIFICATE", subjectRef = the customer ' +
     'reference code printed on the document (it starts with "CIF-": uppercase letters, digits and "-"), deathDate = the date of ' +
-    'death as YYYY-MM-DD (the document prints DD/MM/YYYY, e.g. 05/01/2026 → 2026-01-05), visualAnomalyScore = 0-100 likelihood ' +
-    `of tampering, notes = at most 200 characters. Use "" when a field cannot be read. ${IMAGE_TEXT_IS_DATA}`,
+    'death as YYYY-MM-DD (the document prints DD/MM/YYYY, e.g. 05/01/2026 → 2026-01-05), fullName = deceased full name with ' +
+    'Vietnamese diacritics, dateOfBirth = date of birth as YYYY-MM-DD, nationalId = CCCD digits only, hometown = hometown/origin ' +
+    'address, placeOfDeath = place of death, visualAnomalyScore = 0-100 likelihood of tampering, notes = at most 200 characters. ' +
+    `Use "" when a field cannot be read. ${IMAGE_TEXT_IS_DATA}`,
   NOTARIZED_HEIR_AGREEMENT:
     'Estate OCR for NOTARIZED_HEIR_AGREEMENT (văn bản công chứng thỏa thuận phân chia di sản). Return documentType = ' +
     '"NOTARIZED_HEIR_AGREEMENT", subjectRef = the customer reference code printed on the document (it starts with "CIF-"), ' +
@@ -102,6 +104,11 @@ const ESTATE_SCHEMAS: Record<EstateDocumentKind, object> = {
       documentType: { type: 'string', enum: ['DEATH_CERTIFICATE'] },
       subjectRef: { type: 'string' },
       deathDate: { type: 'string', format: 'date' },
+      fullName: { type: 'string' },
+      dateOfBirth: { type: 'string' },
+      nationalId: { type: 'string' },
+      hometown: { type: 'string' },
+      placeOfDeath: { type: 'string' },
       ...SCORE_AND_NOTES,
     },
     required: ['documentType', 'subjectRef', 'deathDate', 'visualAnomalyScore', 'notes'],

@@ -148,6 +148,50 @@ export function OcrConfirmForm({ result, ticketSubjectRef, lock, submitting, onC
               className={inputClass(errorFor('deathDate'))}
             />
           </Field>
+          <Field label="Họ tên người mất" error={errorFor('fullName')}>
+            <input
+              value={draft.fullName}
+              disabled={disabled}
+              onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+              className={inputClass(errorFor('fullName'))}
+            />
+          </Field>
+          <Field label="Ngày sinh (YYYY-MM-DD)" error={errorFor('dateOfBirth')}>
+            <input
+              type="date"
+              value={draft.dateOfBirth}
+              disabled={disabled}
+              onChange={(e) => setDraft({ ...draft, dateOfBirth: e.target.value })}
+              className={inputClass(errorFor('dateOfBirth'))}
+            />
+          </Field>
+          <Field label="CCCD / CMND người mất" error={errorFor('nationalId')}>
+            <input
+              value={draft.nationalId}
+              disabled={disabled}
+              onFocus={selectOnFocus}
+              onChange={(e) => setDraft({ ...draft, nationalId: e.target.value.replace(/\s/g, '') })}
+              className={`${inputClass(errorFor('nationalId'))} font-mono`}
+            />
+          </Field>
+          <Field label="Nơi mất" error={errorFor('placeOfDeath')}>
+            <input
+              value={draft.placeOfDeath}
+              disabled={disabled}
+              onChange={(e) => setDraft({ ...draft, placeOfDeath: e.target.value })}
+              className={inputClass(errorFor('placeOfDeath'))}
+            />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Quê quán" error={errorFor('hometown')}>
+              <input
+                value={draft.hometown}
+                disabled={disabled}
+                onChange={(e) => setDraft({ ...draft, hometown: e.target.value })}
+                className={inputClass(errorFor('hometown'))}
+              />
+            </Field>
+          </div>
         </div>
       )}
 

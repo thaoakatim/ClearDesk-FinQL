@@ -201,8 +201,8 @@ const ENABLED: OptionLockInfo = { decision: 'APPROVED', roleAllowed: true, lock:
 const phase2Vision = [vision('PB4_NOTARIZED', 'CONFIRMED')];
 
 describe('PB4 step 1 (intake)', () => {
-  it('needs the AUDIT ESTATE_CLAIM evidence, not the OCR, to continue', () => {
-    expect(deriveIntakeState(makeDetail()).disabledReason).toContain('AUDIT ESTATE_CLAIM');
+  it('needs the audit evidence to continue and reports confirmed state', () => {
+    expect(deriveIntakeState(makeDetail()).disabledReason).toContain('kiểm kê tài sản');
     const ready = deriveIntakeState(makeDetail({ withAudit: true }));
     expect(ready.disabledReason).toBeNull();
     expect(ready.deathCertConfirmed).toBe(false);
@@ -221,7 +221,7 @@ describe('PB4 step 1 (intake)', () => {
 describe('PB4 step 2 (Phase 1 hold)', () => {
   it('offers the Phase 1 approval while the run waits for a human', () => {
     const action = deriveHoldAction(makeDetail(), ENABLED);
-    expect(action).toMatchObject({ kind: 'APPROVE', label: 'Ký duyệt Phong tỏa Pha 1', disabled: false });
+    expect(action).toMatchObject({ kind: 'APPROVE', label: 'Tạm khóa ví (có thể mở lại)', disabled: false });
   });
 
   it('disables the approval with the role or policy reason', () => {
@@ -282,10 +282,10 @@ describe('PB4 step 2 (Phase 1 hold)', () => {
     const rolled = deriveHoldAction(makeDetail({ status: 'ROLLED_BACK' }), ENABLED);
     expect(rolled.reason).toContain('lần thử mới');
   });
-  it('refuses a run that is not WAITING_HUMAN with ERR_RUN_NOT_APPROVABLE', () => {
+  it('refuses a run that is not WAITING_HUMAN with plain status reason', () => {
     const action = deriveHoldAction(makeDetail({ status: 'BLOCKED_POLICY' }), ENABLED);
     expect(action.kind).toBe('NOT_APPROVABLE');
-    expect(action.reason).toContain('ERR_RUN_NOT_APPROVABLE');
+    expect(action.reason).toContain('chỉ hồ sơ chờ duyệt');
   });
 });
 
@@ -311,7 +311,7 @@ describe('PB4 step 3 (notarized agreement)', () => {
     );
     expect(state.blocked).toBe(true);
     expect(state.blockers.map((b) => b.code)).toEqual(['ERR_LEGAL_NOTICE_UNDER_15D', 'ERR_LEGAL_SHARE_MISMATCH']);
-    expect(state.disabledReason).toBe('ERR_LEGAL_NOTICE_UNDER_15D: Niêm yết 8 ngày < 15 ngày.');
+    expect(state.disabledReason).toBe('Niêm yết 8 ngày < 15 ngày.');
   });
 
   it('enables once confirmed and the policy allows execution', () => {
@@ -341,7 +341,7 @@ describe('PB4 step 4 (vertical approval)', () => {
     const detail = makeDetail({ visionResults: phase2Vision, policy: {} });
     expect(deriveSettleAction(detail, tier2Submit, tier2Sign)).toMatchObject({
       kind: 'NEED_TIER1',
-      label: 'Cần HTKH Tier 1 trình trước',
+      label: 'Cần HTKH tuyến dưới trình trước',
       disabled: true,
       decision: null,
       switchTo: 'CSKH_TIER1',
@@ -352,13 +352,13 @@ describe('PB4 step 4 (vertical approval)', () => {
     const detail = makeDetail({ visionResults: phase2Vision, policy: {}, approvals: [submission] });
     expect(deriveSettleAction(detail, submit, tier1Sign)).toMatchObject({
       kind: 'AWAIT_TIER2',
-      label: 'Đã trình — chờ Hội sở Tier 2 ký duyệt',
+      label: 'Đã trình — chờ Hội sở ký duyệt',
       disabled: true,
       switchTo: 'RISK_OPS_TIER2',
     });
     expect(deriveSettleAction(detail, tier2Submit, tier2Sign)).toMatchObject({
       kind: 'SIGN',
-      label: 'Ký duyệt giải ngân (Tier 2)',
+      label: 'Ký duyệt giải ngân',
       decision: 'APPROVED',
       disabled: false,
     });
@@ -376,11 +376,23 @@ describe('PB4 step 4 (vertical approval)', () => {
     expect(action).toMatchObject({ kind: 'SIGN', disabled: true, reason: 'ERR_POLICY_BLOCKED: x' });
   });
 
-  it('a run that is no longer WAITING_HUMAN cannot be decided (ERR_RUN_NOT_APPROVABLE)', () => {
+  it('a run that is no longer WAITING_HUMAN cannot be decided', () => {
     const detail = makeDetail({ status: 'COMPLETED', visionResults: phase2Vision, policy: {} });
     const action = deriveSettleAction(detail, submit, tier1Sign);
     expect(action).toMatchObject({ kind: 'NOT_APPROVABLE', disabled: true });
-    expect(action.reason).toContain('ERR_RUN_NOT_APPROVABLE');
+    expect(action.reason).toContain('chỉ hồ sơ chờ duyệt');
+  });
+
+  it('a completed Phase 1 root run (even with confirmed notarized OCR) redirects to open or go to the Phase 2 child run', () => {
+    const completedRoot = makeDetail({
+      status: 'COMPLETED',
+      visionResults: phase2Vision,
+      sagaSteps: [sagaStep(4, 'SUCCEEDED', 'RELEASE_ESTATE_OUTBOX')],
+    });
+    expect(deriveSettleAction(completedRoot, submit, tier1Sign)).toMatchObject({
+      kind: 'OPEN_PHASE2',
+      disabled: false,
+    });
   });
 
   it('needs a confirmed notarized agreement before anything else', () => {

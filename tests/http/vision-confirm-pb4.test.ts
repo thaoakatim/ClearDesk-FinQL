@@ -214,4 +214,28 @@ describe('O10 — Mask-on-Read and no raw CCCD in audit_logs', () => {
     expect(res.body.error.code).toBe('ERR_OCR_INVALID_FIELDS');
     expect(res.body.error.details.issues).toEqual([expect.objectContaining({ path: 'heirs.0.nationalId' })]);
   });
+
+  it('rejects death certificate confirmation with 409 ERR_OCR_IDENTITY_MISMATCH when fullName or nationalId mismatches subject', async () => {
+    const sid = newSession('pb4-ocr-identity-mismatch');
+    const { runId } = await inject(sid, 'estate-phase1-postmortem-fraud');
+    const read = await analyzeSample(sid, runId, 'death-certificate-sample');
+    const badName = await confirm(sid, runId, read.taskId, {
+      target: 'PB4_DEATH_CERT',
+      subjectRef: 'CIF-ESTATE-001',
+      deathDate: '2026-11-18',
+      fullName: 'Nguyễn Văn Khác',
+    });
+    expect(badName.status).toBe(409);
+    expect(badName.body.error.code).toBe('ERR_OCR_IDENTITY_MISMATCH');
+
+    const badId = await confirm(sid, runId, read.taskId, {
+      target: 'PB4_DEATH_CERT',
+      subjectRef: 'CIF-ESTATE-001',
+      deathDate: '2026-11-18',
+      fullName: 'Võ Văn Thịnh',
+      nationalId: '079160009999',
+    });
+    expect(badId.status).toBe(409);
+    expect(badId.body.error.code).toBe('ERR_OCR_IDENTITY_MISMATCH');
+  });
 });

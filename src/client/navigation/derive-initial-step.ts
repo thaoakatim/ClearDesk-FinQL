@@ -59,8 +59,9 @@ function deriveReconcile(detail: RunDetailResponse): number {
 }
 
 function deriveScamFreeze(detail: RunDetailResponse): number {
-  if (hasExecutionStarted(detail)) return 2;
-  if (isDecisionPending(detail)) return 1;
+  if (hasExecutionStarted(detail)) return 3;
+  if (isDecisionPending(detail)) return 2;
+  if (detail.auditLogs.some((a) => a.action === 'TRACE_TARGET_CONFIRMED')) return 1;
   return 0;
 }
 

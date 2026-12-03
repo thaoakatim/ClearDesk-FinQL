@@ -17,13 +17,13 @@ import { isEstatePhase2, RUN_STATUS_LABELS } from '@client/lib/run-rules';
 
 const DEATH_CERT_COPY = {
   title: 'Giấy chứng tử',
-  description: 'Ngày mất đã xác nhận là EFFECTIVE_DATE của AUDIT ESTATE_CLAIM; mã hồ sơ phải trùng mã của ticket.',
+  description: 'Ngày mất đã xác nhận dùng làm mốc kiểm kê tài sản; mã hồ sơ phải trùng mã của ticket.',
 } as const;
 
 const NOTARIZED_COPY = {
   title: 'Văn bản thỏa thuận phân chia di sản (đã công chứng)',
   description:
-    'Xác nhận văn bản này chuyển hồ sơ sang Pha 2. Muốn thử lỗi niêm yết < 15 ngày (Điều 59 Luật Công chứng 2024), bật công tắc "< 15 ngày" ở trên rồi đọc mẫu.',
+    'Xác nhận văn bản này để chuyển sang bước thẩm định và chi trả thừa kế. Bật công tắc "< 15 ngày" ở trên nếu muốn thử trường hợp chưa đủ thời gian niêm yết.',
 } as const;
 
 // -----------------------------------------------------------------------------
@@ -63,13 +63,13 @@ export function EstateIntakePanel({ detail, showAlert = true }: EstateIntakePane
 
 const ACCOUNT_STATUS_COPY: Record<string, { label: string; hint: string; tone: PillTone }> = {
   FROZEN_ESTATE_HOLD: {
-    label: 'FROZEN_ESTATE_HOLD',
-    hint: 'Ví đang được phong tỏa tạm thời để bảo vệ di sản. Có thể hoàn nguyên (SUSPENDED_ESTATE).',
+    label: 'Tạm khóa để bảo vệ di sản',
+    hint: 'Ví đang được tạm khóa để bảo vệ di sản và có thể mở lại nếu cần.',
     tone: 'warning',
   },
   CLOSED_ESTATE_SETTLED: {
-    label: 'CLOSED_ESTATE_SETTLED',
-    hint: 'Di sản đã tất toán và ví đã đóng. Không thể hoàn tác.',
+    label: 'Đã đóng sau chi trả thừa kế',
+    hint: 'Di sản đã tất toán và ví đã đóng vĩnh viễn.',
     tone: 'success',
   },
 };
@@ -95,7 +95,7 @@ function Phase1StatusCard({ detail }: { detail: RunDetailResponse }) {
   return (
     <Card className="space-y-2.5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="type-card-label flex items-center gap-2 text-ink">Pha 1 · Phong tỏa tạm thời để bảo vệ di sản</div>
+        <div className="type-card-label flex items-center gap-2 text-ink">Tạm khóa ví để bảo vệ di sản</div>
         <Pill tone={status === 'ROLLED_BACK' ? 'warning' : status === 'COMPLETED' ? 'success' : 'brand'}>
           {RUN_STATUS_LABELS[status]}
         </Pill>
@@ -103,15 +103,13 @@ function Phase1StatusCard({ detail }: { detail: RunDetailResponse }) {
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-subtle px-3 py-2.5">
         <span className="type-caption text-ink-muted">Trạng thái ví</span>
         {copy ? (
-          <Pill tone={copy.tone} className="font-mono">
-            {copy.label}
-          </Pill>
+          <Pill tone={copy.tone}>{copy.label}</Pill>
         ) : (
-          <Pill tone="neutral">Chưa phong tỏa</Pill>
+          <Pill tone="neutral">Chưa tạm khóa</Pill>
         )}
         {total > 0 && (
           <span className="type-caption ml-auto tabular-nums text-ink-secondary">
-            Saga: {succeeded}/{total} bước SUCCEEDED
+            Tiến độ: {succeeded}/{total} bước xong
           </span>
         )}
       </div>
@@ -119,19 +117,15 @@ function Phase1StatusCard({ detail }: { detail: RunDetailResponse }) {
         {copy
           ? copy.hint
           : status === 'WAITING_HUMAN'
-            ? 'Chờ nhân viên ký duyệt Pha 1 để phong tỏa tạm thời và tạm dừng các lệnh trích nợ tự động.'
+            ? 'Chờ nhân viên ký duyệt để tạm khóa ví và tạm dừng các lệnh trích nợ tự động.'
             : status === 'ROLLED_BACK'
-              ? 'Pha 1 đã hoàn nguyên: không còn phong tỏa và không có văn bản nào được phát hành.'
-              : 'Chưa có bước Saga nào ghi trạng thái ví.'}
+              ? 'Đã hoàn lại: ví không còn bị tạm khóa và chưa có văn bản nào được phát hành.'
+              : 'Chưa có bước xử lý nào ghi trạng thái ví.'}
       </p>
     </Card>
   );
 }
 
-/**
- * PB4 step 2 (Pha 1 bảo vệ di sản): wallet hold status, the Outbox documents and a Copy button per document
- * that reads "ĐÃ PHÁT HÀNH" only for a RELEASED row.
- */
 export function EstateHoldPanel({ detail }: { detail: RunDetailResponse }) {
   const outbox = detail.outbox ?? [];
   return (
@@ -140,8 +134,8 @@ export function EstateHoldPanel({ detail }: { detail: RunDetailResponse }) {
       <div className="type-caption flex items-start gap-2 rounded-xl border border-info-border bg-info-bg px-3 py-2.5 text-info-text">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p>
-          Giấy xác nhận số dư chính thức và Thông báo Gia đình chỉ được phát hành ở Saga Step 4, sau khi Step 1–3
-          SUCCEEDED. Trước đó chỉ có bản nháp (PENDING), nếu Saga lỗi thì hoàn nguyên và không phát hành gì.
+          Giấy xác nhận số dư chính thức và Thông báo Gia đình chỉ được phát hành sau khi 3 bước đầu hoàn tất. Nếu có
+          lỗi, hệ thống tự hoàn lại và không phát hành văn bản nào.
         </p>
       </div>
       <OutboxList entries={outbox} />
@@ -206,12 +200,12 @@ export function EstateSettlementView({ detail }: { detail: RunDetailResponse }) 
       >
         <div className={cx('type-card-label flex items-center gap-1.5', phase2 ? 'text-momo-pink-plus2' : 'text-warning-text')}>
           {!phase2 && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
-          {phase2 ? 'Pha 2 · Tất toán & chi trả cho người thừa kế' : 'Pha 1 · Phong tỏa tạm thời để bảo vệ di sản'}
+          {phase2 ? 'Chi trả thừa kế cho người nhận di sản' : 'Tạm khóa ví để bảo vệ di sản'}
         </div>
         <p className="text-ink-secondary">
           {phase2
-            ? 'Đã có văn bản công chứng được nhân viên xác nhận. Quy trình maker-checker: HTKH Tier 1 trình Hội sở, Pháp chế Tier 2 ký duyệt giải ngân (không thể hoàn tác).'
-            : 'Phong tỏa có thể hoàn nguyên (SUSPENDED_ESTATE); văn bản chính thức chỉ phát hành ở Saga Step 4 sau khi Step 1–3 thành công.'}
+            ? 'Đã có văn bản công chứng được xác nhận. Quy trình hai người kiểm soát: HTKH tuyến dưới trình Hội sở, Risk Ops Hội sở ký duyệt giải ngân (không thể hoàn tác).'
+            : 'Việc tạm khóa ví có thể mở lại; văn bản gửi gia đình chỉ được phát hành sau khi 3 bước đầu hoàn tất.'}
         </p>
       </div>
 

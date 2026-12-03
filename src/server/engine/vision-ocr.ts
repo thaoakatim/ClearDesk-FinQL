@@ -220,7 +220,24 @@ export function normalizeModelOutput(target: VisionTarget, raw: unknown): ModelR
       if (wrongDocument) reader.reject('documentType');
       const subjectRef = reader.read(ModelSubjectRefSchema, out.subjectRef, 'subjectRef') ?? '';
       const deathDate = reader.read(ModelDateSchema, out.deathDate, 'deathDate') ?? '';
-      return result({ target, subjectRef, deathDate }, !wrongDocument && (subjectRef !== '' || deathDate !== ''));
+      const fullName = reader.read(ModelNameSchema, out.fullName, 'fullName') ?? undefined;
+      const dateOfBirth = reader.read(ModelDateSchema, out.dateOfBirth, 'dateOfBirth') ?? undefined;
+      const nationalId = reader.read(ModelNationalIdSchema, out.nationalId, 'nationalId') ?? undefined;
+      const hometown = reader.read(ModelNameSchema, out.hometown, 'hometown') ?? undefined;
+      const placeOfDeath = reader.read(ModelNameSchema, out.placeOfDeath, 'placeOfDeath') ?? undefined;
+      return result(
+        {
+          target,
+          subjectRef,
+          deathDate,
+          ...(fullName ? { fullName } : {}),
+          ...(dateOfBirth ? { dateOfBirth } : {}),
+          ...(nationalId ? { nationalId } : {}),
+          ...(hometown ? { hometown } : {}),
+          ...(placeOfDeath ? { placeOfDeath } : {}),
+        },
+        !wrongDocument && (subjectRef !== '' || deathDate !== ''),
+      );
     }
     case 'PB4_NOTARIZED': {
       const wrongDocument = isOtherDocument(out.documentType, 'DEATH_CERTIFICATE');
@@ -264,6 +281,11 @@ export function compareWithGroundTruth(read: VisionOcrFields, truth: VisionOcrFi
       const r = read.target === 'PB4_DEATH_CERT' ? read : null;
       check('subjectRef', r !== null && sameCode(r.subjectRef, truth.subjectRef));
       check('deathDate', r !== null && r.deathDate === truth.deathDate);
+      if (truth.fullName) check('fullName', r !== null && typeof r.fullName === 'string' && sameText(r.fullName, truth.fullName));
+      if (truth.dateOfBirth) check('dateOfBirth', r !== null && r.dateOfBirth === truth.dateOfBirth);
+      if (truth.nationalId) check('nationalId', r !== null && r.nationalId === truth.nationalId);
+      if (truth.hometown) check('hometown', r !== null && typeof r.hometown === 'string' && sameText(r.hometown, truth.hometown));
+      if (truth.placeOfDeath) check('placeOfDeath', r !== null && typeof r.placeOfDeath === 'string' && sameText(r.placeOfDeath, truth.placeOfDeath));
       break;
     }
     case 'PB4_NOTARIZED': {
@@ -399,6 +421,11 @@ export const ConfirmedOcrFieldsSchema = z.discriminatedUnion('target', [
       target: z.literal('PB4_DEATH_CERT'),
       subjectRef: ConfirmSubjectRefSchema,
       deathDate: ConfirmDateSchema,
+      fullName: z.string().trim().min(1).max(MAX_NAME_LENGTH).optional(),
+      dateOfBirth: ConfirmDateSchema.optional(),
+      nationalId: ConfirmNationalIdSchema.optional(),
+      hometown: z.string().trim().min(1).max(200).optional(),
+      placeOfDeath: z.string().trim().min(1).max(200).optional(),
     })
     .strict(),
   z
@@ -428,9 +455,25 @@ export const ConfirmedOcrFieldsSchema = z.discriminatedUnion('target', [
  * equal to the mask of an id already on record (OCR reading or earlier confirmation) stands for that
  * id, preferring the heir at the same position. Any other value must be a full 9–12 digit id.
  */
-export function restoreMaskedNationalIds(fields: unknown, known: ReadonlyArray<readonly Heir[]>): unknown {
-  const parsed = z.object({ heirs: z.array(z.unknown()) }).passthrough().safeParse(fields);
-  if (!parsed.success) return fields;
+export function restoreMaskedNationalIds(
+  fields: unknown,
+  known: ReadonlyArray<readonly Heir[]>,
+  knownDeathCertIds: readonly string[] = [],
+): unknown {
+  const obj = ModelObjectSchema.safeParse(fields);
+  if (!obj.success) return fields;
+  let next: Record<string, unknown> = obj.data;
+
+  if (next.target === 'PB4_DEATH_CERT' && typeof next.nationalId === 'string' && next.nationalId.includes('*')) {
+    const masked = next.nationalId.trim();
+    const candidates = new Set(knownDeathCertIds.filter((id) => id !== '' && maskNationalId(id) === masked));
+    if (candidates.size === 1) {
+      next = { ...next, nationalId: [...candidates][0] };
+    }
+  }
+
+  const parsed = z.object({ heirs: z.array(z.unknown()) }).passthrough().safeParse(next);
+  if (!parsed.success) return next;
   const heirs = parsed.data.heirs.map((item, index) => {
     const heir = ModelObjectSchema.safeParse(item);
     if (!heir.success) return item;
@@ -458,7 +501,16 @@ function canonical(fields: VisionOcrFields): unknown[] {
     case 'PB2_BILL':
       return [fields.target, fields.txnId.trim().toUpperCase(), fields.claimedAmountVnd];
     case 'PB4_DEATH_CERT':
-      return [fields.target, fields.subjectRef.trim().toUpperCase(), fields.deathDate];
+      return [
+        fields.target,
+        fields.subjectRef.trim().toUpperCase(),
+        fields.deathDate,
+        fields.fullName?.trim() ?? '',
+        fields.dateOfBirth ?? '',
+        fields.nationalId ?? '',
+        fields.hometown?.trim() ?? '',
+        fields.placeOfDeath?.trim() ?? '',
+      ];
     case 'PB4_NOTARIZED':
       return [
         fields.target,
@@ -490,6 +542,11 @@ function flattenFields(fields: VisionOcrFields): Map<string, string | number | n
     case 'PB4_DEATH_CERT':
       flat.set('subjectRef', fields.subjectRef);
       flat.set('deathDate', fields.deathDate);
+      if (fields.fullName !== undefined) flat.set('fullName', fields.fullName);
+      if (fields.dateOfBirth !== undefined) flat.set('dateOfBirth', fields.dateOfBirth);
+      if (fields.nationalId !== undefined) flat.set('nationalId', fields.nationalId);
+      if (fields.hometown !== undefined) flat.set('hometown', fields.hometown);
+      if (fields.placeOfDeath !== undefined) flat.set('placeOfDeath', fields.placeOfDeath);
       break;
     case 'PB4_NOTARIZED':
       flat.set('subjectRef', fields.subjectRef);
@@ -508,7 +565,8 @@ function flattenFields(fields: VisionOcrFields): Map<string, string | number | n
 /** audit_logs is readable by Tier 1: CCCD values (and a CCCD typed as subject reference) are masked. */
 function maskForAudit(field: string, value: string | number | null): string | number | null {
   if (typeof value !== 'string' || value === '') return value;
-  const isNationalId = field.endsWith('.nationalId') || (field === 'subjectRef' && /^\d{9,12}$/.test(value));
+  const isNationalId =
+    field === 'nationalId' || field.endsWith('.nationalId') || (field === 'subjectRef' && /^\d{9,12}$/.test(value));
   return isNationalId ? maskNationalId(value) : value;
 }
 

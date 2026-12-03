@@ -10,11 +10,11 @@ export function OutboxList({ entries }: { entries: EstateOutboxEntry[] }) {
     <Card className="space-y-3 text-sm">
       <div className="type-card-label flex items-center gap-2 font-semibold text-ink">
         <Mail className="h-4 w-4 text-momo-pink-plus2" />
-        Văn bản chính thức (Transactional Outbox)
+        Văn bản gửi gia đình
       </div>
       {entries.length === 0 ? (
         <p className="type-caption text-ink-muted">
-          Chưa có văn bản nào. Bản nháp được tạo ở Saga Step 3 và chỉ phát hành ở Step 4.
+          Chưa có văn bản nào. Văn bản sẽ được phát hành sau khi ký duyệt tạm khóa ví.
         </p>
       ) : (
         <div className="space-y-2">
@@ -28,12 +28,9 @@ export function OutboxList({ entries }: { entries: EstateOutboxEntry[] }) {
               >
                 <div className="min-w-0">
                   <div className="text-[13px] font-medium text-ink">{title ?? OUTBOX_KIND_LABELS[entry.kind]}</div>
-                  <div className="font-mono text-[11px] text-ink-muted">
-                    {entry.kind} · {entry.outbox_id}
-                  </div>
                 </div>
                 <Pill tone={released ? 'success' : 'warning'}>
-                  {released ? `Đã phát hành · ${formatDateTime(entry.released_at)}` : 'Bản nháp · chờ Saga Step 4'}
+                  {released ? `Đã phát hành · ${formatDateTime(entry.released_at)}` : 'Chưa phát hành'}
                 </Pill>
               </div>
             );

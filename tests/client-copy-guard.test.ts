@@ -23,66 +23,10 @@ const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /** ADD NEW PATHS HERE: files or folders relative to the repo root. Folders are scanned for .ts and .tsx files. */
 const SCAN_TARGETS: readonly string[] = [
-  // Task 1: the Home page.
-  'src/client/components/hub',
-  'src/client/components/shell',
-  // All three tab views (Trang chủ, Trợ lý, Tôi): the last two are the work of task 5.
-  'src/client/components/views',
-  'src/client/lib/copy',
-  // Task 2: the workflow frame, navigation and layout. The step bodies in components/wizard/steps are rewritten
-  // by later tasks, so each of those tasks adds its own folder; the frame files are listed one by one on purpose.
-  'src/client/components/wizard/action-bar-state.ts',
-  'src/client/components/wizard/brief-dock-state.ts',
-  'src/client/components/wizard/CaseBriefDock.tsx',
-  'src/client/components/wizard/CopilotDrawer.tsx',
-  'src/client/components/wizard/step-registry.tsx',
-  'src/client/components/wizard/StepWizardShell.tsx',
-  'src/client/components/wizard/UnsavedExitModal.tsx',
-  'src/client/components/wizard/WizardActionBar.tsx',
-  'src/client/components/wizard/WizardProgressBar.tsx',
-  'src/client/components/wizard/WizardSubHeader.tsx',
-  'src/client/navigation',
-  'src/client/components/layout',
-  // The staff role names live in the shared contract (ROLE_LABELS) but only the staff UI shows them.
+  // Task 16: Full client workspace scan + shared UI copy contracts.
+  'src/client',
   'src/shared/types/rbac.ts',
-  // Task 3: "Tiến độ thực hiện", the Audit log, the shared badges and labels, and the permission names. The permission
-  // labels and refusal reasons live in the shared contract but only the staff UI and its 403 messages show them.
-  'src/client/components/case/ActivityLog.tsx',
-  'src/client/components/case/activity-log-logic.ts',
-  'src/client/components/case/SagaProgressCard.tsx',
-  'src/client/components/case/saga-progress.ts',
-  'src/client/components/common',
-  'src/client/lib/run-rules.ts',
   'src/shared/permissions.ts',
-  // Task 4 & Task 17–19: "Tasks & Audit log" full-screen view and trace diagram modules.
-  // `lib/copy` above also holds the new task labels.
-  'src/client/components/trace',
-  'src/client/components/ui/Drawer.tsx',
-  'src/client/lib/use-now.ts',
-  // Task 5: the "Trợ lý" tab (ticket picker and the assistant pane with "Hỏi trợ lý", FinQL Console and Tasks & Audit
-  // log, also used by the assistant drawer of the workflow) and the "Tôi" tab. The guide of the exam judges
-  // (hub/GuidedTourSheet.tsx and hub/tour-steps.ts) is covered by the `hub` folder at the top.
-  'src/client/components/copilot',
-  'src/client/components/finql-chat',
-  'src/client/components/profile',
-  // Task 6: the cards that show text the server writes: "Tóm tắt và gợi ý của AI", "Kết quả kiểm tra điều kiện" and the
-  // escalation notice. They are listed one by one on purpose: the other files of `case/` (RunHeaderCard, ApprovalBar,
-  // and the folders playbooks/, estate/, ocr/) belong to the step tasks that rewrite them (7, 9, 12, 14 and 15).
-  'src/client/components/case/DecisionBriefCard.tsx',
-  'src/client/components/case/brief-parts.ts',
-  'src/client/components/case/PolicyCard.tsx',
-  'src/client/components/case/policy-check-items.ts',
-  'src/client/components/case/EscalationCard.tsx',
-  // Task 7 & Task 8: PB1 (all 4 steps), ApprovalBar, ConsolidationView, and customer handoff.
-  'src/client/components/case/ApprovalBar.tsx',
-  'src/client/components/case/playbooks/ConsolidationView.tsx',
-  'src/client/components/case/playbooks/match-score.ts',
-  'src/client/components/wizard/steps/pb1',
-  'src/client/components/handoff',
-  // Task 9: PB2 (all 3 steps), ReconcileFakeBillView, and shared OCR components.
-  'src/client/components/wizard/steps/pb2',
-  'src/client/components/case/ocr',
-  'src/client/components/case/playbooks/ReconcileFakeBillView.tsx',
 ];
 
 interface FileExemption {

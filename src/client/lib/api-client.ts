@@ -3,7 +3,10 @@ import type {
   ApproveRunRequest,
   AuditVerifyResponse,
   ApproveRunResponse,
+  ConfirmTraceTargetResponse,
   CopilotChatAcceptedResponse,
+  CreateTicketRequest,
+  CreateTicketResponse,
   CustomerHandoff,
   EscalateScamRequest,
   EscalateScamResponse,
@@ -11,6 +14,7 @@ import type {
   HandoffCheckPhoneResponse,
   HandoffVerifyRequest,
   ListTicketsResponse,
+  ListWalletsResponse,
   OpenEstatePhase2Response,
   RerunEvidenceResponse,
   RunDetailResponse,
@@ -21,6 +25,7 @@ import type {
   VisionAnalyzeResponse,
   VisionConfirmRequest,
   VisionConfirmResponse,
+  WalletDirectoryItem,
 } from '@shared/types';
 import { MOCK_RUN_DETAILS, MOCK_TICKETS } from '@shared/mocks/ui-fixtures';
 import { ApiError, NETWORK_ERROR_CODE, SERVER_UNREACHABLE_CODE, parseErrorEnvelope } from './api-error';
@@ -166,6 +171,19 @@ export const apiClient = {
 
   injectScenario(scenarioId: ScenarioId, personaId: string): Promise<InjectScenarioResponse> {
     return request(`/sandbox/inject/${seg(scenarioId)}`, { method: 'POST', personaId });
+  },
+
+  createTicket(payload: CreateTicketRequest, personaId: string): Promise<CreateTicketResponse> {
+    return request('/tickets', { method: 'POST', body: payload, personaId });
+  },
+
+  async listWallets(personaId: string): Promise<WalletDirectoryItem[]> {
+    const data = await request<ListWalletsResponse>('/sandbox/wallets', { personaId });
+    return data.wallets;
+  },
+
+  confirmTraceTarget(runId: string, personaId: string): Promise<ConfirmTraceTargetResponse> {
+    return request(`/runs/${seg(runId)}/trace-confirm`, { method: 'POST', personaId });
   },
 
   async getRunDetail(runId: string, personaId: string): Promise<RunDetailResponse> {

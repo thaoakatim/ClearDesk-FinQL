@@ -238,6 +238,17 @@ const BUILDERS: Readonly<Record<string, Builder>> = {
     );
   },
 
+  /* ---- trace target confirmation */
+  TRACE_TARGET_CONFIRMED: (_log, d) => {
+    const who = str(d, 'actor_id');
+    const acc = str(d, 'account_id');
+    return sentence(
+      'Xác nhận ví cần truy vết',
+      `${nameOf(who)} xác nhận ví nguồn${acc ? ` ${acc}` : ''} trước khi xem sơ đồ dòng tiền.`,
+      'info',
+    );
+  },
+
   /* ---- reading a document */
   VISION_OK: (_log, d) =>
     sentence('Đọc ảnh bằng OCR', `${targetLabel(str(d, 'target'))}: AI đã đọc xong, chờ nhân viên xác nhận.`, 'info'),

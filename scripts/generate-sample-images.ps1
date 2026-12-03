@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
   Renders the five synthetic OCR sample images of task O7 into public/samples/.
@@ -481,11 +481,13 @@ function New-DeathCertificate {
   $y = $title.Bottom + 92
   foreach ($field in @(
       @{ Label = 'Họ, chữ đệm, tên người đã chết:'; Value = 'VÕ VĂN THỊNH' },
+      @{ Label = 'Ngày, tháng, năm sinh:'; Value = '14/05/1960' },
       @{ Label = 'Số định danh cá nhân:'; Value = '079160009001' },
+      @{ Label = 'Quê quán:'; Value = 'Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh' },
       @{ Label = 'Ngày, tháng, năm chết:'; Value = '18/11/2026' },
       @{ Label = 'Nơi chết:'; Value = 'Thành phố Hồ Chí Minh' })) {
     $line = Add-Field $canvas $field.Label $field.Value $y $DOC_LEFT 34 36
-    $y = $line.Bottom + 54
+    $y = $line.Bottom + 44
   }
 
   # Machine-readable box: the values the OCR maps to subjectRef and deathDate.

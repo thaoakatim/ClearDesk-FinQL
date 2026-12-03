@@ -9,6 +9,9 @@ import {
   buildTrailModel,
   deriveFreezeScope,
   HIGH_RISK_THRESHOLD,
+  walletDisplayName,
+  walletPhoneSuffix,
+  walletRoleShort,
   type TrailModel,
   type TrailNode,
 } from './money-trail-model';
@@ -86,12 +89,18 @@ function EdgeRow({ edge }: { edge: MoneyTrailEdge }) {
 }
 
 function NodeDetails({ node, frozenTarget }: { node: TrailNode; frozenTarget: boolean }) {
+  const phoneSuffix = walletPhoneSuffix(node.phone);
   return (
     <Card surface="subtle" className="space-y-2 text-sm" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="break-all font-mono text-sm font-semibold text-ink">{node.id}</div>
-          <div className="type-caption text-ink-secondary">{nodeRoleText(node)}</div>
+          <div className="text-sm font-semibold text-ink">
+            {walletDisplayName(node)}
+            {phoneSuffix && <span className="ml-1.5 font-mono text-xs font-normal text-ink-muted">{phoneSuffix}</span>}
+          </div>
+          <div className="type-caption text-ink-secondary">
+            {nodeRoleText(node)} · <span className="font-mono text-ink-muted">{node.id}</span>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {node.riskScore !== null && (
@@ -159,10 +168,10 @@ export function MoneyTrailGraphPanel({ detail }: { detail: RunDetailResponse }) 
       <Card className="space-y-1 text-sm">
         <div className="type-card-label flex items-center gap-1.5 text-ink">
           <TriangleAlert className="h-4 w-4 text-danger-solid" aria-hidden="true" />
-          Đồ thị Truy vết Dòng tiền (Money-Trail Graph)
+          Đồ thị truy vết dòng tiền
         </div>
         <p className="type-caption text-ink-muted">
-          Chưa có cạnh dòng tiền hoặc đang đợi Worker hoàn tất TRACE MONEY_TRAIL.
+          Chưa có giao dịch dòng tiền hoặc đang đợi hệ thống truy vết xong.
         </p>
       </Card>
     );
@@ -189,7 +198,7 @@ export function MoneyTrailGraphPanel({ detail }: { detail: RunDetailResponse }) 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="type-card-label flex items-center gap-1.5 text-ink">
           <TriangleAlert className="h-4 w-4 text-danger-solid" aria-hidden="true" />
-          Đồ thị Truy vết Dòng tiền (Money-Trail Graph)
+          Đồ thị truy vết dòng tiền
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Pill tone="brand" className="tabular-nums">
@@ -283,9 +292,12 @@ export function MoneyTrailGraphPanel({ detail }: { detail: RunDetailResponse }) 
             const fill = node.isRoot ? BRAND : node.highRisk ? DANGER : '#FFFFFF';
             const stroke = node.highRisk ? DANGER : BRAND;
             const textFill = node.isRoot || node.highRisk ? '#FFFFFF' : BRAND;
-            const aria = `${node.id}, ${nodeRoleText(node)}${node.riskScore !== null ? `, rủi ro ${node.riskScore} trên 100` : ''}${
-              node.flagged ? ', bị gắn cờ' : ''
-            }`;
+            const displayName = walletDisplayName(node);
+            const phoneSuffix = walletPhoneSuffix(node.phone);
+            const subLabel = phoneSuffix ? `${walletRoleShort(node)} · ${phoneSuffix}` : walletRoleShort(node);
+            const aria = `${displayName}, ${walletRoleShort(node)}${phoneSuffix ? `, SĐT ${phoneSuffix}` : ''}${
+              node.riskScore !== null ? `, rủi ro ${node.riskScore} trên 100` : ''
+            }${node.flagged ? ', bị gắn cờ' : ''}`;
             return (
               <g
                 key={node.id}
@@ -313,7 +325,7 @@ export function MoneyTrailGraphPanel({ detail }: { detail: RunDetailResponse }) 
                 </text>
                 <text
                   x={point.x}
-                  y={point.y + NODE_R + 18}
+                  y={point.y + NODE_R + 16}
                   textAnchor="middle"
                   fontSize="11"
                   fontWeight="600"
@@ -321,9 +333,21 @@ export function MoneyTrailGraphPanel({ detail }: { detail: RunDetailResponse }) 
                   stroke="#FFFFFF"
                   strokeWidth="3"
                   paintOrder="stroke"
-                  className="font-mono"
                 >
-                  {node.id}
+                  {displayName}
+                </text>
+                <text
+                  x={point.x}
+                  y={point.y + NODE_R + 30}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontWeight="500"
+                  fill="#667085"
+                  stroke="#FFFFFF"
+                  strokeWidth="3"
+                  paintOrder="stroke"
+                >
+                  {subLabel}
                 </text>
               </g>
             );
@@ -384,7 +408,7 @@ export function FreezeScopePanel({ detail }: { detail: RunDetailResponse }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="type-card-label flex items-center gap-1.5 text-ink">
           <Snowflake className="h-4 w-4 text-danger-solid" aria-hidden="true" />
-          Phạm vi phong tỏa khẩn cấp (EMERGENCY_FREEZE)
+          Phạm vi khóa ví khẩn cấp
         </div>
         {scope && (
           <Pill tone={scope.targets.length > 0 ? 'danger' : 'neutral'} className="tabular-nums">
@@ -394,7 +418,7 @@ export function FreezeScopePanel({ detail }: { detail: RunDetailResponse }) {
       </div>
 
       {!graph || !scope ? (
-        <p className="type-caption text-ink-muted">Chưa có kết quả TRACE MONEY_TRAIL nên chưa xác định được phạm vi phong tỏa.</p>
+        <p className="type-caption text-ink-muted">Chưa có kết quả truy vết nên chưa xác định được phạm vi khóa ví.</p>
       ) : scope.targets.length === 0 ? (
         <Notice tone="warning" icon={<Ban className="h-4 w-4" aria-hidden="true" />}>
           <div className="font-semibold">Không có ví đủ điều kiện phong tỏa</div>
@@ -425,9 +449,7 @@ export function FreezeScopePanel({ detail }: { detail: RunDetailResponse }) {
                 <Pill tone={riskTone(node.riskScore)} className="tabular-nums">
                   Rủi ro {node.riskScore ?? '—'}/100
                 </Pill>
-                <Pill tone="danger" className="font-mono">
-                  FROZEN_OUTBOUND
-                </Pill>
+                <Pill tone="danger">Đã đánh dấu khóa chiều ra</Pill>
               </span>
             </li>
           ))}
@@ -455,18 +477,18 @@ export function FreezeScopePanel({ detail }: { detail: RunDetailResponse }) {
 
       {policy && (
         <p className="type-caption text-ink-secondary">
-          <span className="font-semibold text-ink">Policy khuyến nghị: </span>
+          <span className="font-semibold text-ink">Khuyến nghị xử lý: </span>
           {policy.recommendedAction}
         </p>
       )}
 
       <div className="type-caption space-y-1 rounded-xl border border-line bg-subtle px-3 py-2 text-ink-secondary">
         <p>
-          Phong tỏa chỉ khóa <span className="font-semibold text-ink">chiều tiền ra</span> (FROZEN_OUTBOUND) của ví đích có
-          rủi ro từ {HIGH_RISK_THRESHOLD} trở lên hoặc bị gắn cờ, và có thể hoàn nguyên. Ví nạn nhân và tài khoản
-          is_sensitive_flagged không bao giờ bị khóa; máy chủ kiểm tra lại điều này trước khi ghi.
+          Hệ thống chỉ khóa <span className="font-semibold text-ink">chiều tiền ra</span> của ví đích có điểm rủi ro từ{' '}
+          {HIGH_RISK_THRESHOLD} trở lên hoặc bị gắn cờ, và có thể mở lại sau xác minh. Ví nạn nhân và tài khoản được
+          bảo vệ đặc biệt không bao giờ bị khóa.
         </p>
-        <p>Hệ thống không tự phong tỏa: cần Risk Ops Hội sở (Tier 2) xác nhận 1 chạm.</p>
+        <p>Hệ thống không tự khóa ví: cần Risk Ops Hội sở xác nhận 1 chạm.</p>
       </div>
     </Card>
   );

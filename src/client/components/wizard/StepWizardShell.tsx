@@ -11,6 +11,7 @@ import { CaseBriefDock } from './CaseBriefDock';
 import { CopilotDrawer } from './CopilotDrawer';
 import { RunNotices } from './RunNotices';
 import { renderStepBody } from './step-registry';
+import { renderPb3Step } from './steps/Pb3Steps';
 import { UnsavedExitModal } from './UnsavedExitModal';
 import { WizardActionBar } from './WizardActionBar';
 import { WizardProgressBar } from './WizardProgressBar';
@@ -99,7 +100,14 @@ export function StepWizardShell() {
   if (opening) {
     body = <WizardBodySkeleton />;
   } else if (wizard.runId === null && wizardDetail === null) {
-    body = <WizardEmptyState playbookName={label.name} onHome={closeWizard} />;
+    body =
+      wizard.playbook === 'PLAYBOOK_3_SCAM_FREEZE' ? (
+        <ErrorBoundary key={stepKey} scope="pane" label={`Bước ${stepNumber}: ${step.title}`}>
+          {renderPb3Step(step.id, null)}
+        </ErrorBoundary>
+      ) : (
+        <WizardEmptyState playbookName={label.name} onHome={closeWizard} />
+      );
   } else {
     body = (
       <ErrorBoundary key={stepKey} scope="pane" label={`Bước ${stepNumber}: ${step.title}`}>

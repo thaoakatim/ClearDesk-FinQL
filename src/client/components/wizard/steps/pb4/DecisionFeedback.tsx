@@ -1,5 +1,6 @@
 import { Lock } from 'lucide-react';
 import { ErrorNotice } from '@client/components/common/ErrorNotice';
+import { runStatusInfo } from '@client/lib/copy/status-labels';
 import { DECISION_LABELS } from '@client/lib/run-rules';
 import type { DecisionController } from './use-decision';
 
@@ -26,10 +27,9 @@ export function DecisionFeedback({
       )}
       {result && (
         <div role="status" className="type-caption rounded-xl border border-success-border bg-success-bg px-3 py-2 text-success-text">
-          Đã ghi nhận: <span className="font-semibold">{DECISION_LABELS[result.decision]}</span> ·{' '}
-          <span className="break-all font-mono">{result.response.approvalId}</span> · run →{' '}
-          <span className="font-mono">{result.response.runStatus}</span>
-          {result.response.deduplicated && ' (quyết định này đã được ghi trước đó, không chạy Saga lần 2)'}
+          Đã ghi nhận: <span className="font-semibold">{DECISION_LABELS[result.decision]}</span> · Trạng thái:{' '}
+          <span className="font-medium">{runStatusInfo(result.response.runStatus).label}</span>
+          {result.response.deduplicated && ' (quyết định này đã được ghi trước đó)'}
         </div>
       )}
       {error && <ErrorNotice error={error} />}

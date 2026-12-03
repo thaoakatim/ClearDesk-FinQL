@@ -20,6 +20,7 @@ export type PermissionAction =
   | 'OPEN_ESTATE_PHASE2'
   | 'INJECT_SCENARIO'
   | 'CREATE_TICKET'
+  | 'CONFIRM_TRACE_TARGET'
   | 'USE_COPILOT'
   | 'RERUN_EVIDENCE_QUERY'
   | 'RESET_SANDBOX';
@@ -107,6 +108,11 @@ export const PERMISSION_MATRIX: Readonly<Record<PermissionAction, PermissionRule
     roles: BOTH_TIERS,
     label: 'Tạo ticket mới (mô tả bằng ngôn ngữ tự nhiên)',
     deniedReason: 'Chỉ nhân viên được tạo ticket.',
+  },
+  CONFIRM_TRACE_TARGET: {
+    roles: BOTH_TIERS,
+    label: 'Xác nhận ví cần truy vết',
+    deniedReason: 'Chỉ nhân viên mới xác nhận ví cần truy vết được.',
   },
   USE_COPILOT: {
     roles: BOTH_TIERS,

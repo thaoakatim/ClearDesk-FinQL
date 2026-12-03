@@ -14,7 +14,16 @@ export interface HeirDraft {
 
 export type OcrDraft =
   | { target: 'PB2_BILL'; txnId: string; claimedAmount: string }
-  | { target: 'PB4_DEATH_CERT'; subjectRef: string; deathDate: string }
+  | {
+      target: 'PB4_DEATH_CERT';
+      subjectRef: string;
+      deathDate: string;
+      fullName: string;
+      dateOfBirth: string;
+      nationalId: string;
+      hometown: string;
+      placeOfDeath: string;
+    }
   | { target: 'PB4_NOTARIZED'; subjectRef: string; noticeStartDate: string; notarizedDate: string; heirs: HeirDraft[] };
 
 export interface DraftCheck {
@@ -54,7 +63,16 @@ export function toDraft(fields: VisionOcrFields): OcrDraft {
         claimedAmount: fields.claimedAmountVnd === null ? '' : String(fields.claimedAmountVnd),
       };
     case 'PB4_DEATH_CERT':
-      return { target: 'PB4_DEATH_CERT', subjectRef: fields.subjectRef, deathDate: fields.deathDate };
+      return {
+        target: 'PB4_DEATH_CERT',
+        subjectRef: fields.subjectRef,
+        deathDate: fields.deathDate,
+        fullName: fields.fullName ?? '',
+        dateOfBirth: fields.dateOfBirth ?? '',
+        nationalId: fields.nationalId ?? '',
+        hometown: fields.hometown ?? '',
+        placeOfDeath: fields.placeOfDeath ?? '',
+      };
     case 'PB4_NOTARIZED':
       return {
         target: 'PB4_NOTARIZED',
@@ -157,6 +175,21 @@ export function checkDraft(draft: OcrDraft, ticketSubjectRef: string, original?:
     case 'PB4_DEATH_CERT':
       requireSubject(draft.subjectRef);
       requireDate('deathDate', draft.deathDate, 'Ngày mất');
+      if (draft.dateOfBirth.trim() !== '') requireDate('dateOfBirth', draft.dateOfBirth, 'Ngày sinh');
+      if (draft.nationalId.trim() !== '') {
+        const nid = draft.nationalId.trim();
+        const origNid = original?.target === 'PB4_DEATH_CERT' ? (original.nationalId ?? '').trim() : '';
+        if (nid.includes('*')) {
+          if (nid === origNid && origNid !== '') {
+            keptMaskedCount += 1;
+          } else {
+            maskedCount += 1;
+            errors.nationalId = EDITED_MASK_MESSAGE;
+          }
+        } else if (!NATIONAL_ID_PATTERN.test(nid)) {
+          errors.nationalId = 'CCCD 12 số hoặc CMND 9 số, chỉ gồm chữ số.';
+        }
+      }
       break;
     case 'PB4_NOTARIZED': {
       requireSubject(draft.subjectRef);
@@ -199,7 +232,16 @@ export function toFields(draft: OcrDraft): VisionOcrFields {
       };
     }
     case 'PB4_DEATH_CERT':
-      return { target: 'PB4_DEATH_CERT', subjectRef: draft.subjectRef.trim(), deathDate: draft.deathDate.trim() };
+      return {
+        target: 'PB4_DEATH_CERT',
+        subjectRef: draft.subjectRef.trim(),
+        deathDate: draft.deathDate.trim(),
+        ...(draft.fullName.trim() ? { fullName: draft.fullName.trim() } : {}),
+        ...(draft.dateOfBirth.trim() ? { dateOfBirth: draft.dateOfBirth.trim() } : {}),
+        ...(draft.nationalId.trim() ? { nationalId: draft.nationalId.trim() } : {}),
+        ...(draft.hometown.trim() ? { hometown: draft.hometown.trim() } : {}),
+        ...(draft.placeOfDeath.trim() ? { placeOfDeath: draft.placeOfDeath.trim() } : {}),
+      };
     case 'PB4_NOTARIZED':
       return {
         target: 'PB4_NOTARIZED',

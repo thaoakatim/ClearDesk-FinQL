@@ -51,7 +51,16 @@ const HeirSchema = z.object({ fullName: z.string().max(200), nationalId: z.strin
 
 const StoredFieldsSchema = z.discriminatedUnion('target', [
   z.object({ target: z.literal('PB2_BILL'), txnId: z.string().max(100), claimedAmountVnd: z.number().nullable() }),
-  z.object({ target: z.literal('PB4_DEATH_CERT'), subjectRef: z.string().max(100), deathDate: z.string().max(40) }),
+  z.object({
+    target: z.literal('PB4_DEATH_CERT'),
+    subjectRef: z.string().max(100),
+    deathDate: z.string().max(40),
+    fullName: z.string().max(200).optional(),
+    dateOfBirth: z.string().max(40).optional(),
+    nationalId: z.string().max(40).optional(),
+    hometown: z.string().max(250).optional(),
+    placeOfDeath: z.string().max(250).optional(),
+  }),
   z.object({
     target: z.literal('PB4_NOTARIZED'),
     subjectRef: z.string().max(100),

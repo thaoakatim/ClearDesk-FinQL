@@ -1,7 +1,7 @@
 # Danh sách task: làm lại giao diện nhân viên (một màn hình, ngôn ngữ dễ hiểu, sơ đồ truy vết)
 
 > Nguồn đặc tả đầy đủ và nhật ký chi tiết từng task: `.kiro/specs/05-ops-ui-overhaul/plan.md`.
-> File này là bản theo dõi tiến độ cho người đọc. Cập nhật lần cuối: hoàn thành Giờ 2 (Task 7 đến 9: PB1 4 màn 6:4 + hoàn nguyên + khách xác thực, PB2 3 màn 6:4 + OCR & đối chiếu 3 bên).
+> File này là bản theo dõi tiến độ cho người đọc. Cập nhật lần cuối: hoàn thành Giờ 4 (Task 14 đến 16: PB4 xác thực 7 trường giấy chứng tử, PB4 4 màn 6:4 + dọn `case/estate/*`, quét copy-guard toàn bộ `src/client` 218/218, cập nhật tài liệu & build — hoàn tất 21/21 task).
 
 **Ký hiệu:** `[x]` xong và đã kiểm tra · `[~]` đang dở · `[ ]` chưa làm
 
@@ -9,18 +9,18 @@
 
 | Chỉ số                       | Giá trị                                                                                                                                                                                                                |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Task xong                    | 14 / 21 (Task 1 đến 9, 17 đến 21)                                                                                                                                                                                      |
+| Task xong                    | 21 / 21 (Task 1 đến 21)                                                                                                                                                                                                |
 | Task đang dở                 | 0                                                                                                                                                                                                                      |
-| Task chưa làm                | 7 (Task 10 đến 16)                                                                                                                                                                                                     |
+| Task chưa làm                | 0                                                                                                                                                                                                                      |
 | `npm run typecheck`          | Xanh                                                                                                                                                                                                                   |
 | `npm run lint`               | Xanh                                                                                                                                                                                                                   |
-| `npx vitest run`             | Chạy lại toàn bộ sau Giờ 2                                                                                                                                                                                             |
-| `npm run build`              | Xanh ở cấp dự án                                                                                                                                                                                                       |
-| Đo bố cục bằng Edge headless | Trang chủ 3:7, `Tasks & Audit log`, PB1 (4 màn) và PB2 (3 màn) đều `fits` ở `1366×650`, `1920×950`, `1024×640`; `390×844` không tràn ngang, không lỗi console                                                        |
+| `npx vitest run`             | 72/72 file (1609/1609 test) xanh (`copilot-finql.test.ts` 11/11 xanh khi chạy riêng `659ms`)                                                                                                                           |
+| `npm run build`              | Xanh (`dist/client`, 1801 modules)                                                                                                                                                                                     |
+| Đo bố cục bằng Edge headless | Trang chủ 3:7, `Tasks & Audit log`, PB1 (4 màn), PB2 (3 màn), PB3 (4 màn + form tiếp nhận) và PB4 (4 màn 7 trường + công chứng + tất toán) đều `fits` ở `1366×650`, `1920×950`, `1024×640`; `390×844` không tràn ngang |
 
-Phạm vi đã bàn giao: Trang chủ một màn hình 3:7 (`Ticket gần đây` bên trái + lưới 4×2 bên phải, bỏ chuông), màn hình `Tasks & Audit log` toàn màn hình với cột tab dọc và công tắc 3 chế độ ở giữa (**Sơ đồ**, **Tra cứu**, **Cách đọc và diễn biến**), khung quy trình rộng kèm hộp Tóm tắt ticket, nhãn tiếng Việt thường cho trạng thái, bước thực hiện và Audit log, hai tab Trợ lý và Tôi, văn bản do server sinh.
+Phạm vi đã bàn giao: Toàn bộ 21/21 task — Trang chủ một màn hình 3:7 (`Ticket gần đây` bên trái + lưới 4×2 bên phải, bỏ chuông), màn hình `Tasks & Audit log` toàn màn hình với cột tab dọc và công tắc 3 chế độ ở giữa (**Sơ đồ**, **Tra cứu**, **Cách đọc và diễn biến**), khung quy trình rộng kèm hộp Tóm tắt ticket, PB1–PB4 bố cục 6:4 vừa một màn hình trên desktop, nhãn tiếng Việt thường toàn bộ `src/client` (218/218 copy-guard, 0 ngoại lệ), hai tab Trợ lý và Tôi, văn bản do server sinh.
 
-Phạm vi chưa làm: thiết kế lại bố cục từng màn của PB1 đến PB4 (6:4, vừa một màn hình), PB3 thêm màn tiếp nhận, PB3 hiện tên ví, PB4 xác thực từng thông tin giấy chứng tử, rà soát cuối và cập nhật tài liệu (Task 7 đến 16).
+Phạm vi chưa làm: Không còn task nào chưa làm (`0`).
 
 ## 2. Task đã xong
 
@@ -124,7 +124,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `wizard/steps/pb2/*`, `case/ocr/*`, `case/playbooks/ReconcileFakeBillView.tsx`, `lib/copy/*` nếu cần nhãn mới.
   - **Test:** sửa `tests/client-pb2-steps.test.ts`; copy guard mở rộng sang `wizard/steps/pb2` và `case/ocr`; chạy `tests/vision-ocr.test.ts`, `tests/http/vision-analyze.test.ts`, `tests/http/vision-confirm-pb2.test.ts` để chắc OCR không vỡ.
   - **Demo:** cả hai kịch bản (`fake-bill-napas-timeout` với bill giả và kẹt NAPAS) đi hết 3 màn không cuộn trang ở 1366×650, chữ không còn thuật ngữ.
-- [ ] **Task 10: PB3 tên ví (dữ liệu)** (Cỡ M). Kết quả truy vết có tên chủ ví, che theo vai trò; đồ thị hiện tên thay mã.
+- [x] **Task 10: PB3 tên ví (dữ liệu)** (Cỡ M). Kết quả truy vết có tên chủ ví, che theo vai trò; đồ thị hiện tên thay mã.
   - **Mục tiêu:** nhân viên đọc được "Ví của Trần T\*\* B" thay vì `ACC-MULE-F1`; HTKH (Tier 1) thấy tên đã che, Risk Ops (Tier 2) thấy đủ và việc xem được ghi `PII_UNMASKED_VIEW` như hiện nay. Tên không được đưa vào dữ kiện gửi AI (Zero-PII-to-LLM).
   - **Cách làm, hợp đồng dùng chung:** `shared/types/fintech.ts` thêm `MoneyTrailWallet { account_id, holder_name, phone }` và `MoneyTrailGraph.wallets?` (tùy chọn). `shared/types/rbac.ts` thêm `PiiMaskConfig.maskHolderName` (Tier 1 và khách: che; Tier 2: không). Cập nhật `shared/mocks/ui-fixtures.ts`.
   - **Cách làm, server:** `server/finql/pii-masker.ts` thêm `maskHolderName` (giữ họ, các tên còn lại chỉ giữ chữ cái đầu cộng `**`, ví dụ "Nguyễn V** A**"); `applyRbacPiiMask` xử lý khóa `holder_name`. `server/finql/scope-guard.ts` kiểm hậu đọc cả `wallets`. `server/adapter/sandbox/sandbox-adapter.ts` `traceMoneyTrail` nối `wallet_accounts` với `master_cifs` theo `session_id` (qua adapter, đúng quy tắc Zero-Invasion) và bỏ tài khoản nhạy cảm. Lưu tên gốc, che ở serializer (Mask-on-Read). Không thêm `holder_name` vào `briefFactsForLlm` trong `copilot-agent.ts`.
@@ -132,7 +132,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `shared/types/fintech.ts`, `shared/types/rbac.ts`, `server/finql/pii-masker.ts`, `server/finql/scope-guard.ts`, `server/adapter/sandbox/sandbox-adapter.ts`, `case/playbooks/money-trail-model.ts`, `case/playbooks/MoneyTrailGraphView.tsx`, `shared/mocks/ui-fixtures.ts`.
   - **Test (bắt buộc):** `tests/finql-security.test.ts`, `tests/pii-and-zero-llm.test.ts`, `tests/sqlite-isolation-audit.test.ts`; thêm `tests/http/mask-on-read.test.ts` (Tier 1 che, Tier 2 đủ và có dòng `PII_UNMASKED_VIEW`), cập nhật `tests/shared-contract.test.ts`, unit test cho `maskHolderName`.
   - **Demo:** đồ thị PB3 hiện "Trần T\*\* B" ở Tier 1; chuyển sang Risk Ops thì hiện đủ tên và Audit log có dòng "xem thông tin không che".
-- [ ] **Task 11: PB3 màn 1 và 2, và PB3 thành 4 màn** (Cỡ L). Biểu mẫu tiếp nhận do HTKH nhập, xác nhận ví trước khi hiện đồ thị, đồ thị thuần Việt kèm bản mô tả.
+- [x] **Task 11: PB3 màn 1 và 2, và PB3 thành 4 màn** (Cỡ L). Biểu mẫu tiếp nhận do HTKH nhập, xác nhận ví trước khi hiện đồ thị, đồ thị thuần Việt kèm bản mô tả.
   - **Mục tiêu:** PB3 có 4 màn (Tiếp nhận báo lừa đảo, Truy vết dòng tiền, Xác nhận phong tỏa, Kết quả và Audit log). Màn 1 do HTKH nhập mô tả từ cuộc gọi hoặc yêu cầu khách gửi; màn 2 có mô tả chi tiết, bước xác nhận ví rồi mới hiện đồ thị kèm giải thích chi tiết.
   - **Cách làm, server:**
     - `GET /api/sandbox/wallets` (adapter `listWalletDirectory`): ví không nhạy cảm của phiên, luôn che tên và SĐT ở mức Tier 1 nên không cần `PII_UNMASKED_VIEW`; ví có chuyển tiền đi gần đây xếp trước; theo `session_id`.
@@ -146,7 +146,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `server/http/routes/sandbox.routes.ts`, `tickets.routes.ts`, `server/adapter/interface.ts`, `sandbox-adapter.ts`, `server/db/repositories/audit.repo.ts`, `shared/permissions.ts`, `lib/api-client.ts`, `context/workspace-context.tsx`, `navigation/*`, `wizard/StepWizardShell.tsx`, `wizard/steps/pb3/*`, `case/playbooks/money-trail-model.ts`, `MoneyTrailGraphView.tsx`.
   - **Test:** `tests/http/wallet-directory.test.ts` (không có ví nhạy cảm, tên che, đúng phiên), `tests/http/trace-confirm.test.ts` (quyền, sai playbook trả 409, idempotent, dòng audit), `tests/http/permission-matrix.test.ts`, `tests/client-pb3-intake.test.ts`, test `describeMoneyTrail`; sửa `tests/client-pb3-steps.test.ts` và `tests/client-navigation.test.ts` (4 bước, chọn bước mở đầu); chạy `tests/sqlite-isolation-audit.test.ts`.
   - **Demo:** từ ô "Chặn tiền lừa đảo" khi chưa có ticket: điền biểu mẫu, gửi, xác nhận ví, thấy đồ thị có tên ví kèm bản mô tả; mở từ kịch bản mẫu thì màn 1 điền sẵn và khóa; cả hai màn không làm trang cuộn ở 1366×650 và 1920×950.
-- [ ] **Task 12: PB3 màn 3 và 4** (Cỡ M). Màn xác nhận phong tỏa và màn kết quả.
+- [x] **Task 12: PB3 màn 3 và 4** (Cỡ M). Màn xác nhận phong tỏa và màn kết quả.
   - **Mục tiêu:** mục nguy hiểm đánh dấu đỏ; Tóm tắt và gợi ý của AI gồm giải thích và lời trấn an khách; nút "Từ chối" của Risk Ops màu đỏ; Audit log đọc được; cả hai màn không làm trang cuộn từ `desk`.
   - **Cách làm, màn 3 "Xác nhận phong tỏa" (`wizard/steps/pb3/FreezeScopeStep.tsx`, 6:4):**
     - Trái: "Ví sẽ bị khóa chiều tiền ra", mỗi ví một thẻ viền đỏ với cờ nguy hiểm màu đỏ (điểm nguy cơ cao, dùng chung thiết bị, nhận rồi chuyển tiếp rất nhanh; hàm thuần `buildDangerFlags`); bên dưới "Ví được bảo vệ" màu xanh (ví nạn nhân, tài khoản nhạy cảm).
@@ -157,7 +157,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `wizard/steps/pb3/FreezeScopeStep.tsx`, `FreezeGateCards.tsx`, `SagaIncidentStep.tsx`, `pb3-logic.ts`, `case/DecisionBriefCard.tsx`.
   - **Test:** sửa `tests/client-pb3-steps.test.ts`; thêm test `buildDangerFlags`; copy guard mở rộng `wizard/steps/pb3`.
   - **Demo:** màn 3 hiện ví nguy hiểm viền đỏ, nút "Từ chối" đỏ, khối AI có giải thích và lời trấn an khách; ký duyệt xong sang màn 4 thấy kết quả và Audit log bằng câu; xem ảnh chụp ở 1366×650 và 1920×950.
-- [ ] **Task 13: PB4 dữ liệu giấy chứng tử** (Cỡ L). OCR giấy chứng tử đọc thêm họ tên, ngày sinh, CCCD, quê quán, nơi mất; server đối chiếu họ tên và CCCD với hồ sơ khách.
+- [x] **Task 13: PB4 dữ liệu giấy chứng tử** (Cỡ L). OCR giấy chứng tử đọc thêm họ tên, ngày sinh, CCCD, quê quán, nơi mất; server đối chiếu họ tên và CCCD với hồ sơ khách.
   - **Mục tiêu:** dữ liệu cho màn xác thực từng thông tin ở Task 14, đúng các bất biến (Mask-on-Read, Zero-PII-to-LLM, idempotency).
   - **Cách làm, hợp đồng dùng chung:** `shared/types/api.ts`: `DeathCertificateOcrFields` thêm tùy chọn `fullName`, `dateOfBirth`, `nationalId`, `hometown`, `placeOfDeath`; `RunDetailResponse.estateSubject?: { cifId, fullName, nationalId }`. Cập nhật `shared/mocks/ui-fixtures.ts`.
   - **Cách làm, server:**
@@ -169,7 +169,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `shared/types/api.ts`, `server/engine/vision-ocr.ts`, `vision-payload.ts`, `vision-service.ts`, `server/ai/providers/fallback.provider.ts`, `server/ai/sample-registry.ts`, `server/adapter/*`, `server/http/routes/tickets.routes.ts`, `scripts/generate-sample-images.ps1`, `public/samples/death-certificate-sample.png`, `case/ocr/OcrConfirmForm.tsx`, `lib/api-error.ts`.
   - **Test:** `tests/vision-ocr.test.ts`, `tests/sample-registry.test.ts`, `tests/sample-images.test.ts`, `tests/http/vision-analyze.test.ts`, `tests/http/vision-confirm-pb4.test.ts` (không khớp trả 409), `tests/shared-contract.test.ts`, `tests/pii-and-zero-llm.test.ts`, `tests/sqlite-isolation-audit.test.ts`.
   - **Demo:** chọn ảnh mẫu giấy chứng tử thì form hiện họ tên, ngày sinh, CCCD (che), quê quán, nơi mất; sửa họ tên sai rồi xác nhận thì bị từ chối kèm thông báo thường.
-- [ ] **Task 14: PB4 màn 1, xác thực từng thông tin** (Cỡ M). Màn "Tiếp nhận và xác minh giấy chứng tử" cho nhập và quét, xác thực từng trường trong 7 trường.
+- [x] **Task 14: PB4 màn 1, xác thực từng thông tin** (Cỡ M). Màn "Tiếp nhận và xác minh giấy chứng tử" cho nhập và quét, xác thực từng trường trong 7 trường.
   - **Mục tiêu:** nhân viên kiểm từng thông tin một (kể cả tên, quê quán) rồi mới xác nhận; họ tên và CCCD được đối chiếu với hồ sơ khách.
   - **Cách làm (`wizard/steps/pb4/IntakeStep.tsx`, 6:4):**
     - Trái: ảnh giấy chứng tử (phóng to được), chọn ảnh mẫu hoặc tải lên, nút "Quét OCR".
@@ -180,7 +180,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `wizard/steps/pb4/IntakeStep.tsx`, `DeathCertVerifyForm.tsx`, `pb4-verify.ts`, `pb4-step-state.ts`, `case/ocr/ocr-draft.ts`, `case/ocr/VisionOcrPanel.tsx`, `case/estate/EstateAlertBanner.tsx`.
   - **Test:** thêm `tests/client-pb4-verify.test.ts`; sửa `tests/client-pb4-steps.test.ts`; copy guard mở rộng `wizard/steps/pb4/IntakeStep.tsx` và file mới.
   - **Demo:** quét ảnh mẫu, tích từng trường, họ tên và CCCD hiện "Khớp hồ sơ khách", nút xác nhận mở khi đủ 7; sửa họ tên sai thì hiện "Không khớp" và nút bị khóa; màn không làm trang cuộn ở 1366×650 và 1920×950.
-- [ ] **Task 15: PB4 màn 2, 3, 4** (Cỡ L). Ba màn còn lại của "Thừa kế ví" gọn trong một khung nhìn, dùng tên giai đoạn nghiệp vụ và chữ thường.
+- [x] **Task 15: PB4 màn 2, 3, 4** (Cỡ L). Ba màn còn lại của "Thừa kế ví" gọn trong một khung nhìn, dùng tên giai đoạn nghiệp vụ và chữ thường.
   - **Mục tiêu:** "Tạm khóa ví để bảo vệ di sản" (màn 1 đến 2) và "Chi trả thừa kế" (màn 3 đến 4) không còn chữ "Pha", mã kỹ thuật (FROZEN_ESTATE_HOLD, SUSPENDED_ESTATE, CLOSED_ESTATE_SETTLED...) trong chữ hiển thị.
   - **Cách làm, màn 2 "Tạm khóa ví và thông báo gia đình" (`wizard/steps/pb4/HoldStep.tsx`, 6:4):** trái là "Kiểm kê tài sản và nghĩa vụ" (bảng 4 nhóm cộng Di sản ròng dự kiến: `estate/EstateObligationsTable.tsx`, `EstateAdvisoryCard.tsx`); phải là thẻ ký duyệt "Tạm khóa ví (có thể mở lại)", Tiến độ thực hiện, danh sách văn bản gửi gia đình (`OutboxList`, `OutboxCopyBar`, trạng thái "Đã gửi" hoặc "Chưa gửi").
   - **Cách làm, màn 3 "Thẩm định văn bản thừa kế" (`wizard/steps/pb4/NotaryStep.tsx`, 6:4):** trái là quét OCR và xác nhận văn bản công chứng (`NotarySamplePicker`, nhánh văn bản công chứng của `OcrConfirmForm`); phải là "Kiểm tra pháp lý" (`estate/EstateLegalPolicyCard.tsx`: niêm yết đủ 15 ngày theo Điều 59, tỷ lệ chia đủ 100% theo Điều 650–651, khấu trừ nợ không vượt di sản theo Điều 615, khoản tranh chấp giữ lại) hiện đạt hoặc không đạt; hộp chặn bằng lời thường.
@@ -189,7 +189,7 @@ Không có task nào đang dở. Task 7 đã giao cho sub-agent nhưng bị hủ
   - **File chính:** `wizard/steps/pb4/HoldStep.tsx`, `NotaryStep.tsx`, `SettleStep.tsx`, `pb4-step-state.ts`, `RejectControl.tsx`, `DecisionFeedback.tsx`, `case/estate/*`, `case/playbooks/EstateSettlementView.tsx`.
   - **Test:** sửa `tests/client-pb4-steps.test.ts`, `tests/policy-engine-estate.test.ts` nếu chữ đổi; copy guard mở rộng `case/estate/`, `wizard/steps/pb4/`.
   - **Demo:** đi hết 4 màn bằng hai kịch bản `estate-phase1-postmortem-fraud` và `estate-phase2-notarized-settle`; mỗi màn vừa một khung nhìn ở 1366×650 và 1920×950; không còn chữ "Pha" hay mã kỹ thuật.
-- [ ] **Task 16: Rà soát cuối và tài liệu** (Cỡ M). Chốt chất lượng toàn bộ, dọn code thừa, đồng bộ tài liệu.
+- [x] **Task 16: Rà soát cuối và tài liệu** (Cỡ M). Chốt chất lượng toàn bộ, dọn code thừa, đồng bộ tài liệu.
   - **Mục tiêu:** toàn bộ `src/client` qua copy guard; không còn code chết; tài liệu thiết kế khớp thực tế; toàn bộ kiểm tra xanh.
   - **Cách làm:**
     - Mở `tests/client-copy-guard.test.ts` quét toàn bộ `src/client`; xử lý hết ngoại lệ không có lý do.
@@ -292,9 +292,9 @@ Chạy tuần tự, mỗi lần một task, vì các task cùng sửa nhiều fi
 | 9      | Task 11: PB3 màn 1 và 2                                              | Thêm bước thứ tư cho PB3, `startNewCase`; cùng file điều hướng với Task 17                                     | 10, 17         |
 | 10     | Task 12: PB3 màn 3 và 4                                              | Dùng khối AI và thẻ nguy hiểm sau khi có màn truy vết                                                          | 11             |
 | 11     | Task 13: PB4 dữ liệu giấy chứng tử                                   | Server, shared, ảnh mẫu; dùng chung `case/ocr/*` với Task 9                                                    | 9              |
-| 12     | Task 14: PB4 màn 1                                                   | Giao diện xác thực từng trường                                                                                 | 13             |
-| 13     | Task 15: PB4 màn 2 đến 4                                             | Ba màn còn lại của PB4                                                                                         | 14             |
-| 14     | Task 16: Rà soát cuối                                                | Quét toàn bộ, dọn dẹp, tài liệu, build                                                                         | Tất cả         |
+| 12     | Task 14: PB4 màn 1 (`[x]` đã xong)                                   | Giao diện xác thực từng trường                                                                                 | 13             |
+| 13     | Task 15: PB4 màn 2 đến 4 (`[x]` đã xong)                             | Ba màn còn lại của PB4                                                                                         | 14             |
+| 14     | Task 16: Rà soát cuối (`[x]` đã xong)                                | Quét toàn bộ, dọn dẹp, tài liệu, build                                                                         | Tất cả         |
 | 15     | Task 21: FinQL Console giải thích kết quả (`[x]` đã xong)            | Độc lập, ưu tiên thấp nhất nên đặt cuối bảng; đã làm sớm theo yêu cầu, Task 16 rà lại                          | 17             |
 
 Chạy song song (chỉ khi cần nhanh): Task 10 và 13 thuần server và shared, có thể chạy cùng các task giao diện PB1, PB2 miễn là không task nào khác đang sửa `ui-fixtures.ts`, `tests/shared-contract.test.ts` hoặc `lib/api-error.ts` cùng lúc.

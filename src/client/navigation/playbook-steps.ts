@@ -24,7 +24,7 @@ export interface PlaybookStep<Id extends string = string> {
 
 export const PB1_STEP_IDS = ['case-summary', 'policy-approval', 'saga-handoff', 'final-result'] as const;
 export const PB2_STEP_IDS = ['bill-vision', 'reconcile-approval', 'saga-audit'] as const;
-export const PB3_STEP_IDS = ['money-trail', 'freeze-scope', 'saga-incident'] as const;
+export const PB3_STEP_IDS = ['scam-intake', 'money-trail', 'freeze-scope', 'saga-incident'] as const;
 export const PB4_STEP_IDS = ['estate-intake', 'estate-hold', 'estate-notary', 'estate-settle'] as const;
 
 export type Pb1StepId = (typeof PB1_STEP_IDS)[number];
@@ -75,6 +75,11 @@ const PB2_STEPS: readonly PlaybookStep<Pb2StepId>[] = [
 ];
 
 const PB3_STEPS: readonly PlaybookStep<Pb3StepId>[] = [
+  {
+    id: 'scam-intake',
+    title: 'Tiếp nhận báo lừa đảo',
+    subtitle: 'Ghi nhận thông tin cuộc gọi hoặc yêu cầu khách gửi',
+  },
   {
     id: 'money-trail',
     title: 'Truy vết dòng tiền',

@@ -20,6 +20,10 @@ const idKey = (id: string): string => id.trim().toUpperCase();
 
 export interface TrailNode {
   id: string;
+  /** Masked or unmasked holder name from `graph.wallets`, or null when absent. */
+  holderName: string | null;
+  /** Masked or unmasked phone from `graph.wallets`, or null when absent. */
+  phone: string | null;
   /** Hops from the root following the money direction. Nodes the root cannot reach sit one column after the deepest one. */
   depth: number;
   isRoot: boolean;
@@ -39,11 +43,34 @@ export interface TrailModel {
   columns: number;
 }
 
+/** Human-readable wallet label ("Trần T** B**" or fallback to account id). */
+export function walletDisplayName(node: Pick<TrailNode, 'id' | 'holderName'>): string {
+  return node.holderName ? node.holderName : node.id;
+}
+
+/** Last 3 digits of phone ("···789") when available. */
+export function walletPhoneSuffix(phone: string | null): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\s+/g, '');
+  return digits.length >= 3 ? `···${digits.slice(-3)}` : null;
+}
+
+/** Short Vietnamese role for graph node caption. */
+export function walletRoleShort(node: Pick<TrailNode, 'isRoot' | 'depth'>): string {
+  if (node.isRoot) return 'Ví nạn nhân';
+  return `Ví nhận tầng ${node.depth}`;
+}
+
 /** Nodes of the graph with depth, risk and adjacency. Order: root first, then first appearance in `edges`. */
-export function buildTrailModel(graph: Pick<MoneyTrailGraph, 'rootAccountId' | 'edges' | 'flaggedAccountIds'>): TrailModel {
+export function buildTrailModel(
+  graph: Pick<MoneyTrailGraph, 'rootAccountId' | 'edges' | 'flaggedAccountIds' | 'wallets'>,
+): TrailModel {
   const edges = graph.edges ?? [];
   const flagged = new Set((graph.flaggedAccountIds ?? []).map(idKey));
   const rootKey = graph.rootAccountId ? idKey(graph.rootAccountId) : '';
+  const walletMap = new Map(
+    (graph.wallets ?? []).map((w) => [idKey(w.account_id), { holderName: w.holder_name, phone: w.phone }]),
+  );
 
   const display = new Map<string, string>();
   const remember = (id: string) => {
@@ -81,8 +108,11 @@ export function buildTrailModel(graph: Pick<MoneyTrailGraph, 'rootAccountId' | '
     const outgoing = edges.filter((e) => idKey(e.from_account_id) === key);
     const riskScore = incoming.length > 0 ? Math.max(...incoming.map((e) => e.target_risk_score)) : null;
     const isFlagged = flagged.has(key);
+    const walletInfo = walletMap.get(key);
     return {
       id,
+      holderName: walletInfo?.holderName ?? null,
+      phone: walletInfo?.phone ?? null,
       depth: depth.get(key) ?? deepest + 1,
       isRoot: key === rootKey,
       flagged: isFlagged,

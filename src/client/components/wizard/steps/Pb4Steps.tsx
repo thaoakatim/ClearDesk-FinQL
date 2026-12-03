@@ -26,7 +26,7 @@ export function renderPb4Step(stepId: string, detail: RunDetailResponse): ReactN
     default:
       return (
         <Card role="status" className="type-body text-ink-muted">
-          Bước <span className="font-mono">{stepId}</span> không thuộc Playbook 4.
+          Bước <span className="font-mono">{stepId}</span> không thuộc quy trình Thừa kế tài sản ví.
         </Card>
       );
   }

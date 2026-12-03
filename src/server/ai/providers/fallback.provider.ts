@@ -155,6 +155,11 @@ export class FallbackAiProvider implements IAiProvider {
         documentType: 'DEATH_CERTIFICATE',
         subjectRef: 'CIF-ESTATE-001',
         deathDate: '2026-11-18',
+        fullName: 'Võ Văn Thịnh',
+        dateOfBirth: '1960-05-14',
+        nationalId: '079160009001',
+        hometown: 'Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh',
+        placeOfDeath: 'Thành phố Hồ Chí Minh',
         visualAnomalyScore: 8,
         notes: 'Giấy chứng tử mẫu đọc được đầy đủ trường bắt buộc (đọc ở chế độ dự phòng).',
       } as T;

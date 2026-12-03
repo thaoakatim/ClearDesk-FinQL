@@ -1,10 +1,12 @@
 import type { ActorRole, AuditLog, RunDetailResponse, StaffRole, VisionResult, VisionTarget } from '@shared/types';
+import { ESTATE_PHASE2_TRIGGER } from '@shared/types';
 // Relative imports on purpose: this module is pure and also type-checked by the server/test project,
 // whose path map has no `@client/*` (same rule as navigation/derive-initial-step.ts).
 import {
   estatePhase2Child,
   findApproval,
   isEstatePhase2,
+  RUN_STATUS_LABELS,
   visionResultsFor,
   type ApprovalDecision,
 } from '../../../../lib/run-rules';
@@ -79,6 +81,16 @@ export function isEstateSettled(detail: RunDetailResponse): boolean {
   );
 }
 
+/** Phase 1 root run already completed its hold Saga; payout must run on its Phase 2 child run. */
+export function isCompletedPhase1Root(detail: RunDetailResponse): boolean {
+  return (
+    isPhase1Done(detail) &&
+    detail.run.status === 'COMPLETED' &&
+    detail.run.trigger_source !== ESTATE_PHASE2_TRIGGER &&
+    !isEstateSettled(detail)
+  );
+}
+
 /** A Saga of this run is executing or compensating right now. */
 export function isSagaRunning(detail: RunDetailResponse): boolean {
   return (
@@ -121,13 +133,18 @@ export interface IntakeState {
 
 export function deriveIntakeState(detail: RunDetailResponse): IntakeState {
   const auditReady = hasEstateAuditEvidence(detail);
+  const deathCertConfirmed = hasConfirmedVision(detail, 'PB4_DEATH_CERT');
+  let disabledReason: string | null = null;
+  if (!deathCertConfirmed && !auditReady) {
+    disabledReason = 'Cần xác nhận thông tin giấy chứng tử và đợi kết quả kiểm kê tài sản sẵn sàng.';
+  } else if (!auditReady) {
+    disabledReason = 'Chưa có kết quả kiểm kê tài sản. Đợi hệ thống kiểm tra xong hoặc đọc lại giấy chứng tử.';
+  }
   return {
     pendingOcr: hasPendingVision(detail, 'PB4_DEATH_CERT'),
-    deathCertConfirmed: hasConfirmedVision(detail, 'PB4_DEATH_CERT'),
+    deathCertConfirmed,
     auditReady,
-    disabledReason: auditReady
-      ? null
-      : 'Chưa có kết quả AUDIT ESTATE_CLAIM. Đợi FinQL chạy xong hoặc đọc giấy chứng tử để cập nhật.',
+    disabledReason,
   };
 }
 
@@ -160,8 +177,8 @@ export interface HoldAction {
   reason: string | null;
 }
 
-const PHASE1_APPROVE_LABEL = 'Ký duyệt Phong tỏa Pha 1';
-const GO_PHASE2_LABEL = 'Tiếp tục sang Pha 2 (Công chứng & Tất toán)';
+const PHASE1_APPROVE_LABEL = 'Tạm khóa ví (có thể mở lại)';
+const GO_PHASE2_LABEL = 'Tiếp tục sang chi trả thừa kế';
 export const OPEN_PHASE2_LABEL = 'Mở bước chi trả thừa kế';
 export const GO_PHASE2_CHILD_LABEL = 'Đi tới bước chi trả thừa kế';
 const FINISH_LABEL = 'Hoàn tất & Về Trang chủ';
@@ -200,7 +217,7 @@ export function deriveHoldAction(
       kind: 'SAGA_RUNNING',
       label: PHASE1_APPROVE_LABEL,
       disabled: true,
-      reason: 'Saga Pha 1 đang chạy tuần tự (Step 1 đến Step 4). Đợi Saga hoàn tất.',
+      reason: 'Hệ thống đang thực hiện tạm khóa ví và phát hành văn bản. Vui lòng đợi hoàn tất.',
     };
   }
   if (status === 'ROLLED_BACK') {
@@ -217,10 +234,10 @@ export function deriveHoldAction(
       kind: 'NOT_APPROVABLE',
       label: PHASE1_APPROVE_LABEL,
       disabled: true,
-      reason: `Run đang ở trạng thái ${status}; chỉ run WAITING_HUMAN mới nhận quyết định (ERR_RUN_NOT_APPROVABLE).`,
+      reason: `Hồ sơ đang ở trạng thái "${RUN_STATUS_LABELS[status]}" — chỉ hồ sơ chờ duyệt mới nhận quyết định.`,
     };
   }
-  const lock = approve === null ? 'Không có quyết định Pha 1 áp dụng cho run này.' : approve.lock;
+  const lock = approve === null ? 'Không có quyết định tạm khóa ví áp dụng cho hồ sơ này.' : approve.lock;
   return { kind: 'APPROVE', label: PHASE1_APPROVE_LABEL, disabled: lock !== null, reason: lock };
 }
 
@@ -251,10 +268,9 @@ export function deriveNotaryState(detail: RunDetailResponse): NotaryState {
   } else if (!confirmed) {
     disabledReason = 'Cần xác nhận OCR văn bản công chứng (đọc ảnh mẫu hoặc tải ảnh lên rồi bấm xác nhận).';
   } else if (blocked) {
-    const first = blockers[0];
-    disabledReason = first.code ? `${first.code}: ${first.message}` : first.message;
+    disabledReason = blockers[0].message;
   } else if (!detail.policyEvaluation) {
-    disabledReason = 'Đang chờ Policy-as-Code đánh giá văn bản công chứng.';
+    disabledReason = 'Đang chờ hệ thống kiểm tra điều kiện pháp lý của văn bản công chứng.';
   }
   return { pendingOcr, confirmed, blocked, blockers, disabledReason };
 }
@@ -266,6 +282,9 @@ export function deriveNotaryState(detail: RunDetailResponse): NotaryState {
 export type SettleKind =
   | 'SETTLED'
   | 'REJECTED'
+  /** Completed Phase 1 root run: must open or switch to the Phase 2 payout child run. */
+  | 'OPEN_PHASE2'
+  | 'GO_PHASE2_CHILD'
   /** No confirmed notarized agreement yet: Phase 2 is not open. */
   | 'NOT_PHASE2'
   | 'SAGA_RUNNING'
@@ -292,9 +311,9 @@ export interface SettleAction {
 }
 
 export const SUBMIT_LABEL = 'Xác nhận đủ chứng từ & Trình Hội sở';
-export const SIGN_LABEL = 'Ký duyệt giải ngân (Tier 2)';
-export const AWAIT_TIER2_LABEL = 'Đã trình — chờ Hội sở Tier 2 ký duyệt';
-export const NEED_TIER1_LABEL = 'Cần HTKH Tier 1 trình trước';
+export const SIGN_LABEL = 'Ký duyệt giải ngân';
+export const AWAIT_TIER2_LABEL = 'Đã trình — chờ Hội sở ký duyệt';
+export const NEED_TIER1_LABEL = 'Cần HTKH tuyến dưới trình trước';
 
 /** The Phase 2 signature: an APPROVED decision recorded at or after the Tier 1 submission. */
 export function hasPhase2Signature(detail: RunDetailResponse): boolean {
@@ -331,30 +350,35 @@ export function deriveSettleAction(
 
   if (isEstateSettled(detail)) return action('SETTLED', FINISH_LABEL, null, null, { enabled: true });
   if (isRejected(detail)) return action('REJECTED', FINISH_LABEL, null, null, { enabled: true });
+  if (isCompletedPhase1Root(detail)) {
+    const child = estatePhase2Child(detail);
+    if (child) return action('GO_PHASE2_CHILD', GO_PHASE2_CHILD_LABEL, null, null, { enabled: true });
+    return action('OPEN_PHASE2', OPEN_PHASE2_LABEL, null, null, { enabled: true });
+  }
 
   if (!isEstatePhase2(detail)) {
     return action(
       'NOT_PHASE2',
       SUBMIT_LABEL,
       null,
-      'Chưa có Văn bản công chứng đã xác nhận (ERR_OCR_NOT_CONFIRMED). Quay lại bước 3 để đọc và xác nhận OCR.',
+      'Chưa có Văn bản công chứng đã xác nhận. Quay lại bước trước để đọc và xác nhận OCR.',
     );
   }
   if (isSagaRunning(detail)) {
-    return action('SAGA_RUNNING', 'Saga tất toán đang chạy…', null, 'Saga Pha 2 đang tất toán di sản. Đợi Saga hoàn tất.');
+    return action('SAGA_RUNNING', 'Đang tất toán di sản…', null, 'Hệ thống đang tất toán di sản. Vui lòng đợi hoàn tất.');
   }
   if (status === 'ROLLED_BACK') {
     return action(
       'ROLLED_BACK',
       SIGN_LABEL,
       null,
-      'Saga tất toán đã hoàn nguyên: không có số dư nào bị thay đổi. Xem nhật ký bên dưới.',
+      'Quá trình tất toán đã hoàn lại: không có số dư nào bị thay đổi. Xem Audit log để biết chi tiết.',
     );
   }
 
   const notApprovable =
     status !== 'WAITING_HUMAN'
-      ? `Run đang ở trạng thái ${status}; máy chủ chỉ nhận quyết định Pha 2 khi run WAITING_HUMAN (ERR_RUN_NOT_APPROVABLE).`
+      ? `Hồ sơ đang ở trạng thái "${RUN_STATUS_LABELS[status]}" — chỉ hồ sơ chờ duyệt mới nhận quyết định chi trả.`
       : null;
 
   const submission = findApproval(detail, 'SUBMIT_TO_HQ_LEGAL');
@@ -365,13 +389,13 @@ export function deriveSettleAction(
         enabled: reason === null,
       });
     }
-    return action('NEED_TIER1', NEED_TIER1_LABEL, null, 'Hồ sơ chưa được HTKH Tier 1 trình Hội sở (ERR_MAKER_CHECKER).', {
+    return action('NEED_TIER1', NEED_TIER1_LABEL, null, 'Hồ sơ chưa được HTKH tuyến dưới trình lên Hội sở.', {
       switchTo: 'CSKH_TIER1',
     });
   }
 
   if (hasPhase2Signature(detail)) {
-    return action('NOT_APPROVABLE', SIGN_LABEL, null, `Đã ký duyệt. Run ${status}, đang đợi kết quả tất toán.`);
+    return action('NOT_APPROVABLE', SIGN_LABEL, null, 'Đã ký duyệt chi trả, đang đợi hệ thống hoàn tất.');
   }
   if (sign?.roleAllowed) {
     const reason = notApprovable ?? sign.lock;
@@ -381,7 +405,7 @@ export function deriveSettleAction(
     'AWAIT_TIER2',
     AWAIT_TIER2_LABEL,
     null,
-    'Người trình (Tier 1) không được tự ký duyệt giải ngân (maker-checker). Cần Hội sở Tier 2 ký.',
+    'Người trình hồ sơ không được tự ký duyệt giải ngân. Cần nhân sự Risk Ops Hội sở ký duyệt.',
     { switchTo: 'RISK_OPS_TIER2' },
   );
 }

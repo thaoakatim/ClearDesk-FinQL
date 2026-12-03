@@ -8,6 +8,7 @@ export interface PiiMaskConfig {
   role: ActorRole;
   maskNationalId: boolean;
   maskPhone: boolean;
+  maskHolderName: boolean;
   maskBankAccount: 'partial' | 'redact';
   deviceFingerprintView: 'summary' | 'full_hash' | 'redact';
   auditOnUnmaskedRead: boolean;
@@ -18,6 +19,7 @@ export const RBAC_PII_POLICY: Record<ActorRole, PiiMaskConfig> = {
     role: 'CSKH_TIER1',
     maskNationalId: true,
     maskPhone: true,
+    maskHolderName: true,
     maskBankAccount: 'partial',
     deviceFingerprintView: 'summary',
     auditOnUnmaskedRead: false,
@@ -26,6 +28,7 @@ export const RBAC_PII_POLICY: Record<ActorRole, PiiMaskConfig> = {
     role: 'RISK_OPS_TIER2',
     maskNationalId: false,
     maskPhone: false,
+    maskHolderName: false,
     maskBankAccount: 'partial',
     deviceFingerprintView: 'full_hash',
     auditOnUnmaskedRead: true,
@@ -34,6 +37,7 @@ export const RBAC_PII_POLICY: Record<ActorRole, PiiMaskConfig> = {
     role: 'CUSTOMER_HANDOFF',
     maskNationalId: true,
     maskPhone: true,
+    maskHolderName: true,
     maskBankAccount: 'redact',
     deviceFingerprintView: 'redact',
     auditOnUnmaskedRead: false,

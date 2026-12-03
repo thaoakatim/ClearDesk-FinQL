@@ -79,7 +79,7 @@ export function NotarySamplePicker({ detail }: { detail: RunDetailResponse }) {
       pushToast({
         tone: 'info',
         title: 'Đã gửi mẫu cho OCR',
-        message: 'Kiểm tra các trường OCR bên dưới rồi xác nhận để mở Pha 2.',
+        message: 'Kiểm tra các trường OCR bên dưới rồi xác nhận để tiếp tục.',
       });
     } catch (err) {
       const apiErr = toApiError(err);
@@ -98,8 +98,8 @@ export function NotarySamplePicker({ detail }: { detail: RunDetailResponse }) {
             &lt; 15 ngày (Điều 59)
           </div>
           <p className="type-caption text-ink-muted">
-            Bật để thử mẫu niêm yết chưa đủ 15 ngày và xem Policy chặn bằng ERR_LEGAL_NOTICE_UNDER_15D. Tắt để dùng
-            mẫu hợp lệ (đủ 15 ngày, tổng tỷ lệ hưởng 100%).
+            Bật để thử mẫu niêm yết chưa đủ 15 ngày (Điều 59 Luật Công chứng 2024). Tắt để dùng mẫu hợp lệ (đủ 15 ngày,
+            tổng tỷ lệ hưởng 100%).
           </p>
         </div>
         <Switch checked={shortNotice} onChange={setShortNotice} labelledBy="notary-switch-label" disabled={busy} />
@@ -117,7 +117,6 @@ export function NotarySamplePicker({ detail }: { detail: RunDetailResponse }) {
         <div className="min-w-0 flex-1 space-y-1">
           <div className="text-[13px] font-medium text-ink">{sample.label}</div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <code className="font-mono text-[11px] text-ink-muted">{sample.id}</code>
             <Pill tone={shortNotice ? 'danger' : 'success'}>{shortNotice ? 'Dự kiến bị chặn' : 'Dự kiến đạt'}</Pill>
           </div>
         </div>

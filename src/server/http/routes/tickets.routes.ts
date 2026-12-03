@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type {
   ChildRunSummary,
+  ConfirmTraceTargetResponse,
   EscalateScamResponse,
   ListTicketsResponse,
   OpenEstatePhase2Response,
@@ -13,8 +14,9 @@ import type {
 import { compileSpecToFinQL } from '@shared/finql/compiler';
 import { aiDeadline, SPEC_AI_BUDGET_MS } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
+import { createFintechAdapter } from '@server/adapter/sandbox/sandbox-adapter';
 import { getDb } from '@server/db/client';
-import { listAuditLogsByRun } from '@server/db/repositories/audit.repo';
+import { appendAuditLog, hasAuditActionForRun, listAuditLogsByRun } from '@server/db/repositories/audit.repo';
 import { listOutboxByRun } from '@server/db/repositories/outbox.repo';
 import {
   findRetryRun,
@@ -95,6 +97,10 @@ ticketsRoutes.get('/tickets', (req, res) => {
   res.json(body);
 });
 
+function redactLongDigitRuns(text: string): string {
+  return text.replace(/\d{9,}/g, '***');
+}
+
 ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
   try {
     const sReq = getSessionContext(req);
@@ -108,7 +114,7 @@ ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
     const taskId = `TSK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
     const generated = await generateFinqlSpecFromNaturalLanguage(
-      `${input.playbook_type} ${input.subject_ref_id} ${input.description}`,
+      `${input.playbook_type} ${input.subject_ref_id} ${redactLongDigitRuns(input.description)}`,
       { deadlineAt: aiDeadline(SPEC_AI_BUDGET_MS) },
     );
     const compiled = compileSpecToFinQL(generated.spec);
@@ -160,50 +166,60 @@ ticketsRoutes.post('/tickets', aiRateLimiter, async (req, res, next) => {
   }
 });
 
-ticketsRoutes.get('/runs/:runId', (req, res) => {
-  const sReq = getSessionContext(req);
-  const db = getDb();
-  const run = getRun(db, sReq.demoSessionId, req.params.runId);
-  if (!run) {
-    res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found in session' } });
-    return;
+ticketsRoutes.get('/runs/:runId', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    const db = getDb();
+    const run = getRun(db, sReq.demoSessionId, req.params.runId);
+    if (!run) {
+      res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found in session' } });
+      return;
+    }
+
+    const ticket = getTicket(db, sReq.demoSessionId, run.ticket_id)!;
+    const rawTasks = listTasks(db, sReq.demoSessionId, { runId: run.run_id });
+    // Same evaluation the approve route enforces (latest evidence of the playbook's kind + PB4 evidence).
+    const { policy } = evaluateRunPolicy(run, rawTasks);
+
+    const maskedTasks = rawTasks.map((t) => serializeTaskForActor(db, t, sReq.actorRole, sReq.actorId));
+    const handoff = getHandoffByRun(db, sReq.demoSessionId, run.run_id);
+    const outbox = listOutboxByRun(db, sReq.demoSessionId, run.run_id);
+    // Tier 2 sees unmasked run-level data too (Handoff phone, Outbox documents): audit it like task reads.
+    const audited = { sessionId: sReq.demoSessionId, runId: run.run_id, actorRole: sReq.actorRole, actorId: sReq.actorId };
+    auditUnmaskedRunView(db, { ...audited, source: 'CUSTOMER_HANDOFF', raw: handoff });
+    auditUnmaskedRunView(db, { ...audited, source: 'OUTBOX', raw: outbox });
+
+    const rawEstateSubject =
+      run.playbook_type === 'PLAYBOOK_4_ESTATE'
+        ? await createFintechAdapter(db, sReq.demoSessionId).getEstateSubject(ticket.subject_ref_id)
+        : null;
+
+    const payload: RunDetailResponse = {
+      ticket,
+      run,
+      tasks: maskedTasks,
+      sagaSteps: listSagaSteps(db, sReq.demoSessionId, run.run_id),
+      approvals: listApprovals(db, sReq.demoSessionId, run.run_id),
+      // Mask-on-Read: the new phone the customer typed is PII for Tier 1 too.
+      customerHandoff: handoff ? applyRbacPiiMask(handoff, sReq.actorRole) : null,
+      auditLogs: listAuditLogsByRun(db, sReq.demoSessionId, run.run_id),
+      policyEvaluation: policy,
+      viewerRole: sReq.actorRole,
+      childRuns: listChildRuns(db, sReq.demoSessionId, run.run_id),
+      retryRun: retrySummary(findRetryRun(db, sReq.demoSessionId, run.run_id)),
+      evidenceRerunAvailable: canRerunEvidence(run, rawTasks),
+      outbox: applyRbacPiiMask(outbox, sReq.actorRole),
+      // Stored results only (H5 / O2): GET never calls a model.
+      estateAdvisory:
+        run.playbook_type === 'PLAYBOOK_4_ESTATE' ? applyRbacPiiMask(latestEstateAdvisory(rawTasks), sReq.actorRole) : null,
+      visionResults: applyRbacPiiMask(listVisionResults(rawTasks), sReq.actorRole),
+      estateSubject: rawEstateSubject ? applyRbacPiiMask(rawEstateSubject, sReq.actorRole) : null,
+    };
+
+    res.json(payload);
+  } catch (err) {
+    next(err);
   }
-
-  const ticket = getTicket(db, sReq.demoSessionId, run.ticket_id)!;
-  const rawTasks = listTasks(db, sReq.demoSessionId, { runId: run.run_id });
-  // Same evaluation the approve route enforces (latest evidence of the playbook's kind + PB4 evidence).
-  const { policy } = evaluateRunPolicy(run, rawTasks);
-
-  const maskedTasks = rawTasks.map((t) => serializeTaskForActor(db, t, sReq.actorRole, sReq.actorId));
-  const handoff = getHandoffByRun(db, sReq.demoSessionId, run.run_id);
-  const outbox = listOutboxByRun(db, sReq.demoSessionId, run.run_id);
-  // Tier 2 sees unmasked run-level data too (Handoff phone, Outbox documents): audit it like task reads.
-  const audited = { sessionId: sReq.demoSessionId, runId: run.run_id, actorRole: sReq.actorRole, actorId: sReq.actorId };
-  auditUnmaskedRunView(db, { ...audited, source: 'CUSTOMER_HANDOFF', raw: handoff });
-  auditUnmaskedRunView(db, { ...audited, source: 'OUTBOX', raw: outbox });
-
-  const payload: RunDetailResponse = {
-    ticket,
-    run,
-    tasks: maskedTasks,
-    sagaSteps: listSagaSteps(db, sReq.demoSessionId, run.run_id),
-    approvals: listApprovals(db, sReq.demoSessionId, run.run_id),
-    // Mask-on-Read: the new phone the customer typed is PII for Tier 1 too.
-    customerHandoff: handoff ? applyRbacPiiMask(handoff, sReq.actorRole) : null,
-    auditLogs: listAuditLogsByRun(db, sReq.demoSessionId, run.run_id),
-    policyEvaluation: policy,
-    viewerRole: sReq.actorRole,
-    childRuns: listChildRuns(db, sReq.demoSessionId, run.run_id),
-    retryRun: retrySummary(findRetryRun(db, sReq.demoSessionId, run.run_id)),
-    evidenceRerunAvailable: canRerunEvidence(run, rawTasks),
-    outbox: applyRbacPiiMask(outbox, sReq.actorRole),
-    // Stored results only (H5 / O2): GET never calls a model.
-    estateAdvisory:
-      run.playbook_type === 'PLAYBOOK_4_ESTATE' ? applyRbacPiiMask(latestEstateAdvisory(rawTasks), sReq.actorRole) : null,
-    visionResults: applyRbacPiiMask(listVisionResults(rawTasks), sReq.actorRole),
-  };
-
-  res.json(payload);
 });
 
 ticketsRoutes.get('/runs/:runId/stream', (req, res) => {
@@ -313,6 +329,53 @@ ticketsRoutes.post('/runs/:runId/escalate-scam', async (req, res, next) => {
       deduplicated: !escalation.created,
     };
     res.status(escalation.created ? 201 : 200).json(body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+ticketsRoutes.post('/runs/:runId/trace-confirm', (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'CONFIRM_TRACE_TARGET');
+    const db = getDb();
+    const run = getRun(db, sReq.demoSessionId, req.params.runId);
+    if (!run) {
+      res.status(404).json({ error: { code: 'ERR_RUN_NOT_FOUND', message: 'Run not found in session' } });
+      return;
+    }
+    if (run.playbook_type !== 'PLAYBOOK_3_SCAM_FREEZE') {
+      res.status(409).json({
+        error: {
+          code: 'ERR_INVALID_PLAYBOOK',
+          message: 'Chỉ quy trình Chặn tiền lừa đảo mới xác nhận ví truy vết.',
+        },
+      });
+      return;
+    }
+
+    const already = hasAuditActionForRun(db, sReq.demoSessionId, run.run_id, 'TRACE_TARGET_CONFIRMED');
+    if (!already) {
+      const ticket = getTicket(db, sReq.demoSessionId, run.ticket_id);
+      appendAuditLog(db, {
+        sessionId: sReq.demoSessionId,
+        runId: run.run_id,
+        actorType: 'HUMAN_STAFF',
+        actorId: sReq.actorId,
+        action: 'TRACE_TARGET_CONFIRMED',
+        detail: {
+          account_id: ticket?.subject_ref_id ?? null,
+          role: sReq.actorRole,
+        },
+      });
+    }
+
+    const body: ConfirmTraceTargetResponse = {
+      runId: run.run_id,
+      confirmed: true,
+      deduplicated: already,
+    };
+    res.json(body);
   } catch (err) {
     next(err);
   }

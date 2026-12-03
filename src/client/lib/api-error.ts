@@ -105,7 +105,7 @@ export function fieldErrorsOf(err: ApiError): string[] {
 const CODE_MESSAGES: Readonly<Record<string, string>> = {
   [NETWORK_ERROR_CODE]: 'Không gửi được yêu cầu tới máy chủ. Kiểm tra mạng hoặc đợi máy chủ khởi động lại rồi thử lại.',
   [SERVER_UNREACHABLE_CODE]: 'Máy chủ ứng dụng không phản hồi (proxy báo lỗi). Hệ thống đang tự thử kết nối lại.',
-  ERR_RUN_NOT_FOUND: 'Không tìm thấy run trong phiên demo của tab này (có thể Sandbox vừa được đặt lại).',
+  ERR_RUN_NOT_FOUND: 'Không tìm thấy hồ sơ trong phiên làm việc của tab này (có thể dữ liệu mẫu vừa được đặt lại).',
   ERR_VALIDATION: 'Dữ liệu gửi lên không hợp lệ.',
   ERR_BAD_REQUEST: 'Yêu cầu không đúng định dạng.',
   ERR_BAD_RESPONSE: 'Máy chủ trả về dữ liệu không đúng định dạng.',
