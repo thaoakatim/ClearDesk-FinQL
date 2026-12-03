@@ -296,6 +296,10 @@ const EXPLANATIONS: Readonly<Record<string, ErrorExplanation>> = {
     cause: 'Việc tra cứu chưa xong trong thời gian chờ.',
     nextStep: 'Đợi vài giây rồi hỏi lại.',
   },
+  ERR_TASK_NOT_FOUND: {
+    cause: 'Không tìm thấy kết quả tra cứu cần giải thích trong ticket này.',
+    nextStep: 'Chạy lại lệnh FinQL rồi bấm giải thích.',
+  },
   ERR_IDENTITY_MATCH_BELOW_75: {
     cause: 'Thông tin cá nhân giữa các ví của khách chưa khớp đủ để chắc chắn là cùng một người.',
     nextStep: 'Xác minh lại danh tính chủ ví (giấy tờ, sinh trắc học) trước khi trình hợp nhất.',

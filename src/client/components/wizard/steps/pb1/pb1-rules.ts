@@ -63,10 +63,10 @@ export interface ApprovalPrimary {
   disabledReason: string | undefined;
 }
 
-export const APPROVE_LABEL = 'Ký duyệt & Chạy Saga';
+export const APPROVE_LABEL = 'Ký duyệt và thực hiện hợp nhất';
 export const CONTINUE_LABEL = 'Tiếp tục';
-export const ESCALATE_LABEL = 'Chuyển cấp Playbook 3';
-export const OPEN_CHILD_LABEL = 'Mở Run con Playbook 3';
+export const ESCALATE_LABEL = 'Chuyển sang chặn lừa đảo';
+export const OPEN_CHILD_LABEL = 'Mở ticket chặn lừa đảo';
 
 /** Why a run cannot receive a decision in this status (null when it can: WAITING_HUMAN). */
 export function notApprovableReason(status: RunStatus): string | null {
@@ -74,11 +74,11 @@ export function notApprovableReason(status: RunStatus): string | null {
     case 'WAITING_HUMAN':
       return null;
     case 'INVESTIGATING':
-      return 'Hệ thống đang truy vấn FinQL. Vui lòng chờ kết quả trước khi ký duyệt.';
+      return 'Hệ thống đang kiểm tra thông tin. Vui lòng chờ kết quả trước khi ký duyệt.';
     case 'BLOCKED_POLICY':
-      return 'ERR_POLICY_BLOCKED: run đang bị chặn bởi Policy-as-Code.';
+      return 'Có điều kiện bắt buộc chưa đạt nên chưa thể ký duyệt hợp nhất.';
     default:
-      return `ERR_RUN_NOT_APPROVABLE: run đang ở trạng thái ${status}; chỉ run WAITING_HUMAN mới nhận quyết định.`;
+      return `Ticket đang ở trạng thái "${RUN_STATUS_LABELS[status]}" nên không nhận quyết định ký duyệt.`;
   }
 }
 
@@ -87,7 +87,7 @@ export function escalationReason(policy: PolicyEvaluationResult): string {
   return (
     policy.escalation?.reason ??
     policy.blockers[0] ??
-    `Điểm rủi ro ATO ${policy.atoRiskScore ?? ''}/100 vượt ngưỡng 80 — cần truy vết dòng tiền.`
+    `Điểm nguy cơ chiếm đoạt ${policy.atoRiskScore ?? ''}/100 vượt ngưỡng 80 — cần truy vết dòng tiền.`
   );
 }
 
@@ -113,7 +113,7 @@ export function resolveApprovalPrimary(input: ApprovalPrimaryInput): ApprovalPri
   if (runStatus === 'ESCALATED_SCAM') {
     return childRunId
       ? enabled('open-child', OPEN_CHILD_LABEL)
-      : blocked('blocked', APPROVE_LABEL, 'Run đã được chuyển cấp sang Playbook 3 nên không còn ký duyệt hợp nhất.');
+      : blocked('blocked', APPROVE_LABEL, 'Ticket đã chuyển sang quy trình chặn tiền lừa đảo nên không còn ký duyệt hợp nhất.');
   }
 
   if (atoEscalation) {
@@ -129,7 +129,7 @@ export function resolveApprovalPrimary(input: ApprovalPrimaryInput): ApprovalPri
 }
 
 // -----------------------------------------------------------------------------
-// Step 3: Saga and handoff
+// Step 3: execution progress and customer verification
 // -----------------------------------------------------------------------------
 
 export type SagaGateKind =
@@ -154,13 +154,13 @@ export interface SagaGate {
   kind: SagaGateKind;
   /** The primary button `Tiếp tục` is enabled. */
   canContinue: boolean;
-  /** The Saga is working or about to roll back: the step holds the exit guard. */
+  /** Work is running or reversing: the step holds the exit guard. */
   running: boolean;
-  /** Vietnamese reason for the disabled button. */
+  /** Plain-Vietnamese reason for the disabled button. */
   reason: string | undefined;
 }
 
-export const SAGA_RUNNING_REASON = 'Saga đang chạy…';
+export const SAGA_RUNNING_REASON = 'Hệ thống đang thực hiện các bước hợp nhất…';
 
 /** When the user may leave step 3. */
 export function resolveSagaGate({ runStatus, approved, rejected, handoffStatus }: SagaGateInput): SagaGate {
@@ -180,18 +180,18 @@ export function resolveSagaGate({ runStatus, approved, rejected, handoffStatus }
     case 'COMPLETED':
       return open('completed');
     case 'WAITING_CUSTOMER':
-      // The TTL reaper expired the handoff and the Saga is compensating: wait for ROLLED_BACK.
+      // The customer verification link expired and the system is reversing: wait for ROLLED_BACK.
       return handoffStatus === 'EXPIRED'
-        ? wait('expiring', 'Phiên bàn giao đã hết hạn, Saga đang hoàn nguyên…', true)
+        ? wait('expiring', 'Liên kết xác thực của khách đã hết hạn, hệ thống đang hoàn lại các bước trước…', true)
         : open('waiting-customer');
     case 'EXECUTING_SAGA':
       return wait('running', SAGA_RUNNING_REASON, true);
     case 'WAITING_HUMAN':
       return approved
-        ? wait('starting', 'Saga đang khởi động…', true)
-        : wait('not-started', 'Chưa ký duyệt nên Saga chưa chạy. Quay lại bước 2 để ký duyệt.', false);
+        ? wait('starting', 'Hệ thống đang bắt đầu thực hiện…', true)
+        : wait('not-started', 'Chưa ký duyệt nên hệ thống chưa thực hiện. Quay lại bước 2 để ký duyệt.', false);
     default:
-      return wait('other', `Run đang ở trạng thái ${RUN_STATUS_LABELS[runStatus]}; Saga chưa chạy.`, false);
+      return wait('other', `Ticket đang ở trạng thái "${RUN_STATUS_LABELS[runStatus]}" nên chưa thực hiện.`, false);
   }
 }
 

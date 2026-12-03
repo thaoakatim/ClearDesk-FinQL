@@ -45,7 +45,7 @@ export interface MatchScoreResult {
 }
 
 const SIGNAL_DEFS: ReadonlyArray<{ id: MatchSignalId; label: string; weight: number }> = [
-  { id: 'CIF', label: 'Cùng Master CIF', weight: 40 },
+  { id: 'CIF', label: 'Cùng mã khách', weight: 40 },
   { id: 'NATIONAL_ID', label: 'Cùng số CCCD / CMND', weight: 25 },
   { id: 'FULL_NAME', label: 'Cùng họ tên', weight: 15 },
   { id: 'DEVICE', label: 'Cùng thiết bị', weight: 10 },

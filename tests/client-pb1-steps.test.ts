@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditLog, SagaStep, SagaStepStatus } from '../src/shared/types';
+import type { AuditLog, IdentityClusterAccount, SagaStep, SagaStepStatus } from '../src/shared/types';
 // Client unit tests (design.md: `tests/client-*.test.ts`) test pure client modules on purpose, so the
 // server/test import restriction is lifted for this import. Relative path because the server/test
 // tsconfig has no `@client/*` path.
@@ -13,6 +13,16 @@ import {
   summarizeRollback,
   type ApprovalPrimaryInput,
 } from '../src/client/components/wizard/steps/pb1/pb1-rules';
+// eslint-disable-next-line no-restricted-imports
+import { computeMatchScore } from '../src/client/components/case/playbooks/match-score';
+// eslint-disable-next-line no-restricted-imports
+import {
+  bankTokenLabel,
+  buildCheckItems,
+  buildCustomerGuidance,
+  buildMatchVerdict,
+  describeDevice,
+} from '../src/client/components/wizard/steps/pb1/pb1-summary';
 
 function approvalInput(overrides: Partial<ApprovalPrimaryInput> = {}): ApprovalPrimaryInput {
   return {
@@ -29,11 +39,15 @@ function approvalInput(overrides: Partial<ApprovalPrimaryInput> = {}): ApprovalP
 
 describe('resolveApprovalPrimary', () => {
   it('offers the approve action when the run waits for a human and nothing blocks it', () => {
-    expect(resolveApprovalPrimary(approvalInput())).toMatchObject({ kind: 'approve', label: 'Ký duyệt & Chạy Saga', disabled: false });
+    expect(resolveApprovalPrimary(approvalInput())).toMatchObject({
+      kind: 'approve',
+      label: 'Ký duyệt và thực hiện hợp nhất',
+      disabled: false,
+    });
   });
 
   it('blocks with the policy or role lock as the reason', () => {
-    const lock = 'ERR_POLICY_BLOCKED: Ví Trả Sau còn dư nợ.';
+    const lock = 'Ví Trả Sau còn dư nợ.';
     expect(resolveApprovalPrimary(approvalInput({ approveLock: lock }))).toMatchObject({
       kind: 'blocked',
       disabled: true,
@@ -51,25 +65,26 @@ describe('resolveApprovalPrimary', () => {
     expect(resolveApprovalPrimary(approvalInput({ runStatus: 'ROLLED_BACK' })).kind).toBe('continue');
   });
 
-  it('refuses a run that is not WAITING_HUMAN with ERR_RUN_NOT_APPROVABLE', () => {
+  it('refuses a run that is not WAITING_HUMAN with a plain-Vietnamese reason', () => {
     const result = resolveApprovalPrimary(approvalInput({ runStatus: 'BLOCKED_POLICY' }));
     expect(result.disabled).toBe(true);
-    expect(result.disabledReason).toContain('ERR_POLICY_BLOCKED');
+    expect(result.disabledReason).toContain('chưa đạt');
   });
 
   it('turns an ATO case into the escalate action, or opens the existing child run', () => {
-    expect(resolveApprovalPrimary(approvalInput({ atoEscalation: true, approveLock: 'ERR_POLICY_BLOCKED: ATO' }))).toMatchObject({
+    expect(resolveApprovalPrimary(approvalInput({ atoEscalation: true, approveLock: 'Nguy cơ chiếm đoạt' }))).toMatchObject({
       kind: 'escalate',
-      label: 'Chuyển cấp Playbook 3',
+      label: 'Chuyển sang chặn lừa đảo',
       disabled: false,
     });
-    expect(resolveApprovalPrimary(approvalInput({ atoEscalation: true, escalateLock: 'Cần Tier 2' }))).toMatchObject({
+    expect(resolveApprovalPrimary(approvalInput({ atoEscalation: true, escalateLock: 'Cần Risk Ops' }))).toMatchObject({
       kind: 'escalate',
       disabled: true,
-      disabledReason: 'Cần Tier 2',
+      disabledReason: 'Cần Risk Ops',
     });
     expect(resolveApprovalPrimary(approvalInput({ atoEscalation: true, childRunId: 'RUN-PB3' }))).toMatchObject({
       kind: 'open-child',
+      label: 'Mở ticket chặn lừa đảo',
       disabled: false,
     });
   });
@@ -78,12 +93,12 @@ describe('resolveApprovalPrimary', () => {
 describe('resolveSagaGate', () => {
   const base = { approved: true, rejected: false, handoffStatus: null } as const;
 
-  it('holds the exit guard and blocks Tiếp tục while the Saga runs', () => {
+  it('holds the exit guard and blocks Tiếp tục while steps run', () => {
     expect(resolveSagaGate({ ...base, runStatus: 'EXECUTING_SAGA' })).toEqual({
       kind: 'running',
       canContinue: false,
       running: true,
-      reason: 'Saga đang chạy…',
+      reason: 'Hệ thống đang thực hiện các bước hợp nhất…',
     });
   });
 
@@ -260,5 +275,69 @@ describe('summarizeAuditChain', () => {
 
   it('handles an empty trail', () => {
     expect(summarizeAuditChain([])).toMatchObject({ total: 0, rows: [], continuous: true });
+  });
+});
+
+function sampleAccount(over: Partial<IdentityClusterAccount> = {}): IdentityClusterAccount {
+  return {
+    account_id: 'ACC-A',
+    cif_id: 'CIF-1001',
+    full_name: 'Nguyễn Văn An',
+    national_id: '079******001',
+    legacy_cmnd_9: null,
+    phone: '090****123',
+    status: 'ACTIVE',
+    available_vnd: 1_500_000,
+    paylater_active_debt_vnd: 0,
+    savings_pending_withdrawal_vnd: 0,
+    pending_txn_count: 0,
+    bank_tokens: [{ token_id: 'TOK-1', bank_code: 'VCB', bank_account_no: '9704****1234', status: 'ACTIVE' }],
+    device_fingerprint: 'NEW_DEVICE: false',
+    is_recycled_sim: false,
+    ato_risk_score: 12,
+    ...over,
+  };
+}
+
+describe('pb1-summary helpers', () => {
+  it('builds plain-Vietnamese match verdicts and signal labels', () => {
+    const a = sampleAccount();
+    const b = sampleAccount({ account_id: 'ACC-B' });
+    const highMatch = computeMatchScore([a, b]);
+    expect(highMatch.signals.find((s) => s.id === 'CIF')?.label).toBe('Cùng mã khách');
+    expect(buildMatchVerdict(highMatch)).toMatchObject({ conclusion: 'Rất có thể cùng một người', tone: 'success' });
+
+    const lowMatch = computeMatchScore([a, sampleAccount({ account_id: 'ACC-C', cif_id: 'CIF-9', national_id: '011******999', full_name: 'Lê Khác' })]);
+    expect(buildMatchVerdict(lowMatch)).toMatchObject({ conclusion: 'Chưa đủ chắc chắn', tone: 'warning' });
+    expect(buildMatchVerdict(computeMatchScore([a])).tone).toBe('neutral');
+  });
+
+  it('formats bank tokens and device risk cleanly', () => {
+    expect(bankTokenLabel({ token_id: 'T1', bank_code: 'VCB', bank_account_no: '9704****1234', status: 'ACTIVE' })).toBe('VCB ****1234 (đang dùng)');
+    expect(bankTokenLabel({ token_id: 'T2', bank_code: 'TCB', bank_account_no: '1903****5678', status: 'REVOKED' })).toBe('TCB ****5678 (đã hủy)');
+    expect(describeDevice('NEW_DEVICE: false')).toEqual({ label: 'Bình thường', suspicious: false });
+    expect(describeDevice('NEW_DEVICE: true (ANOMALY)')).toEqual({ label: 'Thiết bị lạ', suspicious: true });
+    expect(describeDevice('dev-rogue-x1')).toEqual({ label: 'Thiết bị lạ', suspicious: true });
+  });
+
+  it('derives check items from wallet blockers, warnings and base identity checks', () => {
+    const items = buildCheckItems(
+      [
+        sampleAccount({ account_id: 'ACC-A', is_recycled_sim: true, device_fingerprint: 'NEW_DEVICE: true (ANOMALY)' }),
+        sampleAccount({ account_id: 'ACC-B', paylater_active_debt_vnd: 450_000, savings_pending_withdrawal_vnd: 100_000, pending_txn_count: 1 }),
+      ],
+      null,
+    );
+    expect(items.some((i) => i.level === 'normal' && i.text.includes('4 số cuối CCCD'))).toBe(true);
+    expect(items.some((i) => i.level === 'attention' && i.text.includes('SIM của Ví A đã bị thu hồi'))).toBe(true);
+    expect(items.some((i) => i.level === 'blocker' && i.text.includes('Ví B có dư nợ Ví Trả Sau'))).toBe(true);
+    expect(items.some((i) => i.level === 'blocker' && i.text.includes('Túi Thần Tài'))).toBe(true);
+  });
+
+  it('builds 5-step customer handoff guidance mentioning 30-minute limit and OTP safety', () => {
+    const g = buildCustomerGuidance({ ttlMinutes: 30 });
+    expect(g.steps).toHaveLength(5);
+    expect(g.fullText).toContain('30 phút');
+    expect(g.fullText).toContain('OTP');
   });
 });

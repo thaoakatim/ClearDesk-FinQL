@@ -35,7 +35,7 @@ export function RejectConfirmModal({ open, busy, onConfirm, onCancel }: RejectCo
           Từ chối hồ sơ này?
         </h2>
         <p id={BODY_ID} className="mt-2 text-sm leading-normal text-ink-secondary">
-          Run sẽ kết thúc và Saga hợp nhất ví sẽ không chạy. Quyết định được ghi vào nhật ký kiểm toán và không thể hoàn tác.
+          Ticket sẽ dừng xử lý và hệ thống sẽ không thực hiện hợp nhất hai ví. Quyết định này được ghi vào Audit log và không thể hoàn tác.
         </p>
       </div>
       <div className="mt-6 grid grid-cols-2 gap-[10px]">

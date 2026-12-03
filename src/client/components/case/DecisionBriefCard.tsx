@@ -41,33 +41,49 @@ function BriefText({ part, compact, tone = 'plain' }: BriefTextProps) {
 
 export interface DecisionBriefCardProps {
   ticket: Ticket;
-  /** Narrow boxes: tighter spacing and no list of key points. */
+  /** Narrow/summary boxes: only show summary (and optionally recommendation), omitting explanation and customer draft. */
   compact?: boolean;
+  /** Hides the green recommendation callout when the screen displays policy.recommendedAction elsewhere. */
+  hideRecommendation?: boolean;
+  /** Optional custom heading override (e.g. "Tóm tắt" or "Tóm tắt ticket"). */
+  title?: string;
+  /** Optional short ticket description rendered above the AI summary when used on Step 1. */
+  ticketDescription?: string | null;
 }
 
 /**
  * "Tóm tắt và gợi ý của AI" (`ticket.decision_brief_json`): written a moment after the ticket opens and refreshed by
- * the run update stream. Shows the summary, the explanation (PB3 only), the key points, the recommendation and the
- * message to suggest to the customer. Each written part has its own "who wrote it" badge, because a part the model
- * could not write is a fixed template while another part of the same brief may come from the model.
- * The ids of the tasks the brief is based on are not shown here: they are in Tasks & Audit log.
+ * the run update stream. Full mode shows summary, explanation, key points, recommendation and suggested customer message;
+ * `compact` keeps only the concise summary so step side-panes fit cleanly on one screen without repetition.
  */
-export function DecisionBriefCard({ ticket, compact = false }: DecisionBriefCardProps) {
+export function DecisionBriefCard({
+  ticket,
+  compact = false,
+  hideRecommendation = false,
+  title = BRIEF_CARD_TITLE,
+  ticketDescription,
+}: DecisionBriefCardProps) {
   const brief = ticket.decision_brief_json;
-  const explanation = brief ? explanationOf(brief) : null;
-  const customerMessage = brief ? customerMessageOf(brief, ticket.playbook_type) : null;
+  const explanation = !compact && brief ? explanationOf(brief) : null;
+  const customerMessage = !compact && brief ? customerMessageOf(brief, ticket.playbook_type) : null;
 
   return (
     <Card
       as="section"
       padding={compact ? 'sm' : 'md'}
       className={cx('type-body', compact ? 'space-y-2' : 'space-y-2.5')}
-      aria-label={BRIEF_CARD_TITLE}
+      aria-label={title}
     >
       <div className="type-card-label flex items-center gap-1.5 text-ink">
         <Sparkles className="h-4 w-4 text-momo-pink-plus1" aria-hidden="true" />
-        {BRIEF_CARD_TITLE}
+        {title}
       </div>
+
+      {ticketDescription && (
+        <p className="type-caption whitespace-pre-wrap break-words rounded-xl border border-line bg-subtle px-3 py-2 text-ink-secondary">
+          {ticketDescription}
+        </p>
+      )}
 
       {!brief ? (
         <div className="space-y-2" aria-busy="true">
@@ -91,10 +107,12 @@ export function DecisionBriefCard({ ticket, compact = false }: DecisionBriefCard
             </ul>
           )}
 
-          <div className="type-caption rounded-xl border border-success-border bg-success-bg px-3 py-2 text-success-text">
-            <span className="font-semibold">Khuyến nghị: </span>
-            {brief.recommendedAction}
-          </div>
+          {!hideRecommendation && !compact && (
+            <div className="type-caption rounded-xl border border-success-border bg-success-bg px-3 py-2 text-success-text">
+              <span className="font-semibold">Khuyến nghị: </span>
+              {brief.recommendedAction}
+            </div>
+          )}
 
           {customerMessage && <BriefText part={customerMessage} compact={compact} tone="customer" />}
         </>

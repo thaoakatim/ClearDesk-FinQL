@@ -41,9 +41,9 @@ const FINAL_STATES: Record<Exclude<HandoffStatus, 'PENDING'>, { title: string; t
 const INPUT_CLASS =
   'h-11 w-full rounded-xl border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted transition-momo focus:border-momo-pink-plus2 focus:outline-none';
 
-/** G1: the demo checks OTP 123456 + a checkbox only; no real biometric SDK is integrated. */
+/** The demo checks OTP 123456 + checkbox only; no real biometric SDK is integrated. */
 function DemoSimulationTag() {
-  return <Pill tone="info">Face/NFC — GIẢ LẬP DEMO</Pill>;
+  return <Pill tone="info">Mô phỏng kiểm thử</Pill>;
 }
 
 type StepState = 'todo' | 'done' | 'locked';
@@ -274,13 +274,13 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
                     className="size-4 accent-momo-pink-plus2"
                   />
                   <Fingerprint className="size-3.5 text-momo-pink-plus2" />
-                  Khuôn mặt / NFC CCCD khớp
+                  Khuôn mặt / giấy tờ tùy thân khớp
                 </label>
               </div>
               <DemoSimulationTag />
             </div>
             <p className="text-[12px] leading-relaxed text-ink-muted">
-              Bản demo chỉ kiểm tra OTP 123456 và ô đánh dấu này; không tích hợp SDK sinh trắc học thật. Bỏ đánh dấu để thử
+              Bản kiểm thử chỉ kiểm tra OTP 123456 và ô đánh dấu này; không tích hợp dịch vụ nhận diện sinh trắc học thật. Bỏ đánh dấu để thử
               trường hợp sai khuôn mặt (sai 3 lần sẽ khóa liên kết).
             </p>
           </StepSection>
@@ -297,7 +297,7 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
               onClick={() => void handleVerify()}
               className="whitespace-normal text-center"
             >
-              Xác thực kép &amp; kích hoạt ví (Resume Saga Pha 2)
+              Xác thực kép &amp; kích hoạt ví
             </Button>
             <button
               type="button"
@@ -306,7 +306,7 @@ export function HandoffVerificationPanel({ token, onVerified, onExpired }: Hando
               className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-[13px] font-semibold text-warning-text transition-momo hover:border-[#FEC84B] hover:bg-[#FEF0C7] hover:text-[#93370D] active:bg-[#FEDF89] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy === 'expire' ? <Loader2 className="size-3.5 animate-spin" /> : <Clock className="size-3.5" />}
-              Mô phỏng hết hạn TTL (Expire Now → Rollback)
+              Mô phỏng hết hạn liên kết (30 phút)
             </button>
           </div>
         </>

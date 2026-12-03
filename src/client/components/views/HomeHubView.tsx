@@ -1,21 +1,17 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { PlaybookType } from '@shared/types';
-import { ProgressDrawer } from '@client/components/hub/ProgressDrawer';
 import { FeatureHubCard } from '@client/components/hub/FeatureHubCard';
 import { HandoffGuideSheet } from '@client/components/hub/HandoffGuideSheet';
 import { HubHeader } from '@client/components/hub/HubHeader';
 import {
   FEATURE_TILES,
-  countWaitingHuman,
   filterFeatureTiles,
   filterTickets,
   findPendingHandoffToken,
   previewTickets,
   type FeatureTileId,
 } from '@client/components/hub/hub-logic';
-import { NotificationPopover } from '@client/components/hub/NotificationPopover';
-import { QuickActionsRail, type QuickActionId } from '@client/components/hub/QuickActionsRail';
-import { ScanChooserSheet } from '@client/components/hub/ScanChooserSheet';
+import { RecentTicketsPanel } from '@client/components/hub/RecentTicketsPanel';
 import { ScenarioPickerSheet } from '@client/components/hub/ScenarioPickerSheet';
 import { useHealth } from '@client/components/hub/use-health';
 import { useWorkspace } from '@client/context/workspace-context';
@@ -23,7 +19,7 @@ import { pushToast } from '@client/lib/toast-store';
 import { setFinqlIntent, type FinqlIntentQuickTest } from '@client/navigation/hub-intent';
 import { useNavigation } from '@client/navigation/navigation-context';
 
-type HubSheet = 'scenarios' | 'scan' | 'handoff-guide' | null;
+type HubSheet = 'scenarios' | 'handoff-guide' | null;
 
 const FEATURE_PLAYBOOK: Partial<Record<FeatureTileId, PlaybookType>> = {
   pb1: 'PLAYBOOK_1_CONSOLIDATION',
@@ -33,10 +29,9 @@ const FEATURE_PLAYBOOK: Partial<Record<FeatureTileId, PlaybookType>> = {
 };
 
 /**
- * `Trang chủ`: header (greeting, search, AI status, bell), the quick actions column and the 8 feature tiles.
- * From `desk:` the page never scrolls: the header is one row and the two columns share the rest of the height.
- * Recent tickets live in the popover under the bell; the tickets that match the search words hang under the
- * search box. The bottom clearance comes from AppShell.
+ * `Trang chủ`: header (greeting, search, AI status), left "Ticket gần đây" column (3 parts) and right 8 feature
+ * tiles (7 parts). From `desk:` the page never scrolls: the header is one row and the two columns share the rest
+ * of the height with internal scrolling in the ticket list. The bottom clearance comes from `AppShell`.
  */
 export function HomeHubView() {
   const {
@@ -50,14 +45,11 @@ export function HomeHubView() {
     handoffTokenByRun,
     setHandoffTokenOpen,
   } = useWorkspace();
-  const { setHubTab, openPlaybook, openTicket } = useNavigation();
+  const { setHubTab, openPlaybook, openTicket, openTraceScreen } = useNavigation();
   const { health, state: healthState } = useHealth();
 
   const [query, setQuery] = useState('');
   const [sheet, setSheet] = useState<HubSheet>(null);
-  const [auditOpen, setAuditOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const bellRef = useRef<HTMLButtonElement>(null);
 
   const searching = query.trim() !== '';
   const visibleTiles = useMemo(() => filterFeatureTiles(FEATURE_TILES, query), [query]);
@@ -65,7 +57,6 @@ export function HomeHubView() {
     () => previewTickets(searching ? filterTickets(tickets, query) : []),
     [tickets, query, searching],
   );
-  const waitingCount = ticketsStatus === 'loading' ? null : countWaitingHuman(tickets);
 
   const goFinql = (quickTest: FinqlIntentQuickTest) => {
     if (!activeRunId) {
@@ -103,35 +94,12 @@ export function HomeHubView() {
         setSheet('scenarios');
         break;
       case 'audit':
-        setAuditOpen(true);
+        openTraceScreen();
         break;
     }
-  };
-
-  const handleQuickAction = (id: QuickActionId) => {
-    switch (id) {
-      case 'scenarios':
-        setSheet('scenarios');
-        break;
-      case 'scan':
-        setSheet('scan');
-        break;
-      case 'finql':
-        goFinql('nd13');
-        break;
-      case 'audit':
-        setAuditOpen(true);
-        break;
-    }
-  };
-
-  const handleScanChoice = (playbook: PlaybookType) => {
-    setSheet(null);
-    openPlaybook(playbook);
   };
 
   const handleOpenTicket = (ticketId: string) => {
-    setNotificationsOpen(false);
     if (!openTicket(ticketId)) {
       pushToast({
         tone: 'warning',
@@ -147,16 +115,12 @@ export function HomeHubView() {
     <div className="flex flex-col gap-3 pb-3 lg:gap-4 lg:py-4 desk:h-full">
       <HubHeader
         persona={persona}
-        waitingCount={waitingCount}
         health={health}
         healthState={healthState}
         searchQuery={query}
         onSearchChange={setQuery}
         matchingTickets={matchingTickets}
         onOpenTicket={handleOpenTicket}
-        bellRef={bellRef}
-        bellExpanded={notificationsOpen}
-        onBellClick={() => setNotificationsOpen((open) => !open)}
       />
 
       {/* Announces result counts only; the typed text is never repeated. */}
@@ -164,35 +128,23 @@ export function HomeHubView() {
         {searching ? `${visibleTiles.length} chức năng và ${matchingTickets.total} ticket phù hợp.` : ''}
       </p>
 
-      <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-4 desk:min-h-0 desk:flex-1 desk:grid-rows-[minmax(0,1fr)]">
-        <QuickActionsRail onAction={handleQuickAction} />
+      <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)] lg:gap-4 desk:min-h-0 desk:flex-1 desk:grid-rows-[minmax(0,1fr)]">
+        <RecentTicketsPanel
+          tickets={tickets}
+          status={ticketsStatus}
+          error={ticketsError}
+          onRetry={() => void reloadTickets()}
+          onOpenTicket={handleOpenTicket}
+          onOpenScenarioPicker={() => setSheet('scenarios')}
+        />
         <FeatureHubCard tiles={visibleTiles} searching={searching} onSelect={handleFeature} />
       </div>
 
-      <NotificationPopover
-        open={notificationsOpen}
-        onClose={() => setNotificationsOpen(false)}
-        anchorRef={bellRef}
-        tickets={tickets}
-        status={ticketsStatus}
-        error={ticketsError}
-        onRetry={() => void reloadTickets()}
-        onOpenTicket={handleOpenTicket}
-        onOpenScenarioPicker={() => {
-          setNotificationsOpen(false);
-          setSheet('scenarios');
-        }}
-      />
       <ScenarioPickerSheet open={sheet === 'scenarios'} onClose={closeSheet} />
-      <ScanChooserSheet open={sheet === 'scan'} onClose={closeSheet} onChoose={handleScanChoice} />
-      <HandoffGuideSheet open={sheet === 'handoff-guide'} onClose={closeSheet} onOpenScenarioPicker={() => setSheet('scenarios')} />
-      <ProgressDrawer
-        open={auditOpen}
-        onClose={() => setAuditOpen(false)}
-        onPickTicket={() => {
-          setAuditOpen(false);
-          setNotificationsOpen(true);
-        }}
+      <HandoffGuideSheet
+        open={sheet === 'handoff-guide'}
+        onClose={closeSheet}
+        onOpenScenarioPicker={() => setSheet('scenarios')}
       />
     </div>
   );

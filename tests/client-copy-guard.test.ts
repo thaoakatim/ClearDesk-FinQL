@@ -54,10 +54,9 @@ const SCAN_TARGETS: readonly string[] = [
   'src/client/components/common',
   'src/client/lib/run-rules.ts',
   'src/shared/permissions.ts',
-  // Task 4: "Tasks & Audit log" (the drawer of the Home page and the tab of the assistant pane) with the trace diagram,
-  // its description and the advice for a card that went wrong. `lib/copy` above also holds the new task labels.
+  // Task 4 & Task 17–19: "Tasks & Audit log" full-screen view and trace diagram modules.
+  // `lib/copy` above also holds the new task labels.
   'src/client/components/trace',
-  'src/client/components/hub/ProgressDrawer.tsx',
   'src/client/components/ui/Drawer.tsx',
   'src/client/lib/use-now.ts',
   // Task 5: the "Trợ lý" tab (ticket picker and the assistant pane with "Hỏi trợ lý", FinQL Console and Tasks & Audit
@@ -74,6 +73,12 @@ const SCAN_TARGETS: readonly string[] = [
   'src/client/components/case/PolicyCard.tsx',
   'src/client/components/case/policy-check-items.ts',
   'src/client/components/case/EscalationCard.tsx',
+  // Task 7 & Task 8: PB1 (all 4 steps), ApprovalBar, ConsolidationView, and customer handoff.
+  'src/client/components/case/ApprovalBar.tsx',
+  'src/client/components/case/playbooks/ConsolidationView.tsx',
+  'src/client/components/case/playbooks/match-score.ts',
+  'src/client/components/wizard/steps/pb1',
+  'src/client/components/handoff',
 ];
 
 interface FileExemption {
@@ -272,6 +277,7 @@ describe('copy guard: configuration', () => {
     for (const known of [
       'src/client/components/hub/hub-logic.ts',
       'src/client/components/hub/HubHeader.tsx',
+      'src/client/components/hub/RecentTicketsPanel.tsx',
       'src/client/components/shell/AppShell.tsx',
       'src/client/components/views/HomeHubView.tsx',
       'src/client/lib/copy/terms.ts',
@@ -315,9 +321,13 @@ describe('copy guard: configuration', () => {
     }
   });
 
-  it('scans the trace diagram, its drawer and the new task labels for real', () => {
+  it('scans the trace diagram, screen views and the new task labels for real', () => {
     for (const known of [
       'src/client/components/trace/ProgressTracePanel.tsx',
+      'src/client/components/trace/TraceScreen.tsx',
+      'src/client/components/trace/TraceSideTabs.tsx',
+      'src/client/components/trace/TraceViewSwitch.tsx',
+      'src/client/components/trace/TraceLookup.tsx',
       'src/client/components/trace/TraceDiagram.tsx',
       'src/client/components/trace/TraceNodeDetail.tsx',
       'src/client/components/trace/TraceNarrative.tsx',
@@ -326,7 +336,8 @@ describe('copy guard: configuration', () => {
       'src/client/components/trace/trace-narrative.ts',
       'src/client/components/trace/trace-remedy.ts',
       'src/client/components/trace/trace-facts.ts',
-      'src/client/components/hub/ProgressDrawer.tsx',
+      'src/client/components/trace/trace-screen-state.ts',
+      'src/client/components/trace/trace-lookup.ts',
       'src/client/lib/copy/task-labels.ts',
     ]) {
       expect(scannedFiles).toContain(known);
@@ -341,6 +352,8 @@ describe('copy guard: configuration', () => {
       'src/client/components/copilot/CopilotFinqlPane.tsx',
       'src/client/components/copilot/CopilotChatTab.tsx',
       'src/client/components/copilot/FinqlConsoleTab.tsx',
+      'src/client/components/copilot/ConsoleExplanation.tsx',
+      'src/client/lib/copy/finql-console.ts',
       'src/client/components/copilot/finql-quick-tests.ts',
       'src/client/components/copilot/chat-messages.ts',
       'src/client/components/copilot/console-result.ts',

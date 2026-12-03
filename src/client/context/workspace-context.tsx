@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
+  AiMode,
   ApproveRunResponse,
   EscalateScamResponse,
   OpenEstatePhase2Response,
@@ -48,6 +49,11 @@ export type FinqlConsoleOutcome =
   | { ok: true; taskId: string | null; status: string | null }
   | { ok: false; code: string; message: string };
 
+/** What the explanation of a console result returns: the Nova Lite text (or the fixed sentence) or a plain failure. */
+export type FinqlExplainOutcome =
+  | { ok: true; answer: string; aiMode: AiMode }
+  | { ok: false; code: string; message: string };
+
 interface WorkspaceContextValue {
   persona: StaffPersona;
   actorRole: StaffRole;
@@ -70,6 +76,8 @@ interface WorkspaceContextValue {
   copilotMessages: CopilotFeedItem[];
   sendCopilotMessage: (message: string) => Promise<void>;
   executeFinqlConsole: (query: string) => Promise<FinqlConsoleOutcome>;
+  /** Asks the server to explain the result of a console task of the open run in plain Vietnamese. */
+  explainFinqlConsole: (taskId: string) => Promise<FinqlExplainOutcome>;
 
   /** Throw ApiError; the caller shows it. */
   injectScenario: (scenarioId: ScenarioId) => Promise<void>;
@@ -274,6 +282,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [refreshRun],
   );
 
+  const explainFinqlConsole = useCallback(async (taskId: string): Promise<FinqlExplainOutcome> => {
+    const runId = activeRunIdRef.current;
+    if (!runId) return { ok: false, code: 'ERR_NO_RUN', message: 'Chưa chọn ticket để giải thích kết quả.' };
+    try {
+      const { answer, aiMode } = await apiClient.explainFinql(runId, taskId, personaRef.current.id);
+      return { ok: true, answer, aiMode };
+    } catch (err) {
+      const apiErr = toApiError(err);
+      if (isTransportError(apiErr)) notifyApiError(apiErr, 'Không giải thích được kết quả FinQL');
+      return { ok: false, code: apiErr.code, message: describeApiError(apiErr).message };
+    }
+  }, []);
+
   // ---------------------------------------------------------------- sandbox
   const [handoffTokenByRun, setHandoffTokenByRun] = useState<Record<string, string>>({});
   const [handoffTokenOpen, setHandoffTokenOpen] = useState<string | null>(null);
@@ -400,6 +421,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       copilotMessages,
       sendCopilotMessage,
       executeFinqlConsole,
+      explainFinqlConsole,
       injectScenario,
       resetSandbox,
       submitDecision,
@@ -431,6 +453,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       copilotMessages,
       sendCopilotMessage,
       executeFinqlConsole,
+      explainFinqlConsole,
       injectScenario,
       resetSandbox,
       submitDecision,

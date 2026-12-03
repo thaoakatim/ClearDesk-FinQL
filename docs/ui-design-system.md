@@ -227,7 +227,8 @@ All overlays: Backdrop `rgba(16, 24, 40, 0.50)` + `backdrop-filter: blur(4px)`, 
      - Right: `"Ở lại tiếp tục"` (`height: 44px`, radius `12px`, bg `#A50064`, text `#FFFFFF` Bold; hover bg `#870052`).
 2. **`CustomerHandoffModal.tsx`:** Desktop centered `440px` (`radius: 20px`) / Mobile Bottom Sheet (`top radius: 20px`), MoMo gradient header `#A50064 → #F95396`, TTL countdown, `Expire Now` amber button, new phone check, OTP + Face/NFC.
 3. **Document Lightbox Modal:** Desktop `max-width: 720px` (`92vw`), `radius: 20px`, image `max-height: 70vh` `object-fit: contain`.
-4. **Tasks & Audit Slide-over Drawer:** Desktop right drawer `520px` (`height: 100vh`) / Mobile `100vw`.
+4. **Assistant Slide-over Drawer (`CopilotDrawer.tsx`):** Desktop right drawer `520px` (`height: 100dvh`) / Mobile `100vw` containing `Hỏi trợ lý`, `FinQL Console`, and an entry card with button `"Mở màn hình Tasks & Audit log"` (closes drawer and opens `TraceScreen`, preserving the active workflow step on return).
+5. **Tasks & Audit log Full-Screen View (`TraceScreen.tsx`, replaces legacy `ProgressDrawer`):** Full-screen overlay (`fixed inset-0 z-50`) while the underlying Hub or Wizard stays mounted (`inert`). Top header has `"Quay lại"`, ticket selector, and `"Tải lại"`; left `240px` vertical tab rail (`TraceSideTabs.tsx`: Sơ đồ truy vết, Tasks, Audit log); right content pane has centered 3-mode switch (**Sơ đồ**, **Tra cứu**, **Cách đọc và diễn biến**).
 
 ---
 

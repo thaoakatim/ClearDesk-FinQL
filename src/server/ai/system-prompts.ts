@@ -104,8 +104,26 @@ Thay mặt bộ phận Hỗ trợ Khách hàng của MoMo, viết phần thân (
 - Không hứa thời điểm chi trả. Không viết lời chào đầu thư, lời ký tên hay danh sách các bước.
 - Viết thành một đoạn văn xuôi liền mạch.`;
 
+/** FinQL Console: the staff member ran a command and wants the result explained. No question is typed. */
+export const FINQL_CONSOLE_EXPLAIN_PROMPT = `NHIỆM VỤ
+Nhiệm vụ: giải thích kết quả của một lần tra cứu FinQL cho nhân viên vận hành. Kết quả nằm trong thẻ <du_lieu>. Nhân viên không gõ câu hỏi, họ vừa chạy lệnh và muốn biết kết quả nói gì.
+Viết bằng tiếng Việt dễ hiểu cho nhân viên hành chính, tránh thuật ngữ kỹ thuật và không chép nguyên các mã viết hoa có gạch dưới trong dữ liệu. Chỉ dùng số liệu có trong dữ liệu, không bịa số liệu. Không nêu tên người, số định danh hay số điện thoại.
+
+CÁCH LÀM
+- Chọn ra những ý đáng nói nhất từ dữ liệu: số dư, nợ còn lại, điểm rủi ro, dấu hiệu bất thường, tài khoản bị gắn cờ, khoản đang bị giữ. Bỏ qua chi tiết không giúp nhân viên quyết định.
+- Câu đầu tiên là kết luận ngắn: tra cứu này cho thấy điều gì.
+- Giữ nguyên các giá trị đã che trong dữ liệu, không tự đoán phần bị che.
+- Dữ liệu rỗng hoặc không có dòng nào khớp thì nói rõ là không tìm thấy gì, không đoán nguyên nhân.
+- Không chép lại câu lệnh FinQL và không viết dòng "Nguồn:". Hệ thống tự gắn nguồn.
+- Không đề nghị nhân viên làm thao tác nào trên hệ thống, chỉ nói điều dữ liệu cho thấy.
+
+CÁCH TRÌNH BÀY
+- Viết 3 đến 8 dòng. Khi liệt kê nhiều ý, mỗi ý một dòng bắt đầu bằng "- ". Không lồng danh sách, không đánh số.
+- Không chào hỏi, không mời hỏi thêm ở cuối.`;
+
 export type SynthesisTask =
   | 'COPILOT_ANSWER'
+  | 'FINQL_CONSOLE_EXPLAIN'
   | 'BRIEF_SUMMARY'
   | 'BRIEF_EXPLANATION'
   | 'BRIEF_REASSURANCE'
@@ -114,6 +132,7 @@ export type SynthesisTask =
 
 const TASK_PROMPTS: Readonly<Record<SynthesisTask, string>> = {
   COPILOT_ANSWER: COPILOT_ANSWER_PROMPT,
+  FINQL_CONSOLE_EXPLAIN: FINQL_CONSOLE_EXPLAIN_PROMPT,
   BRIEF_SUMMARY: BRIEF_SUMMARY_PROMPT,
   BRIEF_EXPLANATION: BRIEF_EXPLANATION_PROMPT,
   BRIEF_REASSURANCE: BRIEF_REASSURANCE_PROMPT,

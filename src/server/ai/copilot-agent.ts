@@ -794,6 +794,52 @@ export async function answerGroundedCopilotQuestion(params: {
   };
 }
 
+export interface FinqlConsoleExplanation {
+  answer: string;
+  aiMode: AiMode;
+  citedTaskIds: string[];
+}
+
+/**
+ * FinQL Console: explains the result of a command the staff member just ran. There is no typed question, so the
+ * out-of-scope check of `answerGroundedCopilotQuestion` does not apply. The result is masked first (Zero-PII-to-LLM) and
+ * the query text goes through the digit-run redaction, so a national id typed in the command never reaches the model.
+ * A model failure, a timeout or an empty answer falls back to the fixed sentence, never to an error.
+ */
+export async function explainFinqlResult(params: {
+  compiledFinql: string | null;
+  rawFinqlResult: Record<string, unknown>;
+  citedTaskIds: string[];
+  deadlineAt?: number;
+}): Promise<FinqlConsoleExplanation> {
+  const sanitizedContext = sanitizePayloadForLlm(params.rawFinqlResult);
+  const prompt = redactLongDigitRuns(
+    promptBlock(
+      'du_lieu',
+      `Task FinQL: ${params.citedTaskIds.join(', ')}\nLệnh đã chạy: ${params.compiledFinql ?? 'không rõ'}\nKết quả: ${JSON.stringify(sanitizedContext)}`,
+    ),
+  );
+
+  const res = await aiRouter.synthesizeText(prompt, {
+    system: systemPromptFor('FINQL_CONSOLE_EXPLAIN'),
+    deadlineAt: params.deadlineAt,
+  });
+  const modelAnswer = res.aiMode === 'fallback' ? '' : normalizePlainText(res.data, 'list');
+  if (modelAnswer === '') {
+    return {
+      // The console shows the task id and the link to Tasks & Audit log itself, so there is no "Nguồn:" line here.
+      answer: describeFinqlResult(sanitizedContext),
+      aiMode: 'fallback',
+      citedTaskIds: params.citedTaskIds,
+    };
+  }
+  return {
+    answer: capText(redactLongDigitRuns(modelAnswer), MAX_COPILOT_ANSWER_CHARS),
+    aiMode: res.aiMode,
+    citedTaskIds: params.citedTaskIds,
+  };
+}
+
 // -----------------------------------------------------------------------------
 // PB4: Bản nháp Thông báo Chia buồn & Hướng dẫn Gia đình (Block 3 of HtkhEstateAdvisory)
 // -----------------------------------------------------------------------------
