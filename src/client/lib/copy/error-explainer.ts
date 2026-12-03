@@ -254,6 +254,52 @@ const EXPLANATIONS: Readonly<Record<string, ErrorExplanation>> = {
     nextStep: 'Nhân viên rà soát danh tính khách trước khi làm tiếp.',
   },
 
+  ERR_HANDOFF_PHASE2_FAILED: {
+    cause: 'Khách đã xác thực nhưng các bước hoàn tất gặp sự cố, nên liên kết bị hủy và các bước đã làm được hoàn lại.',
+    nextStep: 'Mở lần thử mới của ticket. Nếu lỗi lặp lại, báo bộ phận kỹ thuật kèm mã lỗi.',
+  },
+  /* ---------------------------------------------------------------- retry, re-run, second step of the estate */
+  ERR_RUN_NOT_RERUNNABLE: {
+    cause: 'Ticket này không ở trạng thái cho phép chạy lại việc tra cứu.',
+    nextStep: 'Tải lại màn hình để xem trạng thái mới nhất của ticket.',
+  },
+  ERR_EVIDENCE_PRESENT: {
+    cause: 'Ticket đã có kết quả tra cứu hợp lệ nên không cần chạy lại.',
+    nextStep: 'Tải lại màn hình để xem kết quả tra cứu.',
+  },
+  ERR_EVIDENCE_QUERY_NOT_FAILED: {
+    cause: 'Lần tra cứu gần nhất của ticket không bị lỗi nên không cần chạy lại.',
+    nextStep: 'Tải lại màn hình để xem trạng thái mới nhất.',
+  },
+  ERR_EVIDENCE_QUERY_MISSING: {
+    cause: 'Ticket chưa có lần tra cứu nào để chạy lại.',
+    nextStep: 'Mở ticket mới từ danh sách tình huống, hoặc báo bộ phận kỹ thuật kèm mã lỗi.',
+  },
+  ERR_ESTATE_PHASE1_NOT_COMPLETED: {
+    cause: 'Việc tạm khóa ví của người đã mất chưa hoàn tất nên chưa mở được bước chi trả thừa kế.',
+    nextStep: 'Ký duyệt tạm khóa ví và đợi các bước chạy xong, rồi mở bước chi trả thừa kế.',
+  },
+  ERR_ESTATE_PHASE2_NOT_APPLICABLE: {
+    cause: 'Chỉ ticket thừa kế mới có bước chi trả thừa kế.',
+    nextStep: 'Mở ticket thừa kế phù hợp rồi thử lại.',
+  },
+  /* ---------------------------------------------------------------- the system recovers by itself */
+  ERR_RECOVERY: {
+    cause: 'Hệ thống khởi động lại giữa chừng và chưa khôi phục xong ticket này.',
+    nextStep: 'Hệ thống sẽ thử lại khi khởi động lần sau. Nếu ticket vẫn bị kẹt, báo bộ phận kỹ thuật kèm mã lỗi.',
+  },
+  ERR_VISION_INTERRUPTED: {
+    cause: 'Lần quét OCR bị gián đoạn vì hệ thống khởi động lại.',
+    nextStep: 'Quét lại giấy tờ.',
+  },
+  ERR_TASK_NOT_FINISHED: {
+    cause: 'Việc tra cứu chưa xong trong thời gian chờ.',
+    nextStep: 'Đợi vài giây rồi hỏi lại.',
+  },
+  ERR_IDENTITY_MATCH_BELOW_75: {
+    cause: 'Thông tin cá nhân giữa các ví của khách chưa khớp đủ để chắc chắn là cùng một người.',
+    nextStep: 'Xác minh lại danh tính chủ ví (giấy tờ, sinh trắc học) trước khi trình hợp nhất.',
+  },
   /* ---------------------------------------------------------------- inheritance checks */
   ERR_LEGAL_NOTICE_UNDER_15D: {
     cause: 'Thời gian niêm yết văn bản thừa kế chưa đủ 15 ngày (Điều 59 Luật Công chứng 2024).',
@@ -296,6 +342,18 @@ const EXPLANATIONS: Readonly<Record<string, ErrorExplanation>> = {
   ERR_RATE_LIMIT_SESSION: {
     cause: 'Phiên làm việc này đã gửi quá nhiều yêu cầu AI trong 10 phút.',
     nextStep: 'Đợi vài phút rồi thử lại.',
+  },
+  ERR_RATE_LIMIT_FINQL: {
+    cause: 'Bạn chạy quá nhiều lệnh tra cứu trong thời gian ngắn.',
+    nextStep: 'Đợi một phút rồi chạy lại.',
+  },
+  ERR_RATE_LIMIT_HANDOFF: {
+    cause: 'Liên kết của khách bị thử quá nhiều lần trong thời gian ngắn.',
+    nextStep: 'Đợi một phút rồi thử lại.',
+  },
+  ERR_RATE_LIMIT_NEW_SESSION: {
+    cause: 'Mạng này đã tạo quá nhiều phiên làm việc mới trong thời gian ngắn.',
+    nextStep: 'Đợi một lúc rồi mở lại, hoặc dùng lại phiên cũ.',
   },
   ERR_RATE_LIMIT_IP: {
     cause: 'Mạng này đã gửi quá nhiều yêu cầu AI trong 10 phút.',

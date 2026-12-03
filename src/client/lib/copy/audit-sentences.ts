@@ -322,6 +322,96 @@ const BUILDERS: Readonly<Record<string, Builder>> = {
       'warning',
     ),
 
+  HANDOFF_VERIFICATION_FAILED: (_log, d) => {
+    const attempts = num(d, 'failed_attempts');
+    return sentence(
+      'Khách xác thực chưa đúng',
+      `Mã OTP hoặc xác thực khuôn mặt chưa đúng${attempts !== null ? ` (lần sai thứ ${attempts})` : ''}. Sai 3 lần thì liên kết bị khóa.`,
+      'warning',
+    );
+  },
+  HANDOFF_LOCKED_FRAUD: () =>
+    sentence(
+      'Khóa liên kết của khách vì nghi gian lận',
+      'Khách xác thực sai 3 lần nên liên kết bị khóa và các bước đã làm được hoàn lại để tiền không bị giữ nhầm. Nhân viên cần rà soát danh tính khách.',
+      'danger',
+    ),
+  HANDOFF_PHASE2_FAILED: (_log, d) => {
+    const code = findErrorCode(str(d, 'error_code'));
+    const cause = code !== null ? ` Nguyên nhân: ${explainErrorCode(code).cause}` : '';
+    return sentence(
+      'Lỗi sau khi khách xác thực',
+      `Khách đã xác thực nhưng các bước hoàn tất gặp sự cố nên liên kết bị hủy và hệ thống hoàn lại các bước đã làm.${cause}`,
+      'danger',
+    );
+  },
+  HANDOFF_COMPENSATION_FAILED: () =>
+    sentence(
+      'Không hoàn lại được các bước đã làm',
+      'Hệ thống chưa hoàn lại được các bước sau khi liên kết của khách bị hủy. Hãy báo bộ phận kỹ thuật, kèm mã kiểm toán của dòng này.',
+      'danger',
+    ),
+  /* ---- a new attempt after a rollback */
+  RUN_RETRY_OPENED: () =>
+    sentence(
+      'Mở lần thử mới',
+      'Lần xử lý này đã dừng và được hoàn lại, nên hệ thống mở sẵn một lần thử mới với kết quả tra cứu mới nhất.',
+      'info',
+    ),
+  RETRY_RUN_OPENED: () =>
+    sentence(
+      'Lần thử mới được mở',
+      'Đây là lần thử mới của một lần xử lý đã dừng. Cần tra cứu lại và ký duyệt lại từ đầu.',
+      'info',
+    ),
+  OCR_EVIDENCE_CARRIED_OVER: () =>
+    sentence(
+      'Giữ lại kết quả quét giấy tờ',
+      'Kết quả quét OCR đã xác nhận ở lần trước được chuyển sang lần thử mới, không cần quét lại.',
+      'neutral',
+    ),
+  EVIDENCE_QUERY_RERUN: () =>
+    sentence(
+      'Tra cứu lại dữ liệu',
+      'Lần tra cứu trước bị lỗi nên nhân viên cho chạy lại. Kết quả mới thay thế kết quả lỗi.',
+      'info',
+    ),
+  /* ---- the estate in two steps */
+  ESTATE_PHASE2_OPENED: () =>
+    sentence(
+      'Mở bước chi trả thừa kế',
+      'Việc tạm khóa ví đã xong nên hệ thống mở một ticket riêng cho bước chi trả thừa kế.',
+      'info',
+    ),
+  ESTATE_PHASE2_RUN_OPENED: () =>
+    sentence(
+      'Bước chi trả thừa kế được mở',
+      'Ticket này được mở từ ticket tạm khóa ví. Cần văn bản công chứng và chữ ký của Hội sở để chi trả.',
+      'info',
+    ),
+  /* ---- the system itself */
+  SAGA_RECOVERED: (_log, d) => {
+    const strategy = str(d, 'strategy');
+    const text =
+      strategy === 'FINISH'
+        ? 'Các bước đã xong nhưng chưa kịp ghi kết quả, nên hệ thống ghi nốt kết quả.'
+        : strategy === 'COMPENSATE'
+          ? 'Một bước bị lỗi giữa chừng, nên hệ thống hoàn lại các bước đã làm.'
+          : 'Hệ thống chạy tiếp các bước còn lại, không làm lại bước nào đã xong.';
+    return sentence('Hệ thống khôi phục sau khi khởi động lại', text, 'warning');
+  },
+  SAGA_RECOVERY_FAILED: () =>
+    sentence(
+      'Khôi phục sau khi khởi động lại không thành công',
+      'Hệ thống chưa xử lý xong ticket đang dở và sẽ thử lại lần khởi động sau. Hãy báo bộ phận kỹ thuật nếu ticket vẫn bị kẹt.',
+      'danger',
+    ),
+  COPILOT_OUT_OF_SCOPE: () =>
+    sentence(
+      'Từ chối câu hỏi ngoài phạm vi',
+      'Trợ lý chỉ trả lời câu hỏi về nghiệp vụ của ticket nên đã từ chối câu hỏi này. Nội dung câu hỏi không được lưu.',
+      'neutral',
+    ),
   /* ---- "Tiến độ thực hiện" */
   SAGA_ROLLED_BACK: rolledBack,
   // The steps that change data are done, so nothing was undone: only the closing note failed and the ticket stays open.

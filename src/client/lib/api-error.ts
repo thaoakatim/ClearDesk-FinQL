@@ -119,6 +119,16 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   ERR_INTERNAL: 'Lỗi hệ thống nội bộ. Vui lòng thử lại.',
   ERR_RATE_LIMIT_SESSION: 'Phiên demo đã vượt giới hạn 40 yêu cầu AI / 10 phút.',
   ERR_RATE_LIMIT_IP: 'Mạng hiện tại đã vượt ngưỡng 250 yêu cầu AI / 10 phút.',
+  ERR_RATE_LIMIT_FINQL: 'Bạn chạy quá nhiều lệnh tra cứu. Đợi một phút rồi chạy lại.',
+  ERR_RATE_LIMIT_HANDOFF: 'Liên kết của khách bị thử quá nhiều lần. Đợi một phút rồi thử lại.',
+  ERR_RATE_LIMIT_NEW_SESSION: 'Mạng này đã tạo quá nhiều phiên mới. Đợi một lúc rồi thử lại.',
+  ERR_HANDOFF_PHASE2_FAILED: 'Các bước hoàn tất sau khi khách xác thực gặp sự cố và đã được hoàn lại.',
+  ERR_EVIDENCE_PRESENT: 'Ticket đã có kết quả tra cứu hợp lệ nên không cần chạy lại.',
+  ERR_EVIDENCE_QUERY_NOT_FAILED: 'Lần tra cứu gần nhất không bị lỗi nên không cần chạy lại.',
+  ERR_RUN_NOT_RERUNNABLE: 'Ticket này không ở trạng thái cho phép chạy lại việc tra cứu.',
+  ERR_EVIDENCE_QUERY_MISSING: 'Ticket chưa có lần tra cứu nào để chạy lại.',
+  ERR_ESTATE_PHASE1_NOT_COMPLETED: 'Việc tạm khóa ví chưa hoàn tất nên chưa mở được bước chi trả thừa kế.',
+  ERR_ESTATE_PHASE2_NOT_APPLICABLE: 'Chỉ ticket thừa kế mới có bước chi trả thừa kế.',
 };
 
 function titleFor(err: ApiError): string {

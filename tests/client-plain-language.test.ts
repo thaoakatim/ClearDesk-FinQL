@@ -161,6 +161,8 @@ function collectServerAuditActions(): { found: FoundAction[]; unresolved: string
   const found: FoundAction[] = [];
   const unresolved: string[] = [];
   for (const { file, source } of sources) {
+    // audit.repo.ts only passes the action through to the hash; it never decides one.
+    if (file.endsWith('db/repositories/audit.repo.ts')) continue;
     const record = (expression: ts.Expression) => {
       const line = source.getLineAndCharacterOfPosition(expression.getStart(source)).line + 1;
       const actions = resolve(expression);
