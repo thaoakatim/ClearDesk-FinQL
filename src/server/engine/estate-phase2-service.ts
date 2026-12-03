@@ -11,6 +11,7 @@ import {
   insertRun,
   insertTask,
   listApprovals,
+  listSagaSteps,
   listTasks,
 } from '@server/db/repositories/workflow.repo';
 import { findConfirmedEstateEvidence, latestEvidenceTask } from './run-context';
@@ -47,6 +48,14 @@ function newId(prefix: string): string {
  * Phase 1, through the NĐ 13/2023 scope guard like any query); once it succeeds the run waits for a human.
  * Its policy stays blocked (ERR_OCR_NOT_CONFIRMED) until staff confirm the notarized agreement on THIS
  * run, so approving it can never hold the estate a second time. Calling it again returns the same child.
+ *
+ * Staff may already have confirmed the notarized agreement on the COMPLETED Phase 1 run, which can no
+ * longer be decided (only WAITING_HUMAN runs accept decisions). That must not block the child. Policy is
+ * evaluated from a run's own tasks, so the evidence does not carry over: the child stays blocked with
+ * ERR_OCR_NOT_CONFIRMED until the agreement is confirmed again on the child.
+ *
+ * A scenario #8 root run (Phase 2 on the root run, saga starting at LIQUIDATE_SAVINGS_TO_ESTATE) never
+ * opens a child, before or after it settles: ERR_ESTATE_PHASE2_NOT_APPLICABLE.
  */
 export function ensureEstatePhase2Run(db: Database.Database, req: EstatePhase2Request): EstatePhase2Result {
   const { sessionId, parentRunId } = req;
@@ -78,18 +87,25 @@ export function ensureEstatePhase2Run(db: Database.Database, req: EstatePhase2Re
       }
 
       const parentTasks = listTasks(db, sessionId, { runId: parentRunId });
-      // This run already carries Phase 2 itself (scenario #8 style): nothing to open.
-      if (findConfirmedEstateEvidence(parentTasks)) {
+      // Phase 1 is done only when THIS run executed the hold: COMPLETED, approved, and saga step 1 is the
+      // Phase 1 FREEZE_ESTATE_HOLD. A scenario #8 root run (Phase 2 on the root run) starts its saga with
+      // LIQUIDATE_SAVINGS_TO_ESTATE, so it never counts, even when it has settled and is COMPLETED too.
+      const phase1HoldDone =
+        parent.status === 'COMPLETED' &&
+        listApprovals(db, sessionId, parentRunId).some((a) => a.decision === 'APPROVED') &&
+        listSagaSteps(db, sessionId, parentRunId).some(
+          (s) => s.step_index === 1 && s.action_name === 'FREEZE_ESTATE_HOLD' && s.status === 'SUCCEEDED',
+        );
+      // Confirmed notarized evidence on a run that did not execute Phase 1 means it carries Phase 2 itself.
+      // Evidence confirmed on a COMPLETED Phase 1 run does not block opening the child (see the JSDoc).
+      if (findConfirmedEstateEvidence(parentTasks) && !phase1HoldDone) {
         throw new WorkflowError(
           409,
           'ERR_ESTATE_PHASE2_NOT_APPLICABLE',
           'Run này đã có Văn bản công chứng được xác nhận nên xử lý Pha 2 ngay trên chính nó.',
         );
       }
-      const phase1Done =
-        parent.status === 'COMPLETED' &&
-        listApprovals(db, sessionId, parentRunId).some((a) => a.decision === 'APPROVED');
-      if (!phase1Done) {
+      if (!phase1HoldDone) {
         throw new WorkflowError(
           409,
           'ERR_ESTATE_PHASE1_NOT_COMPLETED',

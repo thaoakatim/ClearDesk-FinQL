@@ -168,6 +168,65 @@ describe('PB4 Phase 2 as a linked child run (POST /api/runs/:runId/estate-phase2
     expect((await openPhase2(newSession('p2-other'), done.runId)).status).toBe(404);
   });
 
+  it('OCR confirmed on the COMPLETED Phase 1 parent first: the child still opens and needs its own confirmation', async () => {
+    const { sid, runId: parentId, ticketId } = await completePhase1('p2-ocr-on-parent');
+
+    // The dead end this fix removes: evidence confirmed on the parent, which can no longer be decided.
+    const parentRead = await analyzeSample(sid, parentId, 'notarized-estate-sample');
+    await confirmOk(sid, parentId, parentRead.taskId, parentRead.fields);
+    expect((await runDetail(sid, parentId)).run.status).toBe('COMPLETED');
+    const stuck = await approve(sid, parentId, 'CSKH_TIER1', { decision: 'SUBMIT_TO_HQ_LEGAL' });
+    expect(stuck.status).toBe(409);
+    expect(stuck.body.error.code).toBe('ERR_RUN_NOT_APPROVABLE');
+
+    const opened = await openPhase2(sid, parentId);
+    expect(opened.status).toBe(201);
+    const childId = (opened.body as OpenEstatePhase2Response).childRunId;
+
+    // Evidence of the parent does not carry over to the child.
+    const child = await runDetail(sid, childId);
+    expect(child.run.status).toBe('WAITING_HUMAN');
+    expect(child.policyEvaluation).toMatchObject({ allowedToExecute: false, errorCodes: ['ERR_OCR_NOT_CONFIRMED'] });
+
+    const read = await analyzeSample(sid, childId, 'notarized-estate-sample');
+    await confirmOk(sid, childId, read.taskId, read.fields);
+    expect((await runDetail(sid, childId)).policyEvaluation).toMatchObject({ allowedToExecute: true, errorCodes: [] });
+    expect((await approve(sid, childId, 'CSKH_TIER1', { decision: 'SUBMIT_TO_HQ_LEGAL' })).status).toBe(200);
+    const signed = await approve(sid, childId, 'RISK_OPS_TIER2', { decision: 'APPROVED' });
+    expect(signed.status).toBe(200);
+    expect(signed.body.runStatus).toBe('COMPLETED');
+
+    expect(accountStatus(sid, 'ACC-ESTATE-001')).toBe('CLOSED_ESTATE_SETTLED');
+    expect(listSagaSteps(db(), sid, childId).map((s) => s.status)).toEqual(['SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED']);
+    expect(listSagaSteps(db(), sid, parentId).map((s) => s.status)).toEqual(['SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED']);
+    expect(getTicket(db(), sid, ticketId)?.status).toBe('RESOLVED');
+
+    // Calling again returns the same child.
+    const again = await openPhase2(sid, parentId);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ childRunId: childId, deduplicated: true });
+    expect(verifyAuditChain(db(), sid).valid).toBe(true);
+  });
+
+  it('a scenario #8 run that already settled (COMPLETED, approved, evidence confirmed) still cannot open a child', async () => {
+    const sid = newSession('p2-scenario8-settled');
+    const { runId } = await inject(sid, 'estate-phase2-notarized-settle');
+    const read = await analyzeSample(sid, runId, 'notarized-estate-sample');
+    await confirmOk(sid, runId, read.taskId, read.fields);
+    expect((await approve(sid, runId, 'CSKH_TIER1', { decision: 'SUBMIT_TO_HQ_LEGAL' })).status).toBe(200);
+    const signed = await approve(sid, runId, 'RISK_OPS_TIER2', { decision: 'APPROVED' });
+    expect(signed.body.runStatus).toBe('COMPLETED');
+    expect(listSagaSteps(db(), sid, runId)[0]?.action_name).toBe('LIQUIDATE_SAVINGS_TO_ESTATE');
+
+    const res = await openPhase2(sid, runId);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('ERR_ESTATE_PHASE2_NOT_APPLICABLE');
+    expect(
+      countRows("SELECT COUNT(*) AS n FROM runs WHERE session_id = ? AND parent_run_id = ? AND playbook_type = 'PLAYBOOK_4_ESTATE'", sid, runId),
+    ).toBe(0);
+    expect(accountStatus(sid, 'ACC-ESTATE-001')).toBe('CLOSED_ESTATE_SETTLED');
+  });
+
   it('a scenario #8 run (Phase 2 on the root run) is unchanged and cannot open a child', async () => {
     const sid = newSession('p2-scenario8');
     const { runId } = await inject(sid, 'estate-phase2-notarized-settle');

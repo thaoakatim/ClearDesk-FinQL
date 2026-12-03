@@ -350,6 +350,10 @@ sequenceDiagram
 - **Run con quyết định trạng thái ticket** (`runOwnsTicket`): ticket chỉ thành `RESOLVED` khi Pha 2 xong. Run con PB3 thì không.
 - **Maker-checker:** ký giải ngân chỉ hợp lệ khi đã có `SUBMIT_TO_HQ_LEGAL` do người khác trình; thiếu thì `409 ERR_MAKER_CHECKER`. Tier 1 ký thì `403`.
 - **Kịch bản #8** (`estate-phase2-notarized-settle`) là đường tắt: Pha 2 chạy ngay trên run gốc, bằng chứng công chứng xác nhận trên chính run đó.
+- **Run Pha 1 đã `COMPLETED` không nhận quyết định nữa.** `claimDecision` chỉ nhận run `WAITING_HUMAN`, nên `SUBMIT_TO_HQ_LEGAL` hay `APPROVED` trên run Pha 1 trả `409 ERR_RUN_NOT_APPROVABLE`. Muốn xử lý Pha 2 phải mở run con.
+- **Đã xác nhận OCR công chứng trên run Pha 1 trước khi mở run con vẫn mở được.** Điều kiện mở: run cha `COMPLETED`, có approval `APPROVED`, và bước Saga 1 của nó là `FREEZE_ESTATE_HOLD` đã `SUCCEEDED` (tức run cha đã thực hiện phong tỏa Pha 1). Bằng chứng xác nhận trên run cha không chuyển sang run con: policy tính theo task của chính từng run, nên run con vẫn bị chặn với `ERR_OCR_NOT_CONFIRMED` cho đến khi xác nhận lại OCR công chứng trên run con.
+- **Run gốc kịch bản #8 không bao giờ mở được run con**, kể cả sau khi đã tất toán (lúc đó run cũng `COMPLETED`, có approval `APPROVED` và có bằng chứng). Bước Saga 1 của nó là `LIQUIDATE_SAVINGS_TO_ESTATE`, không phải `FREEZE_ESTATE_HOLD`, nên `POST /api/runs/:id/estate-phase2` trả `409 ERR_ESTATE_PHASE2_NOT_APPLICABLE`. Run Pha 1 chưa hoàn tất trả `409 ERR_ESTATE_PHASE1_NOT_COMPLETED`.
+- **Giới hạn đã biết (client):** nhánh này chưa có lời gọi `/estate-phase2` và chưa có nút "Mở Run Pha 2". `isEstatePhase2` trong `src/client/lib/run-rules.ts` coi run PB4 có OCR công chứng đã xác nhận là Pha 2, nên trên run Pha 1 đã `COMPLETED` giao diện vẫn hiện "Trình Hội sở" và nhận `409`. Phần này thuộc nhánh UI `[FE-DOC]`.
 
 ---
 

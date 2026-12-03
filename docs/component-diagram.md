@@ -385,6 +385,56 @@ sequenceDiagram
     PE->>DB: read confirmed facts only
 ```
 
+### 4.5 PB4 Phase 2 as a child run
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant T1 as Tier 1
+    participant T2 as Tier 2
+    participant API as tickets.routes and vision.routes
+    participant AP as approval-service
+    participant EP as estate-phase2-service
+    participant W as worker
+    participant SG as saga-orchestrator
+    participant DB as SQLite
+
+    T1->>API: POST /runs/:parent/approve APPROVED (Phase 1)
+    API->>AP: approveRun
+    AP->>SG: runEstatePhase1Hold, steps 1 to 4
+    SG->>DB: parent run COMPLETED, ticket WAITING_CUSTOMER
+    opt notarized OCR confirmed on the parent
+        T1->>API: confirm PB4_NOTARIZED on parent
+        API->>DB: evidence stored on parent tasks only
+        T1->>API: POST /runs/:parent/approve SUBMIT_TO_HQ_LEGAL
+        API-->>T1: 409 ERR_RUN_NOT_APPROVABLE
+    end
+    T1->>API: POST /runs/:parent/estate-phase2
+    API->>EP: ensureEstatePhase2Run
+    EP->>DB: check parent COMPLETED, APPROVED, step 1 FREEZE_ESTATE_HOLD SUCCEEDED
+    EP->>DB: insert child run INVESTIGATING plus queued AUDIT ESTATE_CLAIM
+    EP-->>T1: 201 childRunId (200 deduplicated on repeat)
+    W->>DB: AUDIT succeeds, child run WAITING_HUMAN, policy ERR_OCR_NOT_CONFIRMED
+    T1->>API: analyze and confirm PB4_NOTARIZED on the child
+    API->>DB: evidence stored on child tasks, policy Phase 2
+    T1->>API: POST /runs/:child/approve SUBMIT_TO_HQ_LEGAL
+    T2->>API: POST /runs/:child/approve APPROVED
+    API->>AP: approveRun
+    AP->>SG: runEstatePhase2Settlement, steps 1 to 4
+    SG->>DB: child run COMPLETED, ticket RESOLVED, outbox SETTLEMENT_NOTICE RELEASED
+```
+
+Errors of `POST /runs/:runId/estate-phase2`:
+
+| Status | Code | When |
+|--------|------|------|
+| 404 | `ERR_RUN_NOT_FOUND` | Unknown run, or a run of another session |
+| 409 | `ERR_ESTATE_PHASE2_NOT_APPLICABLE` | Not a root PB4 run, already a Phase 2 child, or a scenario #8 root run that carries Phase 2 itself |
+| 409 | `ERR_ESTATE_PHASE1_NOT_COMPLETED` | Parent is not `COMPLETED`, has no `APPROVED` approval, or did not run the Phase 1 hold |
+| 409 | `ERR_POLICY_NOT_READY` | Parent has no `AUDIT ESTATE_CLAIM` result |
+
+The client does not call this endpoint yet. See the last row in `bounded-context.md` §6.
+
 ## 5. Background loops
 
 | Loop | Interval | Wrapped in try/catch | Purpose |
@@ -411,7 +461,7 @@ sequenceDiagram
 | `GET /api/runs/:runId/stream` | tickets | `?session=` | SSE |
 | `POST /api/runs/:runId/approve` | tickets | yes | Human approval |
 | `POST /api/runs/:runId/escalate-scam` | tickets | yes | Open a child PB3 run |
-| `POST /api/runs/:runId/estate-phase2` | tickets | yes | Open PB4 Phase 2 |
+| `POST /api/runs/:runId/estate-phase2` | tickets | yes | Open the PB4 Phase 2 child run after Phase 1 is `COMPLETED`. 201 created, 200 deduplicated. 409 `ERR_ESTATE_PHASE1_NOT_COMPLETED` or `ERR_ESTATE_PHASE2_NOT_APPLICABLE` |
 | `POST /api/runs/:runId/actor-switch` | actor | yes | Record a role switch |
 | `POST /api/runs/:runId/vision` | vision | yes | Analyze an image |
 | `POST /api/runs/:runId/vision/:taskId/confirm` | vision | yes | Confirm OCR fields |

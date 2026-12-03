@@ -145,7 +145,7 @@ The largest module. It splits into five sub-modules by file prefix and role.
 |------|-------|----------------|
 | `approval-service.ts` | 451 | `approveRun`: claim decision, server-side policy re-check, start saga |
 | `saga-orchestrator.ts` | 717 | Step catalogue, step recorder, `runPlaybook1Phase1`, `completePlaybook1Phase2`, `runPlaybook2Reconcile`, `runPlaybook3EmergencyFreeze`, `runEstatePhase1Hold`, `runEstatePhase2Settlement`, `compensateSagaFromStep`, `releaseEstateOutbox` |
-| `estate-phase2-service.ts` | 170 | Open the PB4 Phase 2 run from confirmed evidence |
+| `estate-phase2-service.ts` | 186 | Open the PB4 Phase 2 child run after Phase 1 completes (parent `COMPLETED`, approved, `FREEZE_ESTATE_HOLD` succeeded) |
 
 **Vision (document forensics)**
 
