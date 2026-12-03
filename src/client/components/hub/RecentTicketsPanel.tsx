@@ -13,6 +13,7 @@ const TITLE_ID = 'recent-tickets-title';
 export interface RecentTicketsPanelProps {
   /** Every ticket of the session (newest first is applied inside). */
   tickets: readonly TicketListItem[];
+  draftRunIds?: ReadonlySet<string>;
   status: TicketsStatus;
   error: ApiError | null;
   onRetry: () => void;
@@ -27,6 +28,7 @@ export interface RecentTicketsPanelProps {
  */
 export function RecentTicketsPanel({
   tickets,
+  draftRunIds,
   status,
   error,
   onRetry,
@@ -95,7 +97,11 @@ export function RecentTicketsPanel({
           <ul className="space-y-2">
             {preview.items.map((ticket) => (
               <li key={ticket.ticket_id}>
-                <TicketRow ticket={ticket} onOpen={() => onOpenTicket(ticket.ticket_id)} />
+                <TicketRow
+                  ticket={ticket}
+                  isDraft={ticket.latest_run_id !== null && (draftRunIds?.has(ticket.latest_run_id) ?? false)}
+                  onOpen={() => onOpenTicket(ticket.ticket_id)}
+                />
               </li>
             ))}
           </ul>

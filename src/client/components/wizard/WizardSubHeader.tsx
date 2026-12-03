@@ -1,4 +1,4 @@
-import { MessageSquareCode, X } from 'lucide-react';
+import { CheckCircle2, MessageSquareCode, X } from 'lucide-react';
 import { ROLE_LABELS, type StaffRole } from '@shared/types';
 import { Button, Pill } from '@client/components/ui';
 import { ASSISTANT_LABEL } from '@client/lib/copy/terms';
@@ -15,6 +15,8 @@ export interface WizardSubHeaderProps {
   role: StaffRole;
   onExit: () => void;
   onOpenCopilot: () => void;
+  onCloseRun?: () => void;
+  highlightCloseRun?: boolean;
 }
 
 /**
@@ -31,6 +33,8 @@ export function WizardSubHeader({
   role,
   onExit,
   onOpenCopilot,
+  onCloseRun,
+  highlightCloseRun = false,
 }: WizardSubHeaderProps) {
   const label = ROLE_LABELS[role];
   return (
@@ -71,6 +75,22 @@ export function WizardSubHeader({
               · {label.badge}
             </span>
           </Pill>
+          {onCloseRun && (
+            <Button
+              variant={highlightCloseRun ? 'primary' : 'outline'}
+              size="sm"
+              onClick={onCloseRun}
+              title="Đánh dấu hoàn thành và kết thúc phiên làm việc khi không có vấn đề hoặc không thể tiếp tục"
+              leftIcon={<CheckCircle2 aria-hidden="true" className="size-4" />}
+              className={
+                highlightCloseRun
+                  ? 'max-sm:w-9 max-sm:px-0 font-bold shadow-cta ring-3 ring-momo-pink-minus1 motion-safe:animate-pulse'
+                  : 'max-sm:w-9 max-sm:px-0'
+              }
+            >
+              <span className="sr-only sm:not-sr-only">Đóng phiên</span>
+            </Button>
+          )}
           <Button
             variant="secondary-brand"
             size="sm"

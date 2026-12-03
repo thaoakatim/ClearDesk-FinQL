@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type {
   ChildRunSummary,
+  CloseRunResponse,
   ConfirmTraceTargetResponse,
   EscalateScamResponse,
   ListTicketsResponse,
@@ -31,6 +32,8 @@ import {
   listSagaSteps,
   listTasks,
   listTickets,
+  updateRunStatus,
+  updateTicketStatusForRun,
 } from '@server/db/repositories/workflow.repo';
 import { approveRun } from '@server/engine/approval-service';
 import { latestEstateAdvisory } from '@server/engine/decision-brief';
@@ -40,8 +43,9 @@ import { canRerunEvidence, rerunEvidenceQuery } from '@server/engine/rerun-servi
 import { evaluateRunPolicy } from '@server/engine/run-context';
 import { listVisionResults } from '@server/engine/vision-results';
 import { sseHub } from '@server/engine/sse-hub';
+import { publishAudit, publishRunUpdated } from '@server/engine/run-events';
 import { runTaskNow } from '@server/engine/worker';
-import { assertCan } from '@server/engine/workflow-error';
+import { assertCan, WorkflowError } from '@server/engine/workflow-error';
 import { applyRbacPiiMask } from '@server/finql/pii-masker';
 import { auditUnmaskedRunView, auditUnmaskedSseDelivery, serializeTaskForActor } from '../middleware/mask-serializer';
 import { aiRateLimiter } from '../middleware/rate-limiter';
@@ -376,6 +380,93 @@ ticketsRoutes.post('/runs/:runId/trace-confirm', (req, res, next) => {
       deduplicated: already,
     };
     res.json(body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const CloseRunSchema = z.object({
+  outcome: z.enum(['RESOLVED_NO_ISSUE', 'CANNOT_COMPLETE', 'CANCELLED_DRAFT']),
+  note: z.string().trim().max(500).optional(),
+});
+
+ticketsRoutes.post('/runs/:runId/close', (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    const parsed = CloseRunSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: { code: 'ERR_VALIDATION', message: 'Invalid close request', details: parsed.error.flatten() },
+      });
+      return;
+    }
+
+    const db = getDb();
+    const { outcome, note } = parsed.data;
+
+    const tx = db.transaction((): { response: CloseRunResponse; updatedRun: Run | null; audit: ReturnType<typeof appendAuditLog> | null } => {
+      const run = getRun(db, sReq.demoSessionId, req.params.runId);
+      if (!run) {
+        throw new WorkflowError(404, 'ERR_RUN_NOT_FOUND', 'Run not found in session');
+      }
+      if (run.status === 'EXECUTING_SAGA') {
+        throw new WorkflowError(
+          409,
+          'ERR_RUN_NOT_CLOSABLE',
+          'Hệ thống đang thực hiện các bước xử lý tự động nên chưa thể đóng phiên làm việc.',
+        );
+      }
+      if (run.status === 'COMPLETED' || run.status === 'ROLLED_BACK') {
+        const ticket = getTicket(db, sReq.demoSessionId, run.ticket_id);
+        return {
+          response: {
+            runId: run.run_id,
+            status: run.status,
+            ticketStatus: ticket?.status ?? 'RESOLVED',
+            outcome,
+            deduplicated: true,
+          },
+          updatedRun: null,
+          audit: null,
+        };
+      }
+
+      const now = new Date().toISOString();
+      updateRunStatus(db, sReq.demoSessionId, run.run_id, 'COMPLETED', now);
+      updateTicketStatusForRun(db, sReq.demoSessionId, run.run_id, 'RESOLVED');
+
+      const audit = appendAuditLog(db, {
+        sessionId: sReq.demoSessionId,
+        runId: run.run_id,
+        actorType: 'HUMAN_STAFF',
+        actorId: sReq.actorId,
+        action: 'CASE_CLOSED',
+        detail: {
+          outcome,
+          note: note ?? null,
+          role: sReq.actorRole,
+        },
+      });
+
+      const updatedRun = getRun(db, sReq.demoSessionId, run.run_id);
+      return {
+        response: {
+          runId: run.run_id,
+          status: 'COMPLETED',
+          ticketStatus: 'RESOLVED',
+          outcome,
+          deduplicated: false,
+        },
+        updatedRun,
+        audit,
+      };
+    });
+
+    const result = tx.immediate();
+    if (result.updatedRun) publishRunUpdated(db, sReq.demoSessionId, result.response.runId);
+    if (result.audit) publishAudit(sReq.demoSessionId, result.response.runId, result.audit);
+
+    res.json(result.response);
   } catch (err) {
     next(err);
   }

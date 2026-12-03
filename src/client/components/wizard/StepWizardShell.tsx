@@ -8,6 +8,7 @@ import { notifyApiError, toApiError } from '@client/lib/api-error';
 import { PLAYBOOK_LABELS, useNavigation } from '@client/navigation/navigation-context';
 import { resolveActionBar, type WizardRunState } from './action-bar-state';
 import { CaseBriefDock } from './CaseBriefDock';
+import { CloseRunModal } from './CloseRunModal';
 import { CopilotDrawer } from './CopilotDrawer';
 import { RunNotices } from './RunNotices';
 import { renderStepBody } from './step-registry';
@@ -46,6 +47,8 @@ export function StepWizardShell() {
   const unsaved = useUnsavedChanges();
   const unsavedReasons = useUnsavedReasons();
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const { wizard, wizardDetail, steps, stepCount, opening, goNext, goBack, closeWizard, requestExit } = nav;
   const stepIndex = wizard?.stepIndex ?? 0;
@@ -95,6 +98,16 @@ export function StepWizardShell() {
 
   const label = PLAYBOOK_LABELS[wizard.playbook];
   const stepNumber = stepIndex + 1;
+  const canCloseRun =
+    wizardDetail !== null &&
+    wizardDetail.run.status !== 'COMPLETED' &&
+    wizardDetail.run.status !== 'ROLLED_BACK' &&
+    wizardDetail.run.status !== 'EXECUTING_SAGA';
+  const highlightCloseRun =
+    canCloseRun &&
+    (wizardDetail.run.status === 'BLOCKED_POLICY' ||
+      wizardDetail.run.status === 'ESCALATED_SCAM' ||
+      (wizardDetail.policyEvaluation !== null && !wizardDetail.policyEvaluation.allowedToExecute));
 
   let body: ReactNode;
   if (opening) {
@@ -132,6 +145,8 @@ export function StepWizardShell() {
         role={actorRole}
         onExit={requestExit}
         onOpenCopilot={() => setCopilotOpen(true)}
+        onCloseRun={canCloseRun ? () => setCloseModalOpen(true) : undefined}
+        highlightCloseRun={highlightCloseRun}
       />
 
       {/* From `desk` the body is a fixed-height clip, the scroller is as wide as the screen (its scrollbar sits at the
@@ -155,10 +170,28 @@ export function StepWizardShell() {
 
       <CaseBriefDock runId={wizard.runId} playbook={wizard.playbook} detail={wizardDetail} suppressed={nav.traceScreenOpen} />
       <CopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
+      <CloseRunModal
+        open={closeModalOpen}
+        runId={wizard.runId}
+        onClose={() => setCloseModalOpen(false)}
+        onCompleted={() => {
+          setCloseModalOpen(false);
+          closeWizard();
+        }}
+      />
       <UnsavedExitModal
         open={nav.exitModalOpen}
         reasons={unsavedReasons}
-        onConfirm={nav.confirmExit}
+        busy={cancelling}
+        onSaveDraft={wizard.runId && canCloseRun ? nav.saveDraftAndExit : undefined}
+        onConfirm={
+          wizard.runId && canCloseRun
+            ? () => {
+                setCancelling(true);
+                void nav.cancelSessionAndExit().finally(() => setCancelling(false));
+              }
+            : nav.confirmExit
+        }
         onCancel={nav.cancelExit}
       />
     </div>

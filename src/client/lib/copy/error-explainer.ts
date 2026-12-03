@@ -89,6 +89,10 @@ const EXPLANATIONS: Readonly<Record<string, ErrorExplanation>> = {
     nextStep:
       'Xem trạng thái trong Tasks & Audit log. Lượt xử lý đã hoàn lại hoặc đã dừng thì không ký duyệt lại được: hãy mở ticket mới nếu cần.',
   },
+  ERR_RUN_NOT_CLOSABLE: {
+    cause: 'Hệ thống đang thực hiện các bước xử lý tự động nên chưa thể đóng phiên làm việc.',
+    nextStep: 'Đợi vài giây cho các bước tự động hoàn tất rồi thử đóng lại.',
+  },
   ERR_POLICY_BLOCKED: {
     cause: 'Có điều kiện bắt buộc chưa đạt nên chưa thể ký duyệt.',
     nextStep: 'Xem mục kiểm tra điều kiện để biết điều kiện nào chưa đạt, xử lý xong rồi ký lại.',

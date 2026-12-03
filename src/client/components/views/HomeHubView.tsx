@@ -12,12 +12,19 @@ import {
   type FeatureTileId,
 } from '@client/components/hub/hub-logic';
 import { RecentTicketsPanel } from '@client/components/hub/RecentTicketsPanel';
+import { PlaybookSessionModal } from '@client/components/hub/PlaybookSessionModal';
 import { ScenarioPickerSheet } from '@client/components/hub/ScenarioPickerSheet';
 import { useHealth } from '@client/components/hub/use-health';
 import { useWorkspace } from '@client/context/workspace-context';
+import { getOrCreateDemoSessionId } from '@client/lib/session';
 import { pushToast } from '@client/lib/toast-store';
+import {
+  findResumableSession,
+  loadPlaybookDrafts,
+  type ResumableSession,
+} from '@client/navigation/draft-store';
 import { setFinqlIntent, type FinqlIntentQuickTest } from '@client/navigation/hub-intent';
-import { useNavigation } from '@client/navigation/navigation-context';
+import { getSteps, useNavigation } from '@client/navigation/navigation-context';
 
 type HubSheet = 'scenarios' | 'handoff-guide' | null;
 
@@ -45,11 +52,24 @@ export function HomeHubView() {
     handoffTokenByRun,
     setHandoffTokenOpen,
   } = useWorkspace();
-  const { setHubTab, openPlaybook, openTicket, openTraceScreen } = useNavigation();
+  const sessionId = getOrCreateDemoSessionId();
+  const { setHubTab, startNewCase, openRun, openTicket, openTraceScreen } = useNavigation();
   const { health, state: healthState } = useHealth();
 
   const [query, setQuery] = useState('');
   const [sheet, setSheet] = useState<HubSheet>(null);
+  const [sessionPrompt, setSessionPrompt] = useState<{ playbook: PlaybookType; session: ResumableSession } | null>(null);
+
+  const drafts = loadPlaybookDrafts(sessionId);
+  const draftRunIds = useMemo(
+    () =>
+      new Set(
+        Object.values(drafts)
+          .map((d) => d?.runId)
+          .filter((id): id is string => typeof id === 'string'),
+      ),
+    [drafts],
+  );
 
   const searching = query.trim() !== '';
   const visibleTiles = useMemo(() => filterFeatureTiles(FEATURE_TILES, query), [query]);
@@ -80,7 +100,12 @@ export function HomeHubView() {
   const handleFeature = (id: FeatureTileId) => {
     const playbook = FEATURE_PLAYBOOK[id];
     if (playbook) {
-      openPlaybook(playbook);
+      const resumable = findResumableSession(playbook, drafts, tickets);
+      if (resumable) {
+        setSessionPrompt({ playbook, session: resumable });
+      } else {
+        startNewCase(playbook);
+      }
       return;
     }
     switch (id) {
@@ -131,6 +156,7 @@ export function HomeHubView() {
       <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)] lg:gap-4 desk:min-h-0 desk:flex-1 desk:grid-rows-[minmax(0,1fr)]">
         <RecentTicketsPanel
           tickets={tickets}
+          draftRunIds={draftRunIds}
           status={ticketsStatus}
           error={ticketsError}
           onRetry={() => void reloadTickets()}
@@ -139,6 +165,25 @@ export function HomeHubView() {
         />
         <FeatureHubCard tiles={visibleTiles} searching={searching} onSelect={handleFeature} />
       </div>
+
+      <PlaybookSessionModal
+        open={sessionPrompt !== null}
+        playbook={sessionPrompt?.playbook ?? null}
+        session={sessionPrompt?.session ?? null}
+        onClose={() => setSessionPrompt(null)}
+        onStartNew={() => {
+          const pb = sessionPrompt?.playbook;
+          setSessionPrompt(null);
+          if (pb) startNewCase(pb);
+        }}
+        onResume={() => {
+          if (!sessionPrompt) return;
+          const { playbook, session } = sessionPrompt;
+          const stepId = session.stepIndex !== undefined ? getSteps(playbook)[session.stepIndex]?.id : undefined;
+          setSessionPrompt(null);
+          openRun(session.runId, stepId);
+        }}
+      />
 
       <ScenarioPickerSheet open={sheet === 'scenarios'} onClose={closeSheet} />
       <HandoffGuideSheet
