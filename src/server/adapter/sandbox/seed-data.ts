@@ -102,6 +102,7 @@ export function seedSandboxForSession(db: Database.Database, sessionId: string):
 
   seedEstateCase(db, sessionId);
   seedSensitiveVipAccount(db, sessionId);
+  seedExtendedCoverageCases(db, sessionId, now);
 }
 
 /** Death date on the synthetic death certificate for CIF-ESTATE-001. */
@@ -200,4 +201,84 @@ function seedSensitiveVipAccount(db: Database.Database, sessionId: string): void
   db.prepare(
     'INSERT INTO wallet_balances (session_id, account_id, available_vnd, hold_vnd) VALUES (?, ?, ?, ?)',
   ).run(sessionId, 'ACC-VIP-999', 2500000000, 0);
+}
+
+/**
+ * Backfills the extended coverage rows onto an existing session created before they were added.
+ * Safe to call repeatedly (no-op once CIF-1004 is present for this session).
+ */
+export function ensureExtendedCoverageSeeded(db: Database.Database, sessionId: string): void {
+  const exists = db
+    .prepare('SELECT 1 FROM master_cifs WHERE session_id = ? AND cif_id = ?')
+    .get(sessionId, 'CIF-1004');
+  if (!exists) {
+    seedExtendedCoverageCases(db, sessionId, new Date().toISOString());
+  }
+}
+
+/** Extended synthetic data covering remaining PB1 (<75% match, savings pending), PB2, PB3, and PB4 cases. */
+function seedExtendedCoverageCases(db: Database.Database, sessionId: string, now: string): void {
+  const insertCif = db.prepare(
+    `INSERT INTO master_cifs (
+       session_id, cif_id, full_name, national_id_12, legacy_cmnd_9, biometric_template_hash, kyc_tier
+     ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const insertAcc = db.prepare(
+    `INSERT INTO wallet_accounts (
+       session_id, account_id, cif_id, merged_into_account_id, phone, status,
+       device_fingerprint, is_recycled_sim, ato_risk_score
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const insertBal = db.prepare(
+    'INSERT INTO wallet_balances (session_id, account_id, available_vnd, hold_vnd) VALUES (?, ?, ?, ?)',
+  );
+
+  // PB1: Savings pending withdrawal blocker (CIF-1004)
+  insertCif.run(sessionId, 'CIF-1004', 'Nguyễn Thị Lan', '079197004455', null, 'bio_hash_1004', 'VERIFIED_CHIP');
+  insertAcc.run(sessionId, 'ACC-SAVINGS-A', 'CIF-1004', null, '0904441111', 'ACTIVE', 'dev_samsung_s23', 0, 12);
+  insertAcc.run(sessionId, 'ACC-SAVINGS-B', 'CIF-1004', null, '0904442222', 'ACTIVE', 'dev_samsung_s23', 0, 12);
+  insertBal.run(sessionId, 'ACC-SAVINGS-A', 1500000, 0);
+  insertBal.run(sessionId, 'ACC-SAVINGS-B', 300000, 0);
+  db.prepare(
+    'INSERT INTO savings_bags (session_id, bag_id, account_id, balance_vnd, pending_withdrawal_vnd) VALUES (?, ?, ?, ?, ?)',
+  ).run(sessionId, 'SAV-1004', 'ACC-SAVINGS-A', 15000000, 2000000);
+
+  // PB1: Low identity match < 75% (25% = same name 15% + same device 10%, different CIF/CCCD/phone)
+  insertCif.run(sessionId, 'CIF-1006', 'Nguyễn Văn Hùng', '079194001122', null, 'bio_hash_1006', 'VERIFIED_CHIP');
+  insertCif.run(sessionId, 'CIF-1007', 'Nguyễn Văn Hùng', '079193009988', null, 'bio_hash_1007', 'VERIFIED_CHIP');
+  insertAcc.run(sessionId, 'ACC-LOWMATCH-A', 'CIF-1006', null, '0905551111', 'ACTIVE', 'dev_shared_kiosk_01', 0, 22);
+  insertAcc.run(sessionId, 'ACC-LOWMATCH-B', 'CIF-1007', null, '0905552222', 'ACTIVE', 'dev_shared_kiosk_01', 0, 22);
+  insertBal.run(sessionId, 'ACC-LOWMATCH-A', 1200000, 0);
+  insertBal.run(sessionId, 'ACC-LOWMATCH-B', 400000, 0);
+
+  // PB2: Clean 3-way matched transaction & Amount mismatch transaction
+  const insertTxn = db.prepare(
+    `INSERT INTO transactions_3way (
+       session_id, txn_id, partner_ref_id, account_id, merchant_id, amount_vnd,
+       wallet_ledger_status, bank_switch_status, merchant_ack_status, error_code, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  insertTxn.run(
+    sessionId, 'TXN-MATCHED-101', 'NPS-101001', 'ACC-SAVINGS-B', 'MRC-PHO-24', 250000,
+    'DEBITED', 'SETTLED', 'ACK_OK', null, now,
+  );
+  insertTxn.run(
+    sessionId, 'TXN-MISMATCH-202', 'NPS-202002', 'ACC-SAVINGS-B', 'MRC-PHO-24', 450000,
+    'DEBITED', 'SETTLED', 'AMOUNT_MISMATCH', 'AMOUNT_MISMATCH', now,
+  );
+
+  // PB3: Normal 1-hop transfer (no mule network)
+  db.prepare(
+    `INSERT INTO money_trail_edges (
+       session_id, edge_id, from_account_id, to_account_id, amount_vnd, timestamp, device_shared, target_risk_score
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(sessionId, 'EDG-NORMAL-303', 'ACC-SAVINGS-B', 'ACC-NEW-B', 300000, now, 0, 12);
+
+  // PB4: Clean estate case (no post-mortem draining, no debts)
+  insertCif.run(sessionId, 'CIF-ESTATE-002', 'Phạm Văn An', '079170002222', null, 'bio_hash_estate_002', 'VERIFIED_CHIP');
+  insertAcc.run(sessionId, 'ACC-ESTATE-002', 'CIF-ESTATE-002', null, '0907000222', 'ACTIVE', 'dev_estate_clean_02', 0, 5);
+  insertBal.run(sessionId, 'ACC-ESTATE-002', 25000000, 0);
+  db.prepare(
+    'INSERT INTO savings_bags (session_id, bag_id, account_id, balance_vnd, pending_withdrawal_vnd) VALUES (?, ?, ?, ?, ?)',
+  ).run(sessionId, 'SAV-ESTATE-002', 'ACC-ESTATE-002', 10000000, 0);
 }

@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import type { ListWalletsResponse, ScenarioId } from '@shared/types';
+import type { ListCustomersResponse, ListWalletsResponse, ScenarioId } from '@shared/types';
 import { compileSpecToFinQL } from '@shared/finql/compiler';
 import { createFintechAdapter } from '@server/adapter/sandbox/sandbox-adapter';
 import { SCENARIO_DEFINITIONS } from '@server/adapter/sandbox/scenarios';
-import { seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
+import { ensureExtendedCoverageSeeded, seedSandboxForSession } from '@server/adapter/sandbox/seed-data';
 import { aiDeadline, SPEC_AI_BUDGET_MS } from '@server/ai/provider';
 import { generateFinqlSpecFromNaturalLanguage } from '@server/ai/spec-generator';
 import { getDb } from '@server/db/client';
@@ -12,6 +12,7 @@ import { resetSession } from '@server/db/repositories/session.repo';
 import { insertRun, insertTask, insertTicket } from '@server/db/repositories/workflow.repo';
 import { runTaskNow } from '@server/engine/worker';
 import { assertCan } from '@server/engine/workflow-error';
+import { applyRbacPiiMask } from '@server/finql/pii-masker';
 import { aiRateLimiter } from '../middleware/rate-limiter';
 import { getSessionContext } from '../middleware/session-context';
 
@@ -96,6 +97,25 @@ sandboxRoutes.get('/sandbox/wallets', async (req, res, next) => {
     const adapter = createFintechAdapter(getDb(), sReq.demoSessionId);
     const wallets = await adapter.listWalletDirectory();
     const body: ListWalletsResponse = { wallets };
+    res.json(body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+sandboxRoutes.get('/sandbox/customers', async (req, res, next) => {
+  try {
+    const sReq = getSessionContext(req);
+    assertCan(sReq.actorRole, 'CREATE_TICKET');
+    const db = getDb();
+    ensureExtendedCoverageSeeded(db, sReq.demoSessionId);
+    const adapter = createFintechAdapter(db, sReq.demoSessionId);
+    const rawCustomers = await adapter.listCustomerDirectory();
+    const customers =
+      sReq.actorRole === 'CSKH_TIER1'
+        ? (applyRbacPiiMask({ customers: rawCustomers }, sReq.actorRole).customers as ListCustomersResponse['customers'])
+        : rawCustomers;
+    const body: ListCustomersResponse = { customers };
     res.json(body);
   } catch (err) {
     next(err);

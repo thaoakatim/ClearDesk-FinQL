@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>ClearDesk FinQL - Hướng dẫn sử dụng nhanh (1 trang A4)</title>
+<style>
+  /* Be Vietnam Pro from node_modules (offline). The PDF is made by docs/tools/make-guide-pdf.mjs. */
+  @font-face { font-family: 'BVP'; font-weight: 400; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-400-normal.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+  @font-face { font-family: 'BVP'; font-weight: 400; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+  @font-face { font-family: 'BVP'; font-weight: 400; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+  @font-face { font-family: 'BVP'; font-weight: 600; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-600-normal.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+  @font-face { font-family: 'BVP'; font-weight: 600; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+  @font-face { font-family: 'BVP'; font-weight: 600; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-600-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+  @font-face { font-family: 'BVP'; font-weight: 700; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-700-normal.woff2') format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+  @font-face { font-family: 'BVP'; font-weight: 700; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+  @font-face { font-family: 'BVP'; font-weight: 700; src: url('../node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-latin-700-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+
+  :root {
+    --pink: #a50064; --pink-soft: #ffeff4; --pink-line: #fec8dc;
+    --ink: #1f2430; --muted: #5b6270; --line: #ebecef; --subtle: #f9fafb; --ok: #0f7a4a; --ok-bg: #e6f6ee;
+  }
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 210mm; height: 297mm; }
+  body { font-family: 'BVP', 'Be Vietnam Pro', 'Segoe UI', sans-serif; font-size: 8.8pt; line-height: 1.38; color: var(--ink); background: #fff; }
+  .page { width: 210mm; height: 297mm; padding: 10mm 12mm 9mm; display: flex; flex-direction: column; gap: 3.2mm; overflow: hidden; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 6mm; padding-bottom: 3mm; border-bottom: 0.6mm solid var(--pink); }
+  header h1 { font-size: 19pt; line-height: 1.1; font-weight: 700; color: var(--pink); letter-spacing: -0.2pt; }
+  header p { font-size: 9.2pt; color: var(--muted); margin-top: 1mm; }
+  .badge { font-size: 8pt; font-weight: 600; color: var(--pink); background: var(--pink-soft); border: 0.3mm solid var(--pink-line); border-radius: 99px; padding: 1mm 3.2mm; white-space: nowrap; }
+
+  .top { display: grid; grid-template-columns: 1.15fr 1fr; gap: 3.5mm; }
+  .box { border: 0.3mm solid var(--line); border-radius: 3mm; padding: 3mm 3.6mm; background: var(--subtle); }
+  .box h2, .section h2 { font-size: 8pt; font-weight: 700; letter-spacing: 0.5pt; text-transform: uppercase; color: var(--muted); margin-bottom: 1.6mm; }
+  .link-box { background: var(--pink-soft); border-color: var(--pink-line); }
+  .link-box a { display: block; font-size: 13.2pt; font-weight: 700; color: var(--pink); text-decoration: none; word-break: break-all; line-height: 1.25; margin: 0.4mm 0 1.6mm; }
+  .link-box p { font-size: 8.4pt; color: var(--ink); }
+  .free { display: inline-block; font-weight: 700; color: var(--ok); background: var(--ok-bg); border-radius: 99px; padding: 0.4mm 2.6mm; margin-bottom: 1.4mm; font-size: 9pt; }
+  .acct p { font-size: 8.4pt; margin-bottom: 1.4mm; }
+  table.roles { width: 100%; border-collapse: collapse; font-size: 8.2pt; }
+  table.roles td { padding: 1mm 0; vertical-align: top; border-top: 0.2mm solid var(--line); }
+  table.roles td:first-child { font-weight: 600; width: 44%; padding-right: 2mm; }
+
+  .link-box table.tabs { margin-top: 1.2mm; }
+  .link-box table.tabs td { border-top-color: var(--pink-line); }
+  .link-box table.tabs td:first-child { width: 22%; color: var(--pink); }
+  .about { font-size: 8.8pt; }
+  .about b { color: var(--pink); }
+
+  .section h2 { margin-bottom: 1.8mm; }
+  table.steps { width: 100%; border-collapse: separate; border-spacing: 0 1.5mm; }
+  table.steps th { text-align: left; font-size: 7.6pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4pt; color: var(--muted); padding: 0 2.4mm 0.6mm; }
+  table.steps td { vertical-align: top; padding: 2mm 2.4mm; background: #fff; border-top: 0.25mm solid var(--line); border-bottom: 0.25mm solid var(--line); font-size: 8.4pt; }
+  table.steps td:first-child { width: 8mm; border-left: 0.25mm solid var(--line); border-radius: 2.4mm 0 0 2.4mm; padding-right: 0; }
+  table.steps td:last-child { border-right: 0.25mm solid var(--line); border-radius: 0 2.4mm 2.4mm 0; width: 34%; background: var(--subtle); }
+  .n { display: inline-flex; align-items: center; justify-content: center; width: 5.4mm; height: 5.4mm; border-radius: 50%; background: var(--pink); color: #fff; font-weight: 700; font-size: 8.4pt; }
+  .t { display: block; font-weight: 700; font-size: 8.9pt; margin-bottom: 0.7mm; }
+  q { quotes: '“' '”'; font-weight: 600; color: var(--pink); }
+  q::before, q::after { font-weight: 600; }
+
+  .notes { border: 0.3mm dashed var(--pink-line); border-radius: 3mm; padding: 2.4mm 3.6mm; font-size: 8.2pt; color: var(--ink); }
+  .notes ul { padding-left: 4mm; }
+  .notes li { margin: 0.3mm 0; }
+  footer { margin-top: auto; display: flex; justify-content: space-between; gap: 6mm; font-size: 7.8pt; color: var(--muted); border-top: 0.3mm solid var(--line); padding-top: 2mm; }
+  footer a { color: var(--pink); text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h1>ClearDesk FinQL</h1>
+      <p>Hướng dẫn sử dụng nhanh dành cho Ban giám khảo</p>
+    </div>
+    <span class="badge">MoMo Tech Contest 2026</span>
+  </header>
+
+  <div class="top">
+    <section class="box link-box">
+      <h2>Link sản phẩm (dùng trực tuyến ngay)</h2>
+      <a href="https://cleardesk-finql.duckdns.org/">https://cleardesk-finql.duckdns.org/</a>
+      <p>Mở bằng Chrome hoặc Edge trên máy tính (màn hình rộng từ 1024px cho đủ bố cục). Không cần cài đặt gì.</p>
+      <table class="roles tabs">
+        <tr><td>Trang chủ</td><td>Các chức năng vận hành, nạp ticket mẫu, ticket gần đây.</td></tr>
+        <tr><td>Trợ lý</td><td>Hỏi trợ lý, FinQL Console, Tasks &amp; Audit log.</td></tr>
+        <tr><td>Tôi</td><td>Đổi vai trò, đặt lại dữ liệu, hướng dẫn chấm thi.</td></tr>
+      </table>
+    </section>
+    <section class="box acct">
+      <h2>Tài khoản dùng thử</h2>
+      <span class="free">Không cần đăng nhập</span>
+      <p>Mở link là dùng được. Mỗi trình duyệt có một phiên thử riêng với dữ liệu 100% giả lập, nên nhiều giám khảo thử cùng lúc không ảnh hưởng nhau. Chọn vai trò ở tab <b>Tôi</b>:</p>
+      <table class="roles">
+        <tr><td>HTKH tuyến dưới (mặc định)<br />Nguyễn Thu Trang</td><td>Thấy CCCD và số điện thoại đã che.</td></tr>
+        <tr><td>Risk Ops Hội sở<br />Hoàng Đức Minh</td><td>Thấy đầy đủ, mọi lần xem đều ghi vào Audit log.</td></tr>
+      </table>
+    </section>
+  </div>
+
+  <p class="about"><b>ClearDesk FinQL</b> là bàn làm việc cho nhân viên vận hành ví điện tử. Nhân viên tra cứu dữ liệu bằng FinQL (chỉ đọc, chỉ trong phạm vi ticket), rồi xử lý 4 tình huống: <b>Hợp nhất ví</b>, <b>Tra soát giao dịch</b>, <b>Chặn tiền lừa đảo</b>, <b>Thừa kế ví</b>. Mọi thao tác thay đổi đều cần người ký duyệt và được ghi vào Audit log.</p>
+
+  <section class="section">
+    <h2>5 bước thử nhanh (khoảng 10 phút)</h2>
+    <table class="steps">
+      <thead><tr><th></th><th>Cách làm</th><th>Kết quả đúng</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="n">1</span></td>
+          <td><span class="t">Hợp nhất ví, khách xác thực số điện thoại mới</span>Ở Trang chủ bấm <q>Nạp ticket mẫu</q>, chọn <q>Hai ví cùng một người</q>. Ở màn <q>Xem xét và ký duyệt</q> bấm ký duyệt. Sang màn <q>Thực hiện và khách xác thực</q>, mở màn hình dành cho khách, nhập số điện thoại mới và mã OTP.</td>
+          <td>Các bước thực hiện chạy xong, khách xác thực thì ticket hoàn tất. Bấm nút mô phỏng hết hạn để thấy hệ thống hoàn lại như ban đầu.</td>
+        </tr>
+        <tr>
+          <td><span class="n">2</span></td>
+          <td><span class="t">FinQL Console chỉ đọc, và Nova Lite giải thích kết quả</span>Mở một ticket, vào tab <b>Trợ lý</b>, chọn <q>FinQL Console</q>. Bấm <q>Chạy lệnh</q>, rồi bấm <q>Thử chặn lệnh xóa dữ liệu</q> và <q>Thử xem dữ liệu ngoài ticket</q>.</td>
+          <td>Lệnh chạy xong có lời giải thích của Nova Lite ngay bên dưới. Hai lệnh thử bị từ chối kèm lời giải thích dễ hiểu, lần xem ngoài ticket được ghi vào Audit log.</td>
+        </tr>
+        <tr>
+          <td><span class="n">3</span></td>
+          <td><span class="t">Đổi vai trò để thấy thông tin che hoặc hiện đủ</span>Ở tab <b>Tôi</b>, đổi từ <q>HTKH tuyến dưới</q> sang <q>Risk Ops Hội sở</q>, rồi mở lại cùng một ticket để so sánh.</td>
+          <td>HTKH tuyến dưới thấy CCCD và số điện thoại đã che. Risk Ops Hội sở thấy đầy đủ, và Audit log ghi lại việc xem này.</td>
+        </tr>
+        <tr>
+          <td><span class="n">4</span></td>
+          <td><span class="t">Thừa kế ví: tạm khóa rồi chi trả</span>Nạp ticket mẫu <q>Tạm khóa ví để bảo vệ di sản</q> và ký duyệt. Sau đó quét OCR (có sẵn ảnh mẫu, chọn 1 chạm) và xác nhận văn bản công chứng đã niêm yết đủ 15 ngày. HTKH trình, Risk Ops Hội sở ký duyệt chi trả.</td>
+          <td>Ví người đã mất bị tạm khóa (mở lại được) và văn bản gửi gia đình được soạn sẵn. Chi trả xong ví được đóng, số tiền không vượt quá Di sản Ròng.</td>
+        </tr>
+        <tr>
+          <td><span class="n">5</span></td>
+          <td><span class="t">Tra soát bill giả và chặn tiền lừa đảo</span>Nạp <q>Bill giả mạo, NAPAS quá hạn</q> và chọn ảnh bill giả mẫu để quét OCR. Sau đó nạp <q>Tiền lừa đảo qua 3 ví</q>, để Risk Ops Hội sở xác nhận khóa các ví nhận tiền.</td>
+          <td>Bill giả được báo là không có trong sổ cái. Các ví nghi vấn bị khóa chiều tiền ra, ví của nạn nhân không bị ảnh hưởng.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="notes">
+    <ul>
+      <li>Xem lại mọi thao tác ở <q>Tasks &amp; Audit log</q> (Trang chủ hoặc tab Trợ lý): sơ đồ truy vết kèm lời giải thích bằng câu thường.</li>
+      <li>Muốn làm lại từ đầu: tab <b>Tôi</b> chọn <q>Đặt lại dữ liệu thử nghiệm</q> (chỉ xóa dữ liệu của phiên bạn). Tab <b>Tôi</b> cũng có nút <q>Hướng dẫn chấm thi</q> với 5 bước này ngay trong ứng dụng.</li>
+      <li>Nova Lite (Amazon Bedrock) soạn lời giải thích. Nếu AI chậm hoặc lỗi, hệ thống tự dùng bản tóm tắt tự động và giao diện vẫn chạy bình thường.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <span>ClearDesk FinQL · Dữ liệu trong ứng dụng hoàn toàn giả lập</span>
+    <a href="https://cleardesk-finql.duckdns.org/">cleardesk-finql.duckdns.org</a>
+  </footer>
+</div>
+</body>
+</html>

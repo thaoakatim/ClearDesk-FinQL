@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type {
   BankToken,
+  CustomerDirectoryItem,
   EstateAuditResult,
   EstateObligation,
   EstateObligationStatus,
@@ -382,6 +383,66 @@ export class SandboxFintechAdapter implements IFintechCoreAdapter {
       status: r.status,
       has_recent_outbound: Boolean(r.has_recent_outbound),
     }));
+  }
+
+  async listCustomerDirectory(): Promise<CustomerDirectoryItem[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT c.cif_id, c.full_name, c.national_id_12, c.kyc_tier,
+                w.account_id, w.phone, w.status, w.device_fingerprint, w.is_recycled_sim, w.ato_risk_score,
+                COALESCE(b.available_vnd, 0) AS available_vnd,
+                COALESCE((SELECT SUM(p.active_debt_vnd) FROM paylater_contracts p
+                          WHERE p.session_id = w.session_id AND p.account_id = w.account_id), 0) AS paylater_debt_vnd,
+                COALESCE((SELECT SUM(s.pending_withdrawal_vnd) FROM savings_bags s
+                          WHERE s.session_id = w.session_id AND s.account_id = w.account_id), 0) AS savings_pending_withdrawal_vnd
+         FROM master_cifs c
+         JOIN wallet_accounts w ON w.session_id = c.session_id AND w.cif_id = c.cif_id
+         LEFT JOIN wallet_balances b ON b.session_id = w.session_id AND b.account_id = w.account_id
+         WHERE c.session_id = ? AND w.is_sensitive_flagged = 0
+         ORDER BY c.cif_id ASC, w.account_id ASC`,
+      )
+      .all(this.sessionId) as Array<{
+      cif_id: string;
+      full_name: string;
+      national_id_12: string;
+      kyc_tier: string;
+      account_id: string;
+      phone: string;
+      status: string;
+      device_fingerprint: string;
+      is_recycled_sim: number;
+      ato_risk_score: number;
+      available_vnd: number;
+      paylater_debt_vnd: number;
+      savings_pending_withdrawal_vnd: number;
+    }>;
+
+    const byCif = new Map<string, CustomerDirectoryItem>();
+    for (const r of rows) {
+      let item = byCif.get(r.cif_id);
+      if (!item) {
+        item = {
+          cif_id: r.cif_id,
+          full_name: r.full_name,
+          national_id_12: r.national_id_12,
+          kyc_tier: r.kyc_tier,
+          wallets: [],
+        };
+        byCif.set(r.cif_id, item);
+      }
+      item.wallets.push({
+        account_id: r.account_id,
+        phone: r.phone,
+        status: r.status,
+        device_fingerprint: r.device_fingerprint,
+        is_recycled_sim: r.is_recycled_sim === 1,
+        ato_risk_score: r.ato_risk_score,
+        available_vnd: r.available_vnd,
+        paylater_debt_vnd: r.paylater_debt_vnd,
+        savings_pending_withdrawal_vnd: r.savings_pending_withdrawal_vnd,
+      });
+    }
+    return Array.from(byCif.values());
   }
 
   async getEstateSubject(subjectRefId: string): Promise<{ cifId: string; fullName: string; nationalId: string } | null> {

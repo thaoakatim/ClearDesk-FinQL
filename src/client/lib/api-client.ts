@@ -9,12 +9,14 @@ import type {
   CopilotChatAcceptedResponse,
   CreateTicketRequest,
   CreateTicketResponse,
+  CustomerDirectoryItem,
   CustomerHandoff,
   EscalateScamRequest,
   EscalateScamResponse,
   FinqlExplainResponse,
   HandoffCheckPhoneResponse,
   HandoffVerifyRequest,
+  ListCustomersResponse,
   ListTicketsResponse,
   ListWalletsResponse,
   OpenEstatePhase2Response,
@@ -182,6 +184,11 @@ export const apiClient = {
   async listWallets(personaId: string): Promise<WalletDirectoryItem[]> {
     const data = await request<ListWalletsResponse>('/sandbox/wallets', { personaId });
     return data.wallets;
+  },
+
+  async listCustomers(personaId: string): Promise<CustomerDirectoryItem[]> {
+    const data = await request<ListCustomersResponse>('/sandbox/customers', { personaId });
+    return data.customers;
   },
 
   confirmTraceTarget(runId: string, personaId: string): Promise<ConfirmTraceTargetResponse> {
