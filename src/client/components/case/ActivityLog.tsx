@@ -6,6 +6,7 @@ import { auditActorName, describeAuditEntry } from '@client/lib/copy/audit-sente
 import type { StatusTone } from '@client/lib/copy/status-labels';
 import { cx } from '@client/lib/cx';
 import { formatDateTime, formatTime } from '@client/lib/format';
+import { useAuditVerdict } from '@client/lib/use-audit-verdict';
 import { AUDIT_LOG_LABEL, describeIntegrity, olderRowsText, sealPrefix, visibleAuditRows } from './activity-log-logic';
 
 /** Left accent and tint of a row, by the tone of its sentence. */
@@ -51,7 +52,8 @@ export function ActivityLog({ logs, limit, compact = false, className }: Activit
   const followNewest = useRef(true);
 
   const view = visibleAuditRows(logs, limit, showEarlier);
-  const integrity = describeIntegrity(logs);
+  const serverVerdict = useAuditVerdict(logs.length);
+  const integrity = describeIntegrity(logs, serverVerdict);
   // A log cut down to its newest N rows shows all N in full; the frame only caps the height of a longer list.
   const cutToLimit = view.collapsible && !showEarlier;
 

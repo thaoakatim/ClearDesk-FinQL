@@ -146,6 +146,22 @@ describe('Audit log: is it intact', () => {
     });
   });
 
+  it('the answer of the server wins over the local check of the seals', () => {
+    const noSeal = [row(1), row(2, { entry_hash: '' })];
+    expect(describeIntegrity(noSeal, { valid: true, count: 14 })).toMatchObject({ state: 'INTACT', chip: 'Audit log toàn vẹn', tone: 'success' });
+    expect(describeIntegrity(noSeal, { valid: true, count: 14 }).sentence).toContain('14 dòng');
+    // A local check that looks fine does not hide a chain the server found broken.
+    expect(describeIntegrity([row(1), row(2)], { valid: false, count: 14 })).toMatchObject({
+      state: 'BROKEN',
+      chip: 'Audit log bị sửa',
+      tone: 'danger',
+    });
+    // No answer from the server (null or not asked): the local check as before.
+    expect(describeIntegrity(noSeal, null).state).toBe('MISSING_SEAL');
+    expect(describeIntegrity(noSeal).state).toBe('MISSING_SEAL');
+    // Nothing to judge: no chip, whatever the server says.
+    expect(describeIntegrity([], { valid: false, count: 0 })).toMatchObject({ state: 'EMPTY', chip: '' });
+  });
   it('has no chip when there is no row', () => {
     expect(auditIntegrity([])).toBe('EMPTY');
     expect(describeIntegrity([])).toMatchObject({ state: 'EMPTY', chip: '' });

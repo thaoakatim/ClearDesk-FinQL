@@ -1,4 +1,4 @@
-import type { AuditLog } from '@shared/types';
+import type { AuditLog, AuditVerifyResponse } from '@shared/types';
 // Relative on purpose: this module is pure and is loaded by the unit tests, whose tsconfig has no `@client/*` path.
 import type { StatusTone } from '../../lib/copy/status-labels';
 
@@ -9,7 +9,7 @@ import type { StatusTone } from '../../lib/copy/status-labels';
 
 /* ------------------------------------------------------------------ integrity chip */
 
-export type AuditIntegrity = 'EMPTY' | 'INTACT' | 'MISSING_SEAL';
+export type AuditIntegrity = 'EMPTY' | 'INTACT' | 'MISSING_SEAL' | 'BROKEN';
 
 export interface IntegrityView {
   state: AuditIntegrity;
@@ -35,6 +35,13 @@ const INTEGRITY_VIEWS: Readonly<Record<AuditIntegrity, IntegrityView>> = {
     tone: 'success',
     sentence: 'Mỗi dòng được niêm phong với dòng trước nên không ai sửa được mà không để lại dấu vết.',
   },
+  BROKEN: {
+    state: 'BROKEN',
+    chip: 'Audit log bị sửa',
+    tone: 'danger',
+    sentence:
+      'Máy chủ kiểm tra lại và phát hiện ít nhất một dòng của phiên làm việc đã bị sửa hoặc xóa. Hãy báo bộ phận kỹ thuật ngay.',
+  },
   MISSING_SEAL: {
     state: 'MISSING_SEAL',
     chip: 'Có dòng thiếu dấu xác thực',
@@ -55,8 +62,19 @@ export function auditIntegrity(logs: readonly AuditLog[]): AuditIntegrity {
   return logs.every((log) => Boolean(log.entry_hash) && Boolean(log.prev_hash)) ? 'INTACT' : 'MISSING_SEAL';
 }
 
-export function describeIntegrity(logs: readonly AuditLog[]): IntegrityView {
-  return INTEGRITY_VIEWS[auditIntegrity(logs)];
+/**
+ * The chip of the Audit log. The server's own check of the whole chain (`serverVerdict`, from GET /api/audit/verify)
+ * wins over the local check of the seals when it is available: it recomputes every row, the local check only looks
+ * that each row has its seals. A log with no row has nothing to judge.
+ */
+export function describeIntegrity(logs: readonly AuditLog[], serverVerdict?: AuditVerifyResponse | null): IntegrityView {
+  const local = auditIntegrity(logs);
+  if (local === 'EMPTY' || !serverVerdict) return INTEGRITY_VIEWS[local];
+  if (!serverVerdict.valid) return INTEGRITY_VIEWS.BROKEN;
+  return {
+    ...INTEGRITY_VIEWS.INTACT,
+    sentence: `Máy chủ đã kiểm tra lại cả ${serverVerdict.count} dòng của phiên làm việc và không có dòng nào bị sửa. Mỗi dòng được niêm phong với dòng trước nên không ai sửa được mà không để lại dấu vết.`,
+  };
 }
 
 /* ------------------------------------------------------------------ which rows are shown */
